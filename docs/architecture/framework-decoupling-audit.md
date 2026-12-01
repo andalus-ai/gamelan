@@ -127,3 +127,15 @@ Quarkus 4 uses Vert.x 5 and changes its gRPC integration to use the Vert.x gRPC 
 ## Acceptance criteria
 
 This audit phase is complete when the module move plan is mapped to exact source files and owners. Framework decoupling itself is complete only after M2.1–M2.4 pass. Do not mark the framework as Quarkus-independent before then.
+
+
+## Implementation progress — executor registry boundary
+
+The first incremental extraction is implemented in the core module:
+
+- `ExecutorClientRegistry` is an immutable plain-Java registry. It accepts an explicit collection, rejects null/blank executor types and duplicate registrations, and exposes read-only lookup.
+- `ConfiguredExecutorClientFactory` implements the existing `ExecutorClientFactory` contract using only explicit executor instances and the portable `Configuration` SPI.
+- `DefaultExecutorClientFactory` is now a thin CDI adapter. It performs CDI discovery and delegates selection/mapping to the plain-Java factory.
+- Unit tests cover explicit resolution, duplicate registration, and missing mappings.
+
+This is a boundary-separation step, **not** completion of M2.2: the core module still contains CDI/Quarkus/Vert.x integrations and still declares Quarkus dependencies. The next extraction tranche should move hosting integrations into dedicated adapter modules, beginning with the CDI/Vert.x event and orchestration paths. A full Maven build and test run remains required before merge.
