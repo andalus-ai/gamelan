@@ -108,7 +108,7 @@ public class ConsulServiceDiscoveryPlugin implements ServiceDiscoveryPlugin {
             String serviceName = sanitizeServiceName(executorId);
             LOG.debug("Querying Consul for service: {}", serviceName);
 
-            io.vertx.mutiny.ext.web.client.HttpResponse<io.vertx.mutiny.core.buffer.Buffer> response = 
+            io.vertx.mutiny.ext.web.client.HttpResponse<io.vertx.core.buffer.Buffer> response = 
                 webClient.get(consulPort, consulHost, "/v1/catalog/service/" + serviceName)
                     .send()
                     .await().atMost(Duration.ofSeconds(2));
