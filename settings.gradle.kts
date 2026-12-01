@@ -20,17 +20,14 @@ fun moduleCatalogFiles(): List<File> =
         addAll(requestedModuleCatalogFiles())
     }
 
-fun displayPath(file: File): String =
-    file.relativeToOrSelf(rootDir).path
+fun displayPath(file: File): String = file.relativeToOrSelf(rootDir).path
 
 fun loadGamelanProjects(): Map<String, String> {
     val projects = sortedMapOf<String, String>()
-
     moduleCatalogFiles().forEach { modulesFile ->
         if (!modulesFile.isFile) {
             throw GradleException("Missing Gamelan module catalog: ${displayPath(modulesFile)}")
         }
-
         val properties = Properties()
         properties.load(StringReader(modulesFile.readText()))
         properties.stringPropertyNames()
@@ -41,32 +38,19 @@ fun loadGamelanProjects(): Map<String, String> {
                 projects[projectName] = projectDir
             }
     }
-
-    if (projects.isEmpty()) {
-        throw GradleException("Gamelan module catalog must declare at least one project")
-    }
-
+    if (projects.isEmpty()) throw GradleException("Gamelan module catalog must declare at least one project")
     projects.forEach { (projectName, projectDir) ->
         if (!gamelanProjectNamePattern.matches(projectName)) {
-            throw GradleException(
-                "Invalid Gamelan Gradle project name `$projectName`. " +
-                    "Use lowercase letters, digits, dots, underscores, or hyphens."
-            )
+            throw GradleException("Invalid Gamelan Gradle project name `$projectName`. Use lowercase letters, digits, dots, underscores, or hyphens.")
         }
-        if (projectDir.isBlank()) {
-            throw GradleException("Gamelan Gradle project `$projectName` must declare a project directory")
-        }
+        if (projectDir.isBlank()) throw GradleException("Gamelan Gradle project `$projectName` must declare a project directory")
         val directory = file(projectDir)
-        if (!directory.isDirectory) {
-            throw GradleException("Gamelan Gradle project `$projectName` points to missing directory: $projectDir")
-        }
+        if (!directory.isDirectory) throw GradleException("Gamelan Gradle project `$projectName` points to missing directory: $projectDir")
     }
-
     return projects
 }
 
 pluginManagement {
-    // Include 'plugins build' to define convention plugins.
     includeBuild("build-logic")
     repositories {
         if (providers.gradleProperty("gamelan.plugin.repositories.local.enabled").map(String::toBoolean).orElse(false).get()) {
@@ -76,12 +60,11 @@ pluginManagement {
         mavenCentral()
     }
     plugins {
-        id("io.quarkus") version providers.gradleProperty("gamelan.quarkus.version").orElse("3.32.2").get()
+        id("io.quarkus") version providers.gradleProperty("gamelan.quarkus.version").orElse("4.0.1").get()
     }
 }
 
 rootProject.name = "gamelan-parent"
-
 loadGamelanProjects().forEach { (projectName, projectDir) ->
     include(":$projectName")
     project(":$projectName").projectDir = file(projectDir)
