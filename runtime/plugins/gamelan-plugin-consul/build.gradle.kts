@@ -9,6 +9,7 @@ plugins {
 }
 
 dependencies {
+    api(libs.io.smallrye.reactive.smallrye.mutiny.vertx.core)
     api(libs.io.smallrye.reactive.smallrye.mutiny.vertx.web.client)
     api(libs.com.fasterxml.jackson.core.jackson.databind)
     compileOnly(project(":gamelan-plugin-spi"))
