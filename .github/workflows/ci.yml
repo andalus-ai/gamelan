@@ -24,10 +24,10 @@ jobs:
         distribution: 'temurin'
         cache: maven
 
-    - name: Set up Gradle 9.4.0
+    - name: Set up Gradle 9.6.0
       uses: gradle/actions/setup-gradle@v4
       with:
-        gradle-version: '9.4.0'
+        gradle-version: '9.6.0'
 
     - name: Validate Gradle profile catalog
       run: gradle gamelanProfiles --no-daemon
