@@ -1,0 +1,141 @@
+# Framework decoupling audit
+
+**Status: audit and extraction plan — not yet Quarkus-independent.**
+
+This document records the current dependency boundary before code is moved. The target is a framework that runs in an ordinary JVM without Quarkus, CDI container, MicroProfile Config implementation, HTTP server, or message broker. Mutiny may remain an optional API choice only if its use is deliberate and does not force Quarkus into the framework.
+
+## Current findings
+
+The current Maven module `framework/gamelan-engine-core` has these direct dependencies:
+
+| Dependency | Current role | Target location |
+|---|---|---|
+| `gamelan-engine-spi` | Public engine contracts | Framework |
+| `gamelan-plugin-spi` | Plugin contracts | Framework |
+| `microprofile-config-api` | Config implementation | Optional config adapter |
+| `mutiny` | Async return types | Framework only if retained as a deliberate portable API |
+| `slf4j-api` | Logging facade | Framework |
+| `quarkus-arc` | CDI container implementation | Quarkus integration module |
+| `quarkus-vertx` | Vert.x runtime integration | HTTP/Vert.x adapter |
+| `quarkus-junit` and `quarkus-junit-mockito` | Tests | Runtime integration tests only |
+
+The core source currently contains CDI/Quarkus-oriented classes that demonstrate the coupling:
+
+- `MicroProfileConfiguration` uses `ConfigProvider` and `@ApplicationScoped`.
+- `WebClientProducer` produces a Mutiny Vert.x WebClient using CDI.
+- `EngineBootstrap` relies on CDI injection and `@PostConstruct`.
+- `DefaultExecutorClientFactory` injects CDI `Instance<ExecutorClient>`.
+- `RpcExecutorDispatcher` is a CDI-managed bean.
+
+The `gamelan-engine-spi` POM also directly declares Jakarta CDI, Jakarta Inject, MicroProfile Config, Jackson Databind 2, and Mutiny. These are not Quarkus artifacts, but they still make the SPI less neutral and should be reviewed individually. Do not remove them mechanically: public types and source imports must be migrated with compatibility in mind.
+
+## Target module boundaries
+
+```mermaid
+flowchart TB
+  subgraph portable["Portable framework — ordinary JVM"]
+    model["workflow model / state"]
+    spi["engine + plugin SPI"]
+    core["execution core"]
+    local["embedded bootstrap / local scheduler"]
+    model --> spi
+    spi --> core
+    core --> local
+  end
+
+  subgraph adapters["Optional adapters"]
+    config["configuration adapters"]
+    persistence["persistence adapters"]
+    http["HTTP / Vert.x adapter"]
+    cdi["CDI integration"]
+    remote["gRPC / Kafka adapters"]
+  end
+
+  subgraph hosts["Hosts"]
+    app["Plain JVM host"]
+    quarkus["Quarkus standalone runtime"]
+    cluster["Quarkus distributed runtime"]
+  end
+
+  portable --> app
+  portable --> adapters
+  adapters --> quarkus
+  adapters --> cluster
+```
+
+The intended dependency direction is:
+
+- Portable framework modules do not depend on Quarkus, Vert.x, CDI implementations, MicroProfile Config implementations, Kafka, Redis, Consul, or a server.
+- Optional adapter modules depend inward on framework SPI.
+- Runtime modules compose the framework and selected adapters.
+- No Quarkus or Vert.x types appear in public framework API signatures.
+- Embedded bootstrap must not start network listeners or background infrastructure unless explicitly configured.
+
+## Extraction plan
+
+### M2.1 — SPI neutrality
+
+1. Inventory every public SPI type that imports CDI, Inject, MicroProfile Config, Jackson, Mutiny, Vert.x, or Quarkus types.
+2. Classify each dependency as domain contract, portable third-party API, serialization implementation, or hosting concern.
+3. Move hosting annotations and config-provider lookups out of SPI.
+4. Introduce plain Java constructor/builder configuration contracts where public APIs currently depend on provider lookup.
+5. Preserve binary/source compatibility where practical; document any intentional API break.
+
+### M2.2 — Core extraction
+
+1. Move `MicroProfileConfiguration` to a dedicated config adapter module.
+2. Move `WebClientProducer` and HTTP client wiring to an optional Vert.x adapter.
+3. Replace CDI `Instance<T>` discovery in core with an explicit executor registry/provider contract.
+4. Replace `EngineBootstrap` CDI lifecycle with an explicit engine lifecycle facade.
+5. Keep CDI producer/observer/lifecycle glue in the Quarkus host module.
+6. Move Quarkus test dependencies and Quarkus integration tests out of the framework core test classpath.
+
+### M2.3 — Embedded bootstrap
+
+Provide an explicit plain-Java lifecycle:
+
+```java
+try (GamelanEngine engine = GamelanEngine.builder()
+        .configuration(configuration)
+        .executorRegistry(executorRegistry)
+        .persistence(persistence)
+        .build()) {
+    engine.start();
+    WorkflowRunId runId = engine.submit(definition, input);
+}
+```
+
+This is a target API sketch, not a new API to introduce without reconciling the existing public interfaces. The implementation must own and close only resources it creates; caller-supplied resources remain caller-owned unless ownership is explicitly transferred.
+
+### M2.4 — Verification and enforcement
+
+- Build the portable framework modules with no Quarkus dependencies on their compile or runtime classpaths.
+- Add a dependency-boundary CI check that rejects `io.quarkus:*` and `io.vertx:*` in portable modules.
+- Test embedded startup, submit, execution, failure, cancellation, and shutdown in a plain JVM.
+- Test durable restart recovery using a durable adapter; keep in-memory mode explicitly ephemeral.
+- Test that no network port is opened in embedded mode unless a network adapter is enabled.
+- Test standalone and distributed Quarkus composition independently.
+
+## Important distinction
+
+Removing `quarkus-arc` from a POM is not enough if source classes still rely on CDI annotations or injection. Similarly, moving a producer class is not enough if a framework public interface still exposes Quarkus or Vert.x types. The extraction is complete only when dependency analysis and plain-JVM integration tests prove the boundary.
+
+## Quarkus 4 implications
+
+Quarkus 4 uses Vert.x 5 and changes its gRPC integration to use the Vert.x gRPC stack. The gRPC server is hosted on the main HTTP server rather than a separate server/port. Keep protocol contracts and executor SDKs independent of that hosting detail. See the official [Quarkus 4 release notes](https://quarkus.io/blog/quarkus-4-0-released/) and [Quarkus 4 migration guide](https://github.com/quarkusio/quarkus/wiki/Migration-Guide-4.0).
+
+## Acceptance criteria
+
+This audit phase is complete when the module move plan is mapped to exact source files and owners. Framework decoupling itself is complete only after M2.1–M2.4 pass. Do not mark the framework as Quarkus-independent before then.
+
+
+## Implementation progress — executor registry boundary
+
+The first incremental extraction is implemented in the core module:
+
+- `ExecutorClientRegistry` is an immutable plain-Java registry. It accepts an explicit collection, rejects null/blank executor types and duplicate registrations, and exposes read-only lookup.
+- `ConfiguredExecutorClientFactory` implements the existing `ExecutorClientFactory` contract using only explicit executor instances and the portable `Configuration` SPI.
+- `DefaultExecutorClientFactory` is now a thin CDI adapter. It performs CDI discovery and delegates selection/mapping to the plain-Java factory.
+- Unit tests cover explicit resolution, duplicate registration, and missing mappings.
+
+This is a boundary-separation step, **not** completion of M2.2: the core module still contains CDI/Quarkus/Vert.x integrations and still declares Quarkus dependencies. The next extraction tranche should move hosting integrations into dedicated adapter modules, beginning with the CDI/Vert.x event and orchestration paths. A full Maven build and test run remains required before merge.

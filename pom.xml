@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-    xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
     <groupId>tech.kayys.gamelan</groupId>
@@ -10,7 +10,7 @@
     <packaging>pom</packaging>
 
     <name>Gamelan Workflow Engine</name>
-    <description>Enterprise-grade workflow engine for agentic AI and business automation</description>
+    <description>Generic, embeddable and distributed workflow execution engine</description>
 
     <distributionManagement>
         <repository>
@@ -30,11 +30,11 @@
         <lombok.version>1.18.42</lombok.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-        <compiler-plugin.version>3.13.0</compiler-plugin.version>
+        <compiler-plugin.version>3.14.1</compiler-plugin.version>
         <surefire-plugin.version>3.5.4</surefire-plugin.version>
         <quarkus.platform.group-id>io.quarkus.platform</quarkus.platform.group-id>
         <quarkus.platform.artifact-id>quarkus-bom</quarkus.platform.artifact-id>
-        <quarkus.platform.version>3.32.2</quarkus.platform.version>
+        <quarkus.platform.version>4.0.1</quarkus.platform.version>
         <asm.version>9.9</asm.version>
         <grpc.version>1.60.0</grpc.version>
         <protobuf.version>3.25.5</protobuf.version>
@@ -48,15 +48,10 @@
     </modules>
 
     <profiles>
-        <profile>
-            <id>core</id>
-        </profile>
-
+        <profile><id>core</id></profile>
         <profile>
             <id>all</id>
-            <activation>
-                <activeByDefault>true</activeByDefault>
-            </activation>
+            <activation><activeByDefault>true</activeByDefault></activation>
             <modules>
                 <module>examples/gamelan-test-client</module>
                 <module>examples/gamelan-test-executor</module>
@@ -65,7 +60,6 @@
                 <module>examples/plugin-system-test</module>
             </modules>
         </profile>
-
         <profile>
             <id>protocols</id>
             <modules>
@@ -73,7 +67,6 @@
                 <module>runtime/protocol/gamelan-protocol-kafka</module>
             </modules>
         </profile>
-
         <profile>
             <id>runtimes</id>
             <modules>
@@ -81,21 +74,8 @@
                 <module>runtime/gamelan-runtime-standalone</module>
             </modules>
         </profile>
-
-        <profile>
-            <id>plugins</id>
-            <modules>
-                <module>runtime/plugins</module>
-            </modules>
-        </profile>
-
-        <profile>
-            <id>extensions</id>
-            <modules>
-                <module>framework/gamelan-dag</module>
-            </modules>
-        </profile>
-
+        <profile><id>plugins</id><modules><module>runtime/plugins</module></modules></profile>
+        <profile><id>extensions</id><modules><module>framework/gamelan-dag</module></modules></profile>
         <profile>
             <id>server</id>
             <modules>
@@ -103,21 +83,8 @@
                 <module>runtime/protocol/gamelan-protocol-kafka</module>
             </modules>
         </profile>
-
-        <profile>
-            <id>executor</id>
-            <modules>
-                <module>runtime/protocol/gamelan-protocol-grpc</module>
-            </modules>
-        </profile>
-
-        <profile>
-            <id>client</id>
-            <modules>
-                <module>runtime/protocol/gamelan-protocol-grpc</module>
-            </modules>
-        </profile>
-
+        <profile><id>executor</id><modules><module>runtime/protocol/gamelan-protocol-grpc</module></modules></profile>
+        <profile><id>client</id><modules><module>runtime/protocol/gamelan-protocol-grpc</module></modules></profile>
         <profile>
             <id>examples</id>
             <modules>
@@ -132,61 +99,27 @@
 
     <dependencyManagement>
         <dependencies>
-            <!-- Quarkus BOM -->
             <dependency>
-                <groupId>io.quarkus.platform</groupId>
-                <artifactId>quarkus-bom</artifactId>
+                <groupId>${quarkus.platform.group-id}</groupId>
+                <artifactId>${quarkus.platform.artifact-id}</artifactId>
                 <version>${quarkus.platform.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
+            <dependency><groupId>org.ow2.asm</groupId><artifactId>asm</artifactId><version>${asm.version}</version></dependency>
+            <dependency><groupId>org.ow2.asm</groupId><artifactId>asm-commons</artifactId><version>${asm.version}</version></dependency>
+            <dependency><groupId>org.ow2.asm</groupId><artifactId>asm-tree</artifactId><version>${asm.version}</version></dependency>
+            <dependency><groupId>org.ow2.asm</groupId><artifactId>asm-util</artifactId><version>${asm.version}</version></dependency>
             <dependency>
-                <groupId>org.ow2.asm</groupId>
-                <artifactId>asm</artifactId>
-                <version>${asm.version}</version>
+                <groupId>io.grpc</groupId><artifactId>grpc-bom</artifactId>
+                <version>${grpc.version}</version><type>pom</type><scope>import</scope>
             </dependency>
             <dependency>
-                <groupId>org.ow2.asm</groupId>
-                <artifactId>asm-commons</artifactId>
-                <version>${asm.version}</version>
+                <groupId>org.projectlombok</groupId><artifactId>lombok</artifactId>
+                <version>${lombok.version}</version><scope>provided</scope>
             </dependency>
-            <dependency>
-                <groupId>org.ow2.asm</groupId>
-                <artifactId>asm-tree</artifactId>
-                <version>${asm.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>org.ow2.asm</groupId>
-                <artifactId>asm-util</artifactId>
-                <version>${asm.version}</version>
-            </dependency>
-
-            <!-- gRPC -->
-            <dependency>
-                <groupId>io.grpc</groupId>
-                <artifactId>grpc-bom</artifactId>
-                <version>${grpc.version}</version>
-                <type>pom</type>
-                <scope>import</scope>
-            </dependency>
-
-            <!-- Lombok -->
-            <dependency>
-                <groupId>org.projectlombok</groupId>
-                <artifactId>lombok</artifactId>
-                <version>${lombok.version}</version>
-                <scope>provided</scope>
-            </dependency>
-            <dependency>
-                <groupId>net.bytebuddy</groupId>
-                <artifactId>byte-buddy</artifactId>
-                <version>1.17.5</version>
-            </dependency>
-            <dependency>
-                <groupId>net.bytebuddy</groupId>
-                <artifactId>byte-buddy-agent</artifactId>
-                <version>1.17.5</version>
-            </dependency>
+            <dependency><groupId>net.bytebuddy</groupId><artifactId>byte-buddy</artifactId><version>1.17.5</version></dependency>
+            <dependency><groupId>net.bytebuddy</groupId><artifactId>byte-buddy-agent</artifactId><version>1.17.5</version></dependency>
         </dependencies>
     </dependencyManagement>
 
@@ -195,12 +128,9 @@
             <plugin>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>${compiler-plugin.version}</version>
-                <configuration>
-                    <parameters>true</parameters>
-                </configuration>
+                <configuration><parameters>true</parameters></configuration>
             </plugin>
         </plugins>
-
         <pluginManagement>
             <plugins>
                 <plugin>
