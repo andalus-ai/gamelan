@@ -34,10 +34,10 @@ jobs:
 
       # The repository's wrapper JAR is currently absent. Install the pinned
       # Gradle distribution directly and invoke `gradle`, not `./gradlew`.
-      - name: Set up Gradle 9.4.0
+      - name: Set up Gradle 9.6.0
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '9.4.0'
+          gradle-version: '9.6.0'
 
       - name: Validate publish profile
         run: gradle gamelanProfiles --no-daemon
