@@ -139,3 +139,14 @@ The first incremental extraction is implemented in the core module:
 - Unit tests cover explicit resolution, duplicate registration, and missing mappings.
 
 This is a boundary-separation step, **not** completion of M2.2: the core module still contains CDI/Quarkus/Vert.x integrations and still declares Quarkus dependencies. The next extraction tranche should move hosting integrations into dedicated adapter modules, beginning with the CDI/Vert.x event and orchestration paths. A full Maven build and test run remains required before merge.
+
+
+## Implementation progress — explicit embedded bootstrap
+
+The next additive slice introduces:
+
+- `EmbeddedEngineContext`: a constructor/builder supplied implementation of the engine context contract. Required ports are explicit; application services are resolved from a local typed registry. No CDI lookup, automatic plugin discovery, or listener startup occurs.
+- `EmbeddedEngine`: a minimal lifecycle facade that initializes the supplied `WorkflowEngine` once and records NEW/STARTED/FAILED state.
+- Unit tests for idempotent start, service lookup, required dependencies, and failed initialization.
+
+This provides a real embedded bootstrap seam while preserving the existing Quarkus-managed bootstrap. It does not yet make the `gamelan-engine-core` artifact Quarkus-free: the module still contains CDI/Quarkus/Vert.x classes and dependencies. The host must also own the lifecycle of the supplied persistence, dispatch, event, and executor services. Full build and test verification is still required.
