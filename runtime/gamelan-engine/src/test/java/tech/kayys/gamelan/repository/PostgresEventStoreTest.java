@@ -439,11 +439,11 @@ class PostgresEventStoreTest {
     }
 
     private static RowSet<io.vertx.mutiny.sqlclient.Row> rowSetWithRowCount(int rowCount) {
-        return RowSet.newInstance(new TestRowSet(rowCount, List.of()), io.vertx.mutiny.sqlclient.Row.__TYPE_ARG);
+        return RowSet.newInstance((io.vertx.sqlclient.RowSet) new TestRowSet(rowCount, List.of()), io.vertx.mutiny.sqlclient.Row.__TYPE_ARG);
     }
 
     private static RowSet<io.vertx.mutiny.sqlclient.Row> rowSetWithRows(io.vertx.sqlclient.Row... rows) {
-        return RowSet.newInstance(new TestRowSet(rows.length, List.of(rows)), io.vertx.mutiny.sqlclient.Row.__TYPE_ARG);
+        return RowSet.newInstance((io.vertx.sqlclient.RowSet) new TestRowSet(rows.length, List.of(rows)), io.vertx.mutiny.sqlclient.Row.__TYPE_ARG);
     }
 
     private static io.vertx.sqlclient.Row row(String eventType, String eventData) {
@@ -461,6 +461,11 @@ class PostgresEventStoreTest {
     private record TestRowSet(
             int rowCount,
             List<io.vertx.sqlclient.Row> rows) implements io.vertx.sqlclient.RowSet<io.vertx.sqlclient.Row> {
+
+        @Override
+        public io.vertx.sqlclient.desc.RowDescriptor rowDescriptor() {
+            return null;
+        }
 
         @Override
         public io.vertx.sqlclient.RowIterator<io.vertx.sqlclient.Row> iterator() {
