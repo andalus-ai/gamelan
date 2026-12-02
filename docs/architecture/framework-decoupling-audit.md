@@ -150,3 +150,19 @@ The next additive slice introduces:
 - Unit tests for idempotent start, service lookup, required dependencies, and failed initialization.
 
 This provides a real embedded bootstrap seam while preserving the existing Quarkus-managed bootstrap. It does not yet make the `gamelan-engine-core` artifact Quarkus-free: the module still contains CDI/Quarkus/Vert.x classes and dependencies. The host must also own the lifecycle of the supplied persistence, dispatch, event, and executor services. Full build and test verification is still required.
+
+
+
+## Implementation progress — embedded shutdown contract
+
+The embedded facade now implements `AutoCloseable` and has a terminal `STOPPED` state.
+On close it stops only registry entries marked `STARTED`, in deterministic reverse
+plugin-id order; it continues cleanup when an individual plugin throws and reports
+all stop failures as suppressed exceptions. Repeated close is idempotent and restart
+after close is rejected. The host continues to own all caller-supplied infrastructure
+services. This deliberately does not claim a general `WorkflowEngine.shutdown()`
+contract: the current workflow-engine interface has no such method, and no portable
+engine-level shutdown semantics have been established yet.
+
+Tests cover plugin stop ordering, inactive-plugin exclusion, failure aggregation,
+idempotent close, and restart rejection. CI/build verification is still required.

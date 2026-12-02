@@ -14,6 +14,7 @@ import java.time.ZoneOffset;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 
 import tech.kayys.gamelan.engine.config.Configuration;
 import tech.kayys.gamelan.engine.context.SecurityContext;
@@ -22,7 +23,10 @@ import tech.kayys.gamelan.engine.event.EventPublisher;
 import tech.kayys.gamelan.engine.executor.ExecutorClientFactory;
 import tech.kayys.gamelan.engine.executor.ExecutorDispatcher;
 import tech.kayys.gamelan.engine.persistence.PersistenceProvider;
+import tech.kayys.gamelan.engine.plugin.GamelanPlugin;
 import tech.kayys.gamelan.engine.plugin.PluginRegistry;
+import tech.kayys.gamelan.engine.plugin.PluginRegistry.LoadedPlugin;
+import tech.kayys.gamelan.engine.plugin.PluginRegistry.PluginState;
 
 class EmbeddedEngineTest {
 
@@ -65,14 +69,79 @@ class EmbeddedEngineTest {
         assertThrows(IllegalStateException.class, embedded::start);
     }
 
+    @Test
+    void stopsStartedPluginsInReverseOrderAndIsIdempotent() throws Exception {
+        PluginRegistry registry = mock(PluginRegistry.class);
+        LoadedPlugin alpha = loadedPlugin(PluginState.STARTED);
+        LoadedPlugin zeta = loadedPlugin(PluginState.STARTED);
+        LoadedPlugin inactive = loadedPlugin(PluginState.INITIALIZED);
+        when(registry.getAllPlugins()).thenReturn(Map.of(
+                "alpha", alpha, "zeta", zeta, "inactive", inactive));
+        EmbeddedEngine embedded = new EmbeddedEngine(mock(WorkflowEngine.class), context(registry));
+
+        embedded.start();
+        embedded.close();
+        embedded.close();
+
+        InOrder order = org.mockito.Mockito.inOrder(zeta.getPlugin(), alpha.getPlugin());
+        order.verify(zeta.getPlugin()).stop();
+        order.verify(alpha.getPlugin()).stop();
+        verify(inactive.getPlugin(), times(0)).stop();
+        verify(zeta, times(1)).setState(PluginState.STOPPED);
+        verify(alpha, times(1)).setState(PluginState.STOPPED);
+        assertEquals(EmbeddedEngine.State.STOPPED, embedded.state());
+    }
+
+    @Test
+    void continuesStoppingPluginsAndReportsFailures() throws Exception {
+        PluginRegistry registry = mock(PluginRegistry.class);
+        LoadedPlugin alpha = loadedPlugin(PluginState.STARTED);
+        LoadedPlugin zeta = loadedPlugin(PluginState.STARTED);
+        org.mockito.Mockito.doThrow(new IllegalStateException("cannot stop"))
+                .when(zeta.getPlugin()).stop();
+        when(registry.getAllPlugins()).thenReturn(Map.of("alpha", alpha, "zeta", zeta));
+        EmbeddedEngine embedded = new EmbeddedEngine(mock(WorkflowEngine.class), context(registry));
+
+        IllegalStateException failure = assertThrows(IllegalStateException.class, embedded::close);
+
+        assertEquals(1, failure.getSuppressed().length);
+        verify(alpha.getPlugin()).stop();
+        assertEquals(EmbeddedEngine.State.STOPPED, embedded.state());
+    }
+
+    @Test
+    void cannotRestartAfterClose() {
+        EmbeddedEngine embedded = new EmbeddedEngine(mock(WorkflowEngine.class), context());
+        embedded.close();
+
+        assertThrows(IllegalStateException.class, embedded::start);
+        assertEquals(EmbeddedEngine.State.STOPPED, embedded.state());
+    }
+
+    private static LoadedPlugin loadedPlugin(PluginState state) {
+        LoadedPlugin loaded = mock(LoadedPlugin.class);
+        GamelanPlugin plugin = mock(GamelanPlugin.class);
+        when(loaded.getState()).thenReturn(state);
+        when(loaded.getPlugin()).thenReturn(plugin);
+        return loaded;
+    }
+
     private static EmbeddedEngineContext context() {
-        return context(mock(Configuration.class));
+        return context(mock(PluginRegistry.class));
+    }
+
+    private static EmbeddedEngineContext context(PluginRegistry registry) {
+        return context(registry, mock(Configuration.class));
     }
 
     private static EmbeddedEngineContext context(Configuration configuration) {
+        return context(mock(PluginRegistry.class), configuration);
+    }
+
+    private static EmbeddedEngineContext context(PluginRegistry registry, Configuration configuration) {
         return EmbeddedEngineContext.builder()
                 .clock(Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC))
-                .pluginRegistry(mock(PluginRegistry.class))
+                .pluginRegistry(registry)
                 .executorDispatcher(mock(ExecutorDispatcher.class))
                 .eventBus(mock(EventBus.class))
                 .persistence(mock(PersistenceProvider.class))

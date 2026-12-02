@@ -592,3 +592,24 @@ network endpoints, schedulers, or durable storage have been started.
 Quarkus-free artifact. `gamelan-engine-core` still contains CDI/Quarkus/Vert.x-managed
 implementations and dependencies. The module extraction and plain-JVM dependency test
 remain outstanding.
+
+
+
+### Embedded shutdown and ownership
+
+The embedded facade implements `AutoCloseable` and can be used with try-with-resources:
+
+```java
+try (EmbeddedEngine embedded = new EmbeddedEngine(workflowEngine, context)) {
+    embedded.start();
+    // submit or execute work through the host's workflow API
+}
+```
+
+Closing the facade stops registered plugins whose state is `STARTED`, in reverse
+lexicographical plugin-id order. It continues after individual plugin failures and
+reports them as suppressed exceptions. A second close is a no-op, and a stopped
+instance cannot be restarted. The facade does not close caller-supplied persistence,
+event, dispatcher, security, or executor services; their lifecycle remains with the
+embedding host. This is a bounded plugin-shutdown contract, not yet a general
+`WorkflowEngine` shutdown API.
