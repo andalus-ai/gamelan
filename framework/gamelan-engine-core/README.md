@@ -558,3 +558,37 @@ extensionRegistry.register(new MyPlugin());
 - **[gamelan-plugin-spi](../gamelan-plugin-spi/README.md)**: Plugin development
 - **[gamelan-engine](../gamelan-engine/README.md)**: Main engine module
 - **[gamelan-executor-registry](../gamelan-executor-registry/README.md)**: Executor management
+
+
+## Embedded bootstrap (container-independent entry point)
+
+The core module now includes an explicit embedded bootstrap path. Unlike the CDI-managed
+`DefaultEngineContext` and `EngineBootstrap`, `EmbeddedEngineContext` receives every
+runtime port from the host application and resolves services from an explicit registry.
+It does not perform CDI lookups, discover plugins, or start listeners.
+
+```java
+EmbeddedEngineContext context = EmbeddedEngineContext.builder()
+    .pluginRegistry(pluginRegistry)
+    .executorDispatcher(executorDispatcher)
+    .eventBus(eventBus)
+    .persistence(persistenceProvider)
+    .security(securityContext)
+    .eventPublisher(eventPublisher)
+    .configuration(configuration)
+    .executorClientFactory(executorClientFactory)
+    .service(MyApplicationService.class, myApplicationService)
+    .build();
+
+EmbeddedEngine embedded = new EmbeddedEngine(workflowEngine, context);
+embedded.start();
+```
+
+The host owns construction and shutdown of supplied services. The bootstrap initializes
+the supplied `WorkflowEngine` once; it intentionally does not imply that worker threads,
+network endpoints, schedulers, or durable storage have been started.
+
+**Dependency boundary note:** this is an explicit no-CDI-lookup bootstrap API, not yet a
+Quarkus-free artifact. `gamelan-engine-core` still contains CDI/Quarkus/Vert.x-managed
+implementations and dependencies. The module extraction and plain-JVM dependency test
+remain outstanding.
