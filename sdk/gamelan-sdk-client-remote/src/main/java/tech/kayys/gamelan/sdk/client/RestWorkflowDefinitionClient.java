@@ -3,7 +3,7 @@ package tech.kayys.gamelan.sdk.client;
 import io.smallrye.mutiny.Uni;
 import io.vertx.ext.web.client.WebClientOptions;
 import io.vertx.mutiny.core.Vertx;
-import io.vertx.mutiny.core.buffer.Buffer;
+import io.vertx.core.buffer.Buffer;
 import io.vertx.mutiny.ext.web.client.HttpRequest;
 import io.vertx.mutiny.ext.web.client.WebClient;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinition;
@@ -166,7 +166,7 @@ public class RestWorkflowDefinitionClient implements WorkflowDefinitionClient {
             String json = mapper.writeValueAsString(body);
             return request.sendBuffer(Buffer.buffer(json));
         } catch (Exception e) {
-            return Uni.createFrom().failure(new GamelanClientException("Failed to serialize request", e));
+            return Uni.createFrom().<io.vertx.mutiny.ext.web.client.HttpResponse<Buffer>>failure(new GamelanClientException("Failed to serialize request", e));
         }
     }
 
