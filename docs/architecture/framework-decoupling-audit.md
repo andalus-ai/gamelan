@@ -166,3 +166,17 @@ engine-level shutdown semantics have been established yet.
 
 Tests cover plugin stop ordering, inactive-plugin exclusion, failure aggregation,
 idempotent close, and restart rejection. CI/build verification is still required.
+
+
+## Implementation progress — plugin registry neutrality (M2.1)
+
+The plugin registry has been changed from a CDI-managed SPI class into a plain Java component:
+
+- Removed the CDI scope annotation and SLF4J logger from PluginRegistry.
+- Kept registration, lookup, unregister, immutable snapshots, and plugin state in the registry.
+- Made duplicate registration atomic with putIfAbsent, avoiding the previous check-then-put race.
+- Added null validation for plugin metadata and state transitions.
+- Added a Quarkus/CDI producer in gamelan-engine-core so the existing Quarkus bootstrap continues to receive an application-scoped registry.
+- Added plain JUnit tests for registration, duplicate rejection, lookup, and idempotent unregister.
+
+This removes CDI and logging-provider usage from this specific SPI class; it does not make the entire gamelan-engine-spi artifact neutral. Other SPI types and the module POM still depend on Mutiny, MicroProfile Config, Jakarta APIs, Jackson, and other libraries. Continue the dependency inventory before changing those contracts.
