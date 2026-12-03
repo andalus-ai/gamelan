@@ -180,3 +180,24 @@ The plugin registry has been changed from a CDI-managed SPI class into a plain J
 - Added plain JUnit tests for registration, duplicate rejection, lookup, and idempotent unregister.
 
 This removes CDI and logging-provider usage from this specific SPI class; it does not make the entire gamelan-engine-spi artifact neutral. Other SPI types and the module POM still depend on Mutiny, MicroProfile Config, Jakarta APIs, Jackson, and other libraries. Continue the dependency inventory before changing those contracts.
+
+
+## Implementation progress — portable configuration implementation
+
+The configuration SPI now has an immutable `MapConfiguration` implementation in
+`gamelan-engine-spi`. It allows embedded/plain-JVM hosts and tests to supply
+configuration without MicroProfile Config or a container. It supports scoped
+views and explicit scalar conversion for strings, booleans, numeric primitives
+and wrappers, big numbers, durations, URIs, UUIDs, and enums. Unsupported target
+types and malformed values fail with an `IllegalArgumentException`; missing
+values remain empty and `require` reports a missing key.
+
+The MicroProfile-backed implementation remains in the runtime/core integration
+layer. This change does **not** yet remove MicroProfile Config from the SPI
+artifact POM: the full SPI source inventory must be checked for provider-specific
+annotations and types before that dependency can be safely removed. It also
+does not change `PluginConfig` or Quarkus runtime property binding.
+
+Focused JUnit tests cover conversion, nested scopes, missing/invalid values,
+unsupported types, and invalid configuration input. CI/build verification is
+still required.
