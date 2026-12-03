@@ -1,91 +1,77 @@
 package tech.kayys.gamelan.engine.plugin;
 
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
-import jakarta.enterprise.context.ApplicationScoped;
 import tech.kayys.gamelan.engine.error.ErrorCode;
 import tech.kayys.gamelan.engine.error.GamelanException;
 
 /**
- * Registry for managing loaded plugins
+ * Thread-safe in-memory registry of loaded plugins.
+ *
+ * <p>This is a plain Java component. Hosting frameworks may expose it through
+ * their own dependency-injection adapters, but the registry itself has no
+ * container lifecycle or logging-provider dependency.</p>
  */
-@ApplicationScoped
 public class PluginRegistry {
-
-    private static final Logger LOG = LoggerFactory.getLogger(PluginRegistry.class);
 
     private final Map<String, LoadedPlugin> plugins = new ConcurrentHashMap<>();
 
     /**
-     * Register a loaded plugin
+     * Register a loaded plugin.
+     *
+     * @throws NullPointerException if the plugin or its metadata is missing
+     * @throws GamelanException if a plugin with the same id is already registered
      */
     public void register(LoadedPlugin plugin) {
-        String pluginId = plugin.getMetadata().id();
-        if (plugins.containsKey(pluginId)) {
+        Objects.requireNonNull(plugin, "plugin");
+        String pluginId = Objects.requireNonNull(plugin.getMetadata(), "plugin metadata").id();
+        LoadedPlugin previous = plugins.putIfAbsent(pluginId, plugin);
+        if (previous != null) {
             throw new GamelanException(
                     ErrorCode.PLUGIN_INITIALIZATION_FAILED,
                     "Plugin already registered: " + pluginId);
         }
-        plugins.put(pluginId, plugin);
-        LOG.info("Registered plugin: {} v{}", plugin.getMetadata().name(), plugin.getMetadata().version());
     }
 
-    /**
-     * Unregister a plugin
-     */
+    /** Unregister a plugin by id. */
     public void unregister(String pluginId) {
-        LoadedPlugin plugin = plugins.remove(pluginId);
-        if (plugin != null) {
-            LOG.info("Unregistered plugin: {}", pluginId);
+        if (pluginId != null) {
+            plugins.remove(pluginId);
         }
     }
 
-    /**
-     * Get a plugin by ID
-     */
+    /** Get a plugin by id. */
     public Optional<LoadedPlugin> getPlugin(String pluginId) {
         return Optional.ofNullable(plugins.get(pluginId));
     }
 
-    /**
-     * Get all loaded plugins
-     */
+    /** Return an immutable snapshot of all registered plugins. */
     public Map<String, LoadedPlugin> getAllPlugins() {
         return Map.copyOf(plugins);
     }
 
-    /**
-     * Check if a plugin is registered
-     */
     public boolean isRegistered(String pluginId) {
         return plugins.containsKey(pluginId);
     }
 
-    /**
-     * Get the number of loaded plugins
-     */
     public int getPluginCount() {
         return plugins.size();
     }
 
-    /**
-     * Loaded plugin information
-     */
+    /** Mutable runtime information for a loaded plugin. */
     public static class LoadedPlugin {
         private final GamelanPlugin plugin;
         private final PluginMetadata metadata;
         private final PluginClassLoader classLoader;
-        private PluginState state;
+        private volatile PluginState state;
 
         public LoadedPlugin(GamelanPlugin plugin, PluginMetadata metadata,
                 PluginClassLoader classLoader) {
-            this.plugin = plugin;
-            this.metadata = metadata;
+            this.plugin = Objects.requireNonNull(plugin, "plugin");
+            this.metadata = Objects.requireNonNull(metadata, "metadata");
             this.classLoader = classLoader;
             this.state = PluginState.LOADED;
         }
@@ -107,13 +93,10 @@ public class PluginRegistry {
         }
 
         public void setState(PluginState state) {
-            this.state = state;
+            this.state = Objects.requireNonNull(state, "state");
         }
     }
 
-    /**
-     * Plugin lifecycle state
-     */
     public enum PluginState {
         LOADED,
         INITIALIZED,
