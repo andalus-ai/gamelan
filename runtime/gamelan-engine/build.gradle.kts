@@ -23,6 +23,7 @@ dependencies {
     api(libs.io.quarkus.quarkus.jdbc.postgresql)
     api(libs.io.quarkus.quarkus.arc)
     api(libs.io.quarkus.quarkus.jackson)
+    api(libs.com.fasterxml.jackson.core.jackson.databind)
     api(libs.io.quarkus.quarkus.hibernate.reactive)
     api(libs.io.quarkus.quarkus.redis.client)
     api(libs.io.quarkus.quarkus.scheduler)
