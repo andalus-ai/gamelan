@@ -249,19 +249,23 @@ the SPI. Full Maven/CI verification is required.
 
 ## Implementation progress — request context hosting boundary
 
-The request identity holder is now an ordinary Java object. It stores request ID,
-optional tenant ID, and optional user ID, but no longer declares a CDI scope.
-The Quarkus/CDI integration supplies request scope through a producer in
-`gamelan-engine-core`. This keeps the context data contract independent of the
-hosting lifecycle while preserving CDI injection for the existing runtime.
+The request identity holder is an ordinary Java object. It stores request ID,
+optional tenant ID, and optional user ID, but does not declare a CDI scope.
+The CDI producer is colocated with `DefaultSecurityContext` in
+`gamelan-plugin-spi`, because that module owns the CDI/JWT security adapter and
+is present in executor applications that do not depend on the full engine-core
+runtime. The producer is an integration adapter; it does not add CDI APIs to the
+`RequestContext` type itself.
 
 `ReactiveContextPropagator` is moved from the SPI source set into the runtime/core
 source set. It is a Mutiny + CDI integration utility, not a portable engine
 contract. Its package name remains stable for source compatibility within
 runtime consumers, but the class is no longer provided by the SPI artifact.
 
-This is an incremental boundary move, not full request-context portability:
-plain-JVM hosts should create and pass a `RequestContext` instance explicitly.
-The Mutiny propagator still needs a follow-up design for explicit context capture,
-restoration, cleanup, and cancellation semantics before it can be considered a
-robust cross-thread propagation mechanism.
+The SPI now also provides immutable `RequestContextSnapshot` values. A request
+holder can capture a snapshot and restore it into a distinct holder. The snapshot
+contains request ID, optional tenant ID, and optional user ID; it has no CDI,
+Mutiny, thread-local, or executor dependency. It is an explicit hand-off value,
+not an automatic propagation mechanism. A runtime adapter must still define
+scope installation and cleanup for success, failure, and cancellation, and must
+never share a mutable request holder across concurrent tasks.
