@@ -245,3 +245,23 @@ individual source-level extraction or explicit justification. In particular,
 `ReactiveContextPropagator` currently combines Mutiny and CDI APIs and should
 move behind a runtime integration boundary before Mutiny can be removed from
 the SPI. Full Maven/CI verification is required.
+
+
+## Implementation progress — request context hosting boundary
+
+The request identity holder is now an ordinary Java object. It stores request ID,
+optional tenant ID, and optional user ID, but no longer declares a CDI scope.
+The Quarkus/CDI integration supplies request scope through a producer in
+`gamelan-engine-core`. This keeps the context data contract independent of the
+hosting lifecycle while preserving CDI injection for the existing runtime.
+
+`ReactiveContextPropagator` is moved from the SPI source set into the runtime/core
+source set. It is a Mutiny + CDI integration utility, not a portable engine
+contract. Its package name remains stable for source compatibility within
+runtime consumers, but the class is no longer provided by the SPI artifact.
+
+This is an incremental boundary move, not full request-context portability:
+plain-JVM hosts should create and pass a `RequestContext` instance explicitly.
+The Mutiny propagator still needs a follow-up design for explicit context capture,
+restoration, cleanup, and cancellation semantics before it can be considered a
+robust cross-thread propagation mechanism.

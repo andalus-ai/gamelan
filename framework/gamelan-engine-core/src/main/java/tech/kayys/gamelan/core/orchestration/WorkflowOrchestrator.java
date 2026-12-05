@@ -203,7 +203,13 @@ public class WorkflowOrchestrator {
                         return Optional.empty();
                 }
                 try {
-                        WorkflowRunUpdateEvent event = payload.mapTo(WorkflowRunUpdateEvent.class);
+                        // Read the event's wire fields explicitly. JsonObject.mapTo(record)
+                        // depends on the process-wide Vert.x Jackson codec configuration,
+                        // which is not guaranteed in plain unit tests or embedded hosts.
+                        WorkflowRunUpdateEvent event = new WorkflowRunUpdateEvent(
+                                        payload.getString("runId"),
+                                        payload.getString("tenantId"),
+                                        payload.getString("reason"));
                         return Optional.of(new RunUpdateSignal(event.workflowRunId(), event.tenant()));
                 } catch (RuntimeException error) {
                         LOG.warn("Ignoring malformed workflow run update: {}", error.getMessage());
