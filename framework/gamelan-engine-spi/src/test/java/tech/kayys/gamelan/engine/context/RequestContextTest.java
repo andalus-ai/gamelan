@@ -38,4 +38,43 @@ class RequestContextTest {
         assertFalse(context.hasTenant());
         assertEquals("user-456", context.getUserId().orElseThrow());
     }
+
+    @Test
+    void snapshotIsImmutableAndCanRestoreAllIdentityFields() {
+        RequestContext source = new RequestContext();
+        source.setRequestId("request-123");
+        source.setTenantId(TenantId.of("tenant-a"));
+        source.setUserId("user-456");
+
+        RequestContextSnapshot snapshot = source.snapshot();
+        source.setRequestId("request-mutated");
+        source.clearTenantId();
+        source.setUserId(null);
+
+        RequestContext target = new RequestContext();
+        target.restore(snapshot);
+
+        assertEquals("request-123", target.getRequestId());
+        assertEquals(TenantId.of("tenant-a"), target.getTenantId().orElseThrow());
+        assertEquals("user-456", target.getUserId().orElseThrow());
+    }
+
+    @Test
+    void restoringSnapshotClearsIdentityThatWasAbsent() {
+        RequestContext target = new RequestContext();
+        target.setTenantId(TenantId.of("tenant-old"));
+        target.setUserId("user-old");
+
+        target.restore(new RequestContextSnapshot("request-new", null, null));
+
+        assertEquals("request-new", target.getRequestId());
+        assertTrue(target.getTenantId().isEmpty());
+        assertTrue(target.getUserId().isEmpty());
+    }
+
+    @Test
+    void rejectsSnapshotWithoutRequestId() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new RequestContextSnapshot(" ", null, null));
+    }
 }
