@@ -6,9 +6,11 @@ import java.util.UUID;
 import tech.kayys.gamelan.engine.tenant.TenantId;
 
 /**
- * Per-request context holding tracing and optional tenant identity.
- * Always available regardless of deployment mode.
- * TenantId is only populated when multi-tenancy is enabled.
+ * Mutable request-local holder. It is deliberately independent of CDI,
+ * Mutiny, thread locals, and any particular runtime.
+ *
+ * <p>Use {@link #snapshot()} before crossing an asynchronous or executor
+ * boundary; do not share this mutable instance between concurrent tasks.</p>
  */
 public class RequestContext {
 
@@ -29,7 +31,6 @@ public class RequestContext {
     }
 
     public void setTenantId(TenantId tenantId) {
-        // tenantId field is nullable — absence means single-tenant / not yet resolved
         this.tenantId = tenantId;
     }
 
@@ -47,5 +48,18 @@ public class RequestContext {
 
     public void setUserId(String userId) {
         this.userId = userId;
+    }
+
+    /** Capture the current identity as an immutable value for async hand-off. */
+    public RequestContextSnapshot snapshot() {
+        return RequestContextSnapshot.capture(this);
+    }
+
+    /** Replace this holder's values with a previously captured snapshot. */
+    public void restore(RequestContextSnapshot snapshot) {
+        java.util.Objects.requireNonNull(snapshot, "snapshot");
+        this.requestId = snapshot.requestId();
+        this.tenantId = snapshot.tenantId().orElse(null);
+        this.userId = snapshot.userId().orElse(null);
     }
 }
