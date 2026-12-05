@@ -22,6 +22,13 @@ public final class DagValidatorConfig {
     private final int maxDepth;
     private final int maxWidth;
 
+    /**
+     * Creates the historical default configuration for source compatibility.
+     */
+    public DagValidatorConfig() {
+        this(true, false, false, true, 100, 50);
+    }
+
     public DagValidatorConfig(
             boolean dagValidatorEnabled,
             boolean allowMultipleRoots,
