@@ -229,3 +229,19 @@ annotations remain embedded in public model types. A later compatibility
 migration can move wire DTOs/annotations to a transport module and leave the
 core workflow model serializer-agnostic. Maven/CI verification is required;
 no local build was run for this change.
+
+
+## Implementation progress — MicroProfile Config removal
+
+The SPI now defines its own read-only `Configuration` contract and includes
+`MapConfiguration` as a plain-Java implementation. The SPI POM no longer
+declares `microprofile-config-api`; runtime integrations should adapt their
+configuration source to the Gamelan `Configuration` port rather than requiring
+MicroProfile Config on the consumer classpath.
+
+This is a dependency declaration cleanup only. The remaining CDI, Mutiny,
+validation, OpenAPI, logging, and Jackson-annotation dependencies still require
+individual source-level extraction or explicit justification. In particular,
+`ReactiveContextPropagator` currently combines Mutiny and CDI APIs and should
+move behind a runtime integration boundary before Mutiny can be removed from
+the SPI. Full Maven/CI verification is required.
