@@ -211,12 +211,18 @@ example, `WorkflowDefinition` uses `@JsonProperty`, `@JsonIgnore`, and
 currently define part of the serialized contract, so this tranche deliberately
 retains the small `jackson-annotations` dependency for compatibility.
 
-A source search of `gamelan-engine-spi/src/main/java` found no direct imports
-from `com.fasterxml.jackson.databind` and no use of `JavaTimeModule` /
-`jackson-datatype-jsr310`. The SPI POM therefore no longer exports
-`jackson-databind` or `jackson-datatype-jsr310`. Concrete JSON encoding,
-ObjectMapper configuration, and Java-time module registration belong in
-transport/persistence adapters, not the public SPI.
+`ExecutorInfo` previously coupled the SPI model to Jackson Databind and JSR-310
+by naming concrete `DurationSerializer` / `DurationDeserializer` classes in
+annotations. Those implementation annotations have now been removed. The
+portable model continues to expose `java.time.Duration`; JSON adapters should
+register Jackson's Java-time module (or an equivalent codec) at the boundary
+and use its standard ISO-8601 representation. The SPI source should not select
+or instantiate a serializer implementation.
+
+The SPI POM no longer exports `jackson-databind` or
+`jackson-datatype-jsr310`. Concrete JSON encoding, ObjectMapper configuration,
+and Java-time module registration belong in transport/persistence adapters,
+not the public SPI.
 
 This is dependency narrowing, not complete serializer neutrality: Jackson
 annotations remain embedded in public model types. A later compatibility
