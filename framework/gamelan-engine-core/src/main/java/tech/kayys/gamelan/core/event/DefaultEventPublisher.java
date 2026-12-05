@@ -150,7 +150,10 @@ public class DefaultEventPublisher implements EventPublisher {
     private Uni<Void> publishWakeupOnEventBus(WorkflowRunUpdateEvent event, boolean fallback) {
         if (eventBus != null) {
             try {
-                eventBus.publish(RUN_UPDATED_ADDRESS, JsonObject.mapFrom(event));
+                eventBus.publish(RUN_UPDATED_ADDRESS, new JsonObject()
+                        .put("runId", event.runId())
+                        .put("tenantId", event.tenantId())
+                        .put("reason", event.reason()));
                 wakeupEventBusPublished.incrementAndGet();
                 if (fallback) {
                     wakeupFallbackPublished.incrementAndGet();
