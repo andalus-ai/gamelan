@@ -9,8 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import jakarta.inject.Inject;
-
 import tech.kayys.gamelan.engine.plugin.PluginContext;
 import tech.kayys.gamelan.engine.plugin.PluginException;
 import tech.kayys.gamelan.engine.plugin.PluginMetadata;
@@ -24,8 +22,7 @@ import tech.kayys.gamelan.plugin.validator.WorkflowValidatorPlugin;
  */
 public class DagValidatorPlugin implements WorkflowValidatorPlugin {
 
-    @Inject
-    DagValidatorConfig config;
+    private DagValidatorConfig config = DagValidatorConfig.defaults();
 
     private ServiceRegistry serviceRegistry;
 
@@ -42,6 +39,7 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
         if (context == null) {
             return;
         }
+        config = DagValidatorConfig.from(context);
         serviceRegistry = context.getServiceRegistry();
         if (serviceRegistry != null && !serviceRegistry.hasService(DagSchedulerService.class)) {
             serviceRegistry.registerService(DagSchedulerService.class, new DefaultDagSchedulerService());
