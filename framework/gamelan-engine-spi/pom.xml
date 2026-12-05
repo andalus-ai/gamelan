@@ -38,11 +38,6 @@
             <artifactId>jakarta.inject-api</artifactId>
             <version>2.0.1</version>
         </dependency>
-        <dependency>
-            <groupId>org.eclipse.microprofile.config</groupId>
-            <artifactId>microprofile-config-api</artifactId>
-            <version>3.1</version>
-        </dependency>
         <!-- SPI models currently carry Jackson annotations as part of their wire contract. -->
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
