@@ -97,8 +97,9 @@ class EmbeddedEngineTest {
         PluginRegistry registry = mock(PluginRegistry.class);
         LoadedPlugin alpha = loadedPlugin(PluginState.STARTED);
         LoadedPlugin zeta = loadedPlugin(PluginState.STARTED);
+        GamelanPlugin zetaPlugin = zeta.getPlugin();
         org.mockito.Mockito.doThrow(new IllegalStateException("cannot stop"))
-                .when(zeta.getPlugin()).stop();
+                .when(zetaPlugin).stop();
         when(registry.getAllPlugins()).thenReturn(Map.of("alpha", alpha, "zeta", zeta));
         EmbeddedEngine embedded = new EmbeddedEngine(mock(WorkflowEngine.class), context(registry));
 
