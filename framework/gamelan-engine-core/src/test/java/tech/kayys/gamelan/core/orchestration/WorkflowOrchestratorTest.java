@@ -40,7 +40,11 @@ class WorkflowOrchestratorTest {
         RecordingWorkflowRunRepository repository = new RecordingWorkflowRunRepository(run);
         WorkflowOrchestrator orchestrator = new WorkflowOrchestrator();
         orchestrator.runRepository = repository;
-        JsonObject payload = JsonObject.mapFrom(WorkflowRunUpdateEvent.of(run.getId(), TENANT, "test"));
+        WorkflowRunUpdateEvent update = WorkflowRunUpdateEvent.of(run.getId(), TENANT, "test");
+        JsonObject payload = new JsonObject()
+                .put("runId", update.runId())
+                .put("tenantId", update.tenantId())
+                .put("reason", update.reason());
 
         orchestrator.onWorkflowRunUpdated(payload).await().indefinitely();
 
