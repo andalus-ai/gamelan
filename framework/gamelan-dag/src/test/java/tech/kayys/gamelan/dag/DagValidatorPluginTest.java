@@ -19,6 +19,35 @@ import tech.kayys.gamelan.plugin.validator.WorkflowValidatorPlugin;
 class DagValidatorPluginTest {
 
     @Test
+    void dagConfigUsesFrameworkNeutralPluginContextProperties() {
+        DagValidatorConfig config = DagValidatorConfig.from(new TestPluginContext(
+                new TestServiceRegistry(),
+                Map.of(
+                        "gamelan.dag.validator.enabled", "false",
+                        "gamelan.dag.validator.allowMultipleRoots", "true",
+                        "gamelan.dag.validator.allowOrphanNodes", "true",
+                        "gamelan.dag.validator.maxDepth", "8",
+                        "gamelan.dag.validator.maxWidth", "12")));
+
+        assertFalse(config.isDagValidatorEnabled());
+        assertTrue(config.isAllowMultipleRoots());
+        assertTrue(config.isAllowOrphanNodes());
+        assertEquals(8, config.getMaxDepth());
+        assertEquals(12, config.getMaxWidth());
+    }
+
+    @Test
+    void dagConfigRejectsInvalidNumericLimits() {
+        TestPluginContext context = new TestPluginContext(
+                new TestServiceRegistry(),
+                Map.of("gamelan.dag.validator.maxDepth", "not-a-number"));
+
+        org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalArgumentException.class,
+                () -> DagValidatorConfig.from(context));
+    }
+
+    @Test
     void detectsCycle() {
         DagValidatorPlugin plugin = new DagValidatorPlugin();
         WorkflowValidatorPlugin.WorkflowDefinitionInfo def = new TestDefinition(
@@ -150,9 +179,15 @@ class DagValidatorPluginTest {
 
     private static class TestPluginContext implements PluginContext {
         private final ServiceRegistry serviceRegistry;
+        private final Map<String, String> properties;
 
         TestPluginContext(ServiceRegistry serviceRegistry) {
+            this(serviceRegistry, Map.of());
+        }
+
+        TestPluginContext(ServiceRegistry serviceRegistry, Map<String, String> properties) {
             this.serviceRegistry = serviceRegistry;
+            this.properties = properties;
         }
 
         @Override
@@ -167,17 +202,17 @@ class DagValidatorPluginTest {
 
         @Override
         public Optional<String> getProperty(String key) {
-            return Optional.empty();
+            return Optional.ofNullable(properties.get(key));
         }
 
         @Override
         public String getProperty(String key, String defaultValue) {
-            return defaultValue;
+            return properties.getOrDefault(key, defaultValue);
         }
 
         @Override
         public Map<String, String> getAllProperties() {
-            return Map.of();
+            return properties;
         }
 
         @Override
