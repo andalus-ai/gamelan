@@ -56,8 +56,9 @@ public class ExecutorRegistrationService {
                 Duration.ofSeconds(30), // Default timeout
                 metadata);
 
-        // Convert to JsonObject for Vert.x event bus
-        JsonObject json = JsonObject.mapFrom(info);
+        // Keep the event-bus wire representation explicit and independent of
+        // Vert.x's globally configured Jackson codec.
+        JsonObject json = toJson(info);
 
         return vertx.eventBus().request(TOPIC_REGISTER, json)
                 .invoke(() -> {
@@ -67,6 +68,19 @@ public class ExecutorRegistrationService {
                 })
                 .onFailure().invoke(err -> LOG.error("Failed to register executor {}", executorId, err))
                 .replaceWithVoid();
+    }
+
+    private static JsonObject toJson(ExecutorInfo info) {
+        JsonObject json = new JsonObject()
+                .put("executorId", info.executorId())
+                .put("executorType", info.executorType())
+                .put("communicationType", info.communicationType().name())
+                .put("endpoint", info.endpoint())
+                .put("metadata", new JsonObject(info.metadata()));
+        if (info.timeout() != null) {
+            json.put("timeout", info.timeout().toString());
+        }
+        return json;
     }
 
     /**
