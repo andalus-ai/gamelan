@@ -3,7 +3,6 @@ package tech.kayys.gamelan.engine.context;
 import java.util.Optional;
 import java.util.UUID;
 
-import jakarta.enterprise.context.RequestScoped;
 import tech.kayys.gamelan.engine.tenant.TenantId;
 
 /**
@@ -11,7 +10,6 @@ import tech.kayys.gamelan.engine.tenant.TenantId;
  * Always available regardless of deployment mode.
  * TenantId is only populated when multi-tenancy is enabled.
  */
-@RequestScoped
 public class RequestContext {
 
     private String requestId = UUID.randomUUID().toString();
