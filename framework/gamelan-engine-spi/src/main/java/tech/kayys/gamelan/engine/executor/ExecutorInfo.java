@@ -5,10 +5,6 @@ import java.util.Map;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
-import com.fasterxml.jackson.databind.annotation.JsonSerialize;
-import com.fasterxml.jackson.datatype.jsr310.ser.DurationSerializer;
-import com.fasterxml.jackson.datatype.jsr310.deser.DurationDeserializer;
 
 import tech.kayys.gamelan.engine.error.ErrorCode;
 import tech.kayys.gamelan.engine.error.GamelanException;
@@ -20,8 +16,6 @@ public record ExecutorInfo(
         String executorType,
         CommunicationType communicationType,
         String endpoint,
-        @JsonSerialize(using = DurationSerializer.class)
-        @JsonDeserialize(using = DurationDeserializer.class)
         Duration timeout,
         Map<String, String> metadata) {
 
