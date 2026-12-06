@@ -3,7 +3,10 @@ package tech.kayys.gamelan.core.node;
 import java.util.Map;
 import java.util.HashMap;
 import java.util.Collections;
+import java.util.Optional;
+
 import tech.kayys.gamelan.engine.context.EngineContext;
+import tech.kayys.gamelan.engine.context.RequestContextSnapshot;
 import tech.kayys.gamelan.engine.context.WorkflowContext;
 import tech.kayys.gamelan.engine.node.NodeExecutionContext;
 import tech.kayys.gamelan.plugin.event.GenericPluginEvent;
@@ -13,20 +16,30 @@ public class DefaultNodeExecutionContext implements NodeExecutionContext {
     private final EngineContext engine;
     private final WorkflowContext workflow;
     private final tech.kayys.gamelan.engine.node.NodeContext node;
+    private final RequestContextSnapshot requestContextSnapshot;
     private final Map<String, Object> addedVariables = new HashMap<>();
     private String suspendReason;
 
     public DefaultNodeExecutionContext(EngineContext engine, WorkflowContext workflow) {
-        this(engine, workflow, null);
+        this(engine, workflow, null, null);
     }
 
     public DefaultNodeExecutionContext(
             EngineContext engine,
             WorkflowContext workflow,
             tech.kayys.gamelan.engine.node.NodeContext node) {
+        this(engine, workflow, node, null);
+    }
+
+    public DefaultNodeExecutionContext(
+            EngineContext engine,
+            WorkflowContext workflow,
+            tech.kayys.gamelan.engine.node.NodeContext node,
+            RequestContextSnapshot requestContextSnapshot) {
         this.engine = engine;
         this.workflow = workflow;
         this.node = node;
+        this.requestContextSnapshot = requestContextSnapshot;
     }
 
     @Override
@@ -37,6 +50,11 @@ public class DefaultNodeExecutionContext implements NodeExecutionContext {
     @Override
     public WorkflowContext workflow() {
         return workflow;
+    }
+
+    @Override
+    public Optional<RequestContextSnapshot> requestContextSnapshot() {
+        return Optional.ofNullable(requestContextSnapshot);
     }
 
     @Override
