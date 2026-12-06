@@ -261,36 +261,33 @@ public class TaskWorker {
     }
 
     Uni<Void> processTask(TaskQueue.QueuedTask queuedTask) {
-        return Uni.createFrom().emitter(emitter -> {
+        return Uni.createFrom().deferred(() -> {
             if (stopping.get()) {
                 skippedDueToStoppingCount.incrementAndGet();
                 LOG.debug("Skipping queued task message={} leaseId={} because Task Worker is stopping",
                         safeMessageId(queuedTask),
                         safeLeaseId(queuedTask));
-                emitter.complete(null);
-                return;
+                return Uni.createFrom().voidItem();
             }
 
             InFlightTask inFlightTask = registerInFlight(queuedTask);
-            Uni.createFrom().deferred(() -> processTaskInternal(queuedTask))
+            return Uni.createFrom().deferred(() -> processTaskInternal(queuedTask))
                     .onFailure().invoke(err -> {
                         recordTaskFailure(err);
-                        LOG.error("Error processing queued task message={} leaseId={}",
-                                safeMessageId(queuedTask),
-                                safeLeaseId(queuedTask),
-                                err);
+                        if (!stopping.get()) {
+                            LOG.error("Error processing queued task message={} leaseId={}",
+                                    safeMessageId(queuedTask),
+                                    safeLeaseId(queuedTask),
+                                    err);
+                        } else {
+                            LOG.debug("Task processing terminated during worker shutdown message={} leaseId={} cause={}",
+                                    safeMessageId(queuedTask),
+                                    safeLeaseId(queuedTask),
+                                    errorSummary(err));
+                        }
                     })
                     .onFailure().recoverWithNull()
-                    .onTermination().invoke(() -> completeInFlight(inFlightTask))
-                    .subscribe().with(
-                            ignored -> emitter.complete(null),
-                            err -> {
-                                LOG.error("Unexpected unrecovered queued task failure message={} leaseId={}",
-                                        safeMessageId(queuedTask),
-                                        safeLeaseId(queuedTask),
-                                        err);
-                                emitter.complete(null);
-                            });
+                    .onTermination().invoke(() -> completeInFlight(inFlightTask));
         });
     }
 

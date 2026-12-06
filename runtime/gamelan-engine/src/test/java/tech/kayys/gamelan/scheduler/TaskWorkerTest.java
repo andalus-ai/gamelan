@@ -445,6 +445,38 @@ class TaskWorkerTest {
     }
 
     @Test
+    void cancellingProcessTaskCancelsUnderlyingDispatchAndCompletesInFlightTracking() throws InterruptedException {
+        RecordingTaskQueue queue = new RecordingTaskQueue();
+        RecordingExecutorRegistry registry = new RecordingExecutorRegistry(Optional.of(executor()), Map.of());
+        RecordingDeadLetterQueue deadLetters = new RecordingDeadLetterQueue();
+        CountDownLatch dispatchStarted = new CountDownLatch(1);
+        CountDownLatch dispatchTerminated = new CountDownLatch(1);
+        TaskDispatcherAggregator dispatcher = new TaskDispatcherAggregator() {
+            @Override
+            public Uni<Void> dispatch(NodeExecutionTask task, ExecutorInfo executor) {
+                return Uni.createFrom().emitter(emitter -> {
+                    dispatchStarted.countDown();
+                    emitter.onTermination(dispatchTerminated::countDown);
+                });
+            }
+        };
+        TaskWorker worker = worker(queue, registry, new RecordingDispatcher(), deadLetters);
+        worker.taskDispatcher = dispatcher;
+        worker.leaseRenewalEnabled = false;
+
+        var subscription = worker.processTask(new TaskQueue.QueuedTask("message-cancel", task()))
+                .subscribe().with(ignored -> {}, failure -> {});
+
+        assertTrue(dispatchStarted.await(1, TimeUnit.SECONDS));
+        subscription.cancel();
+
+        assertTrue(dispatchTerminated.await(1, TimeUnit.SECONDS));
+        assertEquals(0, worker.inFlightTaskCount());
+        assertEquals(0, queue.acknowledgeCount);
+        assertEquals(0, deadLetters.publishCount);
+    }
+
+    @Test
     void statusReportsStoppedWorkerConfiguration() {
         RecordingTaskQueue queue = new RecordingTaskQueue();
         RecordingExecutorRegistry registry = new RecordingExecutorRegistry(Optional.of(executor()), Map.of());
