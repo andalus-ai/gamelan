@@ -16,7 +16,7 @@ The framework-level `RequestContextSnapshot` is an immutable hand-off value. It 
 
 ## Quarkus adapter
 
-`QuarkusRequestContextTaskDecorator` lives in `runtime/gamelan-engine` and provides wrappers for `Runnable`, `Callable<T>`, and `Supplier<T>`.
+`QuarkusRequestContextTaskDecorator` lives in `runtime/gamelan-engine` and provides wrappers for `Runnable`, `Callable<T>`, and `Supplier<T>`, plus `withContext(snapshot, pipeline)` for Mutiny `Uni` pipelines. The runtime module includes `quarkus-smallrye-context-propagation`, which enables Arc/CDI context propagation through Mutiny operator callbacks.
 
 For each decorated task it:
 
@@ -39,7 +39,7 @@ executor.submit(requestContextTaskDecorator.wrap(snapshot, () -> {
 }));
 ```
 
-Capture the snapshot while the originating request context is active. Decorate each executor callback that needs request identity. If a callback schedules another asynchronous task, capture or explicitly pass the same immutable snapshot and decorate that task separately.
+Capture the snapshot while the originating request context is active. Decorate each executor callback that needs request identity. For Mutiny, use `withContext(snapshot, () -> pipeline)` so the request scope is activated for subscription and retained until the pipeline terminates. If a callback schedules work outside the propagated Mutiny pipeline, capture or explicitly pass the immutable snapshot and decorate that task separately.
 
 ## Mutiny boundary
 
@@ -52,6 +52,7 @@ The previous `ReactiveContextPropagator` implementation in engine-core was remov
 - Task success: restore nested identity or terminate the scope created for the task.
 - Task exception: perform the same cleanup in `finally` before propagating the exception.
 - Task cancellation before execution: no scope has been activated because the wrapper has not run.
+- Mutiny pipeline success/failure/cancellation: the scope remains active for propagated callbacks and is terminated by the pipeline termination hook.
 - Task interruption while executing: cleanup runs when the task exits through interruption/exception.
 - Nested decoration: restore the outer snapshot after the inner task returns.
 - Concurrent tenants: each worker invocation receives its own request scope and snapshot.
