@@ -39,7 +39,8 @@ public class ExecutorRegistrationServiceTest {
         vertx.eventBus().consumer("gamelan.executor.register", message -> {
             registrations.incrementAndGet();
             registration.set(message.body());
-            message.reply("success");
+            // Mutiny replies are lazy; subscribe so the request receives its acknowledgement.
+            message.reply("success").subscribe().with(ignored -> {});
         }).completion().await().indefinitely();
 
         ExecutorConfig config = new ExecutorConfig(10, Collections.emptyList(), CommunicationType.GRPC, null);
@@ -57,11 +58,13 @@ public class ExecutorRegistrationServiceTest {
         AtomicInteger unregistrations = new AtomicInteger();
         vertx.eventBus().consumer("gamelan.executor.register", message -> {
             registrations.incrementAndGet();
-            message.reply("success");
+            // Mutiny replies are lazy; subscribe so the request receives its acknowledgement.
+            message.reply("success").subscribe().with(ignored -> {});
         }).completion().await().indefinitely();
         vertx.eventBus().consumer("gamelan.executor.unregister", message -> {
             unregistrations.incrementAndGet();
-            message.reply("success");
+            // Mutiny replies are lazy; subscribe so the request receives its acknowledgement.
+            message.reply("success").subscribe().with(ignored -> {});
         }).completion().await().indefinitely();
 
         ExecutorConfig config = new ExecutorConfig(10, Collections.emptyList(), CommunicationType.GRPC, null);
