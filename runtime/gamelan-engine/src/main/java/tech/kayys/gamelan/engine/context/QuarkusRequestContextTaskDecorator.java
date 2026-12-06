@@ -12,16 +12,11 @@ import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 
 /**
- * Decorates individual asynchronous tasks with an isolated CDI request context.
+ * Decorates asynchronous tasks and Mutiny pipelines with an isolated CDI request context.
  *
- * <p>The snapshot is installed only for the duration of the decorated task.
- * If a request context is already active, its previous identity is restored
+ * <p>If a request context is already active, its previous identity is restored
  * after the nested task. Otherwise, a new context is activated and terminated.
- * This avoids sharing a mutable request-scoped bean between worker threads.</p>
- *
- * <p>Decorate each executor callback that needs request identity. This class
- * does not claim to automatically propagate CDI context through an arbitrary
- * Mutiny pipeline.</p>
+ * This avoids sharing a mutable request-scoped bean between concurrent tasks.</p>
  */
 @ApplicationScoped
 public class QuarkusRequestContextTaskDecorator {
@@ -42,7 +37,9 @@ public class QuarkusRequestContextTaskDecorator {
 
         ManagedContext requestScope = Arc.container().requestContext();
         boolean alreadyActive = requestScope.isActive();
-        if (!alreadyActive) {\n            requestScope.activate();\n        }
+        if (!alreadyActive) {
+            requestScope.activate();
+        }
         RequestContext context = null;
         RequestContextSnapshot previous = null;
 
@@ -54,13 +51,7 @@ public class QuarkusRequestContextTaskDecorator {
             context.restore(snapshot);
             return task.call();
         } finally {
-            if (alreadyActive) {
-                if (context != null && previous != null) {
-                    context.restore(previous);
-                }
-            } else {
-                requestScope.terminate();
-            }
+            restoreOrTerminate(requestScope, alreadyActive, context, previous);
         }
     }
 
@@ -104,7 +95,9 @@ public class QuarkusRequestContextTaskDecorator {
         return Uni.createFrom().deferred(() -> {
             ManagedContext requestScope = Arc.container().requestContext();
             boolean alreadyActive = requestScope.isActive();
-            ContextState activatedState = alreadyActive ? null : requestScope.activate();
+            if (!alreadyActive) {
+                requestScope.activate();
+            }
             RequestContext context = null;
             RequestContextSnapshot previous = null;
 
@@ -129,7 +122,6 @@ public class QuarkusRequestContextTaskDecorator {
 
     private static void restoreOrTerminate(
             ManagedContext requestScope,
-            ContextState activatedState,
             boolean alreadyActive,
             RequestContext context,
             RequestContextSnapshot previous) {
@@ -138,7 +130,7 @@ public class QuarkusRequestContextTaskDecorator {
                 context.restore(previous);
             }
         } else {
-            requestScope.terminate(activatedState);
+            requestScope.terminate();
         }
     }
 
