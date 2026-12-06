@@ -5,7 +5,6 @@ import java.util.concurrent.Callable;
 import java.util.function.Supplier;
 
 import io.quarkus.arc.Arc;
-import io.quarkus.arc.InjectableContext.ContextState;
 import io.quarkus.arc.ManagedContext;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -43,7 +42,7 @@ public class QuarkusRequestContextTaskDecorator {
 
         ManagedContext requestScope = Arc.container().requestContext();
         boolean alreadyActive = requestScope.isActive();
-        ContextState activatedState = alreadyActive ? null : requestScope.activate();
+        if (!alreadyActive) {\n            requestScope.activate();\n        }
         RequestContext context = null;
         RequestContextSnapshot previous = null;
 
@@ -60,7 +59,7 @@ public class QuarkusRequestContextTaskDecorator {
                     context.restore(previous);
                 }
             } else {
-                requestScope.terminate(activatedState);
+                requestScope.terminate();
             }
         }
     }
@@ -120,9 +119,9 @@ public class QuarkusRequestContextTaskDecorator {
                 RequestContextSnapshot previousSnapshot = previous;
                 return Objects.requireNonNull(pipeline.get(), "pipeline result")
                         .eventually(() -> restoreOrTerminate(
-                                requestScope, activatedState, alreadyActive, activeContext, previousSnapshot));
+                                requestScope, alreadyActive, activeContext, previousSnapshot));
             } catch (RuntimeException | Error failure) {
-                restoreOrTerminate(requestScope, activatedState, alreadyActive, context, previous);
+                restoreOrTerminate(requestScope, alreadyActive, context, previous);
                 throw failure;
             }
         });
