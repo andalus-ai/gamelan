@@ -7,6 +7,7 @@ import java.util.function.Supplier;
 import io.quarkus.arc.Arc;
 import io.quarkus.arc.InjectableContext.ContextState;
 import io.quarkus.arc.ManagedContext;
+import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
@@ -87,6 +88,59 @@ public class QuarkusRequestContextTaskDecorator {
                 throw new IllegalStateException("Request-scoped task failed", failure);
             }
         };
+    }
+
+    /**
+     * Execute a Mutiny pipeline with the supplied request identity.
+     *
+     * <p>The Quarkus SmallRye Context Propagation extension must be present so
+     * CDI request context is propagated through Mutiny operator callbacks.
+     * The request scope remains active until the pipeline terminates, including
+     * failure and cancellation.</p>
+     */
+    public <T> Uni<T> withContext(RequestContextSnapshot snapshot, Supplier<Uni<T>> pipeline) {
+        Objects.requireNonNull(snapshot, "snapshot");
+        Objects.requireNonNull(pipeline, "pipeline");
+
+        return Uni.createFrom().deferred(() -> {
+            ManagedContext requestScope = Arc.container().requestContext();
+            boolean alreadyActive = requestScope.isActive();
+            ContextState activatedState = alreadyActive ? null : requestScope.activate();
+            RequestContext context = null;
+            RequestContextSnapshot previous = null;
+
+            try {
+                context = requestContexts.get();
+                if (alreadyActive) {
+                    previous = context.snapshot();
+                }
+                context.restore(snapshot);
+
+                RequestContext activeContext = context;
+                RequestContextSnapshot previousSnapshot = previous;
+                return Objects.requireNonNull(pipeline.get(), "pipeline result")
+                        .eventually(() -> restoreOrTerminate(
+                                requestScope, activatedState, alreadyActive, activeContext, previousSnapshot));
+            } catch (RuntimeException | Error failure) {
+                restoreOrTerminate(requestScope, activatedState, alreadyActive, context, previous);
+                throw failure;
+            }
+        });
+    }
+
+    private static void restoreOrTerminate(
+            ManagedContext requestScope,
+            ContextState activatedState,
+            boolean alreadyActive,
+            RequestContext context,
+            RequestContextSnapshot previous) {
+        if (alreadyActive) {
+            if (context != null && previous != null) {
+                context.restore(previous);
+            }
+        } else {
+            requestScope.terminate(activatedState);
+        }
     }
 
     /** Wrap a Supplier for APIs that accept supplier-style task callbacks. */
