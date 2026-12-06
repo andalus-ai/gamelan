@@ -17,6 +17,7 @@ import io.vertx.core.json.JsonObject;
 import tech.kayys.gamelan.core.engine.WorkflowEngine;
 import tech.kayys.gamelan.core.node.DefaultNodeExecutionContext;
 import tech.kayys.gamelan.engine.context.EngineContext;
+import tech.kayys.gamelan.engine.context.RequestContextSnapshot;
 import tech.kayys.gamelan.engine.context.WorkflowContext;
 import tech.kayys.gamelan.engine.error.ErrorCode;
 import tech.kayys.gamelan.engine.error.ErrorInfo;
@@ -286,10 +287,19 @@ public class WorkflowOrchestrator {
                                                                         "configuration", nodeDef.configuration()));
 
                                         // Create NodeExecutionContext
+                                        // The workflow event may be processed after the originating HTTP request
+                                        // scope has ended. Build a stable workflow-scoped identity from persisted data.
+                                        // This is a correlation ID, not a claim about the original inbound request ID.
+                                        RequestContextSnapshot requestContextSnapshot = new RequestContextSnapshot(
+                                                        "workflow-run:" + activeRun.getId().value(),
+                                                        Optional.ofNullable(activeRun.getTenantId()),
+                                                        Optional.empty());
+
                                         DefaultNodeExecutionContext executionContext = new DefaultNodeExecutionContext(
                                                         engineContext,
                                                         new WorkflowContextAdapter(activeRun),
-                                                        nodeContext);
+                                                        nodeContext,
+                                                        requestContextSnapshot);
 
                                         // Execute via WorkflowEngine (applies interceptors)
                                         return workflowEngine.executeNode(nodeContext, executionContext)
