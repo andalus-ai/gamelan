@@ -135,7 +135,7 @@ public class QuarkusRequestContextTaskDecorator {
     }
 
     /** Wrap a Supplier for APIs that accept supplier-style task callbacks. */
-    public <T> Supplier<T> wrap(RequestContextSnapshot snapshot, Supplier<T> task) {
+    public <T> Supplier<T> wrapSupplier(RequestContextSnapshot snapshot, Supplier<T> task) {
         Objects.requireNonNull(snapshot, "snapshot");
         Objects.requireNonNull(task, "task");
         return () -> {
