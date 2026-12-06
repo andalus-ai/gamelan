@@ -16,12 +16,12 @@ The framework-level `RequestContextSnapshot` is an immutable hand-off value. It 
 
 ## Quarkus adapter
 
-`QuarkusRequestContextTaskDecorator` lives in `runtime/gamelan-engine` and provides wrappers for `Runnable`, `Callable<T>`, and `Supplier<T>`, plus `withContext(snapshot, pipeline)` for Mutiny `Uni` pipelines. The runtime module includes `quarkus-smallrye-context-propagation`, which enables Arc/CDI context propagation through Mutiny operator callbacks.
+`QuarkusRequestContextTaskDecorator` lives in `runtime/gamelan-engine` and provides wrappers for `Runnable`, `Callable<T>`, and `Supplier<T>` via `wrapSupplier`, plus `withContext(snapshot, pipeline)` for Mutiny `Uni` pipelines. The runtime module includes `quarkus-smallrye-context-propagation`, which enables Arc/CDI context propagation through Mutiny operator callbacks.
 
 For each decorated task it:
 
 1. Checks whether the current thread already has an active Arc request context.
-2. If no request context is active, activates one and records the activation state.
+2. If no request context is active, activates one for the task.
 3. Resolves the request-scoped `RequestContext` only after activation.
 4. Captures the previous snapshot when running inside an already-active context.
 5. Restores the supplied snapshot, executes the task, then restores the previous snapshot or terminates the context it created.
@@ -43,9 +43,9 @@ Capture the snapshot while the originating request context is active. Decorate e
 
 ## Mutiny boundary
 
-The decorator does **not** claim to propagate CDI request context automatically through every operator in an arbitrary Mutiny pipeline. It scopes one task invocation. A future Mutiny-specific adapter must integrate with Quarkus/SmallRye context propagation and must prove cancellation, terminal-signal, and thread-hop behavior before being offered as transparent pipeline propagation.
+The `withContext` method relies on Quarkus/SmallRye Mutiny context propagation to make the active Arc request context available to operator callbacks after thread hops. The scope is retained until the pipeline termination hook runs on success, failure, or cancellation.
 
-The previous `ReactiveContextPropagator` implementation in engine-core was removed because it mutated a request-scoped bean inside a deferred worker callback, did not restore previous values, and did not clean up request context. Do not reintroduce that pattern.
+The plain task wrappers remain useful for executor callbacks outside a Mutiny subscription. Do not use the old `ReactiveContextPropagator` pattern: it mutated a request-scoped bean inside a deferred worker callback, did not restore prior values, and did not clean up request context.
 
 ## Lifecycle and failure semantics
 
