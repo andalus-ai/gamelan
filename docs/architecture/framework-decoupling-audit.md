@@ -269,3 +269,18 @@ Mutiny, thread-local, or executor dependency. It is an explicit hand-off value,
 not an automatic propagation mechanism. A runtime adapter must still define
 scope installation and cleanup for success, failure, and cancellation, and must
 never share a mutable request holder across concurrent tasks.
+
+
+## Implementation progress — scoped Quarkus request context tasks
+
+The unsafe `ReactiveContextPropagator` in `gamelan-engine-core` has been removed. Its implementation installed values into a request-scoped bean on a deferred worker thread, did not restore prior values, and did not terminate an owned request context.
+
+The replacement `QuarkusRequestContextTaskDecorator` is located in `runtime/gamelan-engine`, where Quarkus Arc is an intentional runtime dependency. It decorates individual `Runnable`, `Callable`, and `Supplier` tasks with an immutable `RequestContextSnapshot`:
+
+- When no Arc request context is active, it activates one, installs the snapshot, runs the task, and terminates the context in `finally`.
+- When a request context is already active, it captures the prior snapshot, installs the nested snapshot, runs the task, and restores the prior identity in `finally`.
+- The task wrapper creates no scope until the task actually executes, so cancellation before execution does not leak a scope.
+
+The intended test coverage includes nested scope restoration, worker-thread reuse, and concurrent tenant isolation. This is deliberately a task-level adapter, not automatic context propagation through arbitrary Mutiny pipelines. A future Mutiny integration must use Quarkus/SmallRye context propagation APIs and prove thread-hop, terminal-signal, and cancellation behavior separately.
+
+See [request-context-propagation.md](request-context-propagation.md) for the runtime contract and usage.
