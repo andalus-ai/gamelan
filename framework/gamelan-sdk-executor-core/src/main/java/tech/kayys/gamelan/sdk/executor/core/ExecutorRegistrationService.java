@@ -76,11 +76,17 @@ public class ExecutorRegistrationService {
                 .put("executorType", info.executorType())
                 .put("communicationType", info.communicationType().name())
                 .put("endpoint", info.endpoint())
-                .put("metadata", new JsonObject(info.metadata()));
+                .put("metadata", metadataJson(info.metadata()));
         if (info.timeout() != null) {
             json.put("timeout", info.timeout().toString());
         }
         return json;
+    }
+
+    private static JsonObject metadataJson(Map<String, String> metadata) {
+        Map<String, Object> values = new HashMap<>();
+        values.putAll(metadata);
+        return new JsonObject(values);
     }
 
     /**

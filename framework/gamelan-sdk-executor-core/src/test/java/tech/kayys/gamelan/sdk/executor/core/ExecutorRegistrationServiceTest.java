@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 public class ExecutorRegistrationServiceTest {
 
@@ -34,18 +35,19 @@ public class ExecutorRegistrationServiceTest {
     @Test
     void testRegister() {
         AtomicInteger registrations = new AtomicInteger();
-        AtomicReference<JsonObject> registration = new AtomicReference<>();
+        AtomicReference<Object> registration = new AtomicReference<>();
         vertx.eventBus().consumer("gamelan.executor.register", message -> {
             registrations.incrementAndGet();
-            registration.set((JsonObject) message.body());
+            registration.set(message.body());
             message.reply("success");
-        });
+        }).completion().await().indefinitely();
 
         ExecutorConfig config = new ExecutorConfig(10, Collections.emptyList(), CommunicationType.GRPC, null);
         service.register(config, "test-type", "test-id").await().indefinitely();
 
         assertEquals(1, registrations.get());
-        JsonObject metadata = registration.get().getJsonObject("metadata");
+        JsonObject payload = assertInstanceOf(JsonObject.class, registration.get());
+        JsonObject metadata = payload.getJsonObject("metadata");
         assertEquals("remote,distributed", metadata.getString(ExecutorPlacementRequirements.METADATA_RUNTIMES_KEY));
     }
 
@@ -56,11 +58,11 @@ public class ExecutorRegistrationServiceTest {
         vertx.eventBus().consumer("gamelan.executor.register", message -> {
             registrations.incrementAndGet();
             message.reply("success");
-        });
+        }).completion().await().indefinitely();
         vertx.eventBus().consumer("gamelan.executor.unregister", message -> {
             unregistrations.incrementAndGet();
             message.reply("success");
-        });
+        }).completion().await().indefinitely();
 
         ExecutorConfig config = new ExecutorConfig(10, Collections.emptyList(), CommunicationType.GRPC, null);
         service.register(config, "test-type", "test-id").await().indefinitely();
