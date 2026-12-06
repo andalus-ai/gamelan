@@ -36,12 +36,11 @@ public class ExecutorRegistrationServiceTest {
     void testRegister() {
         AtomicInteger registrations = new AtomicInteger();
         AtomicReference<Object> registration = new AtomicReference<>();
-        vertx.eventBus().consumer("gamelan.executor.register", message -> {
+        vertx.getDelegate().eventBus().consumer("gamelan.executor.register", message -> {
             registrations.incrementAndGet();
             registration.set(message.body());
-            // Mutiny replies are lazy; subscribe so the request receives its acknowledgement.
-            message.reply("success").subscribe().with(ignored -> {});
-        }).completion().await().indefinitely();
+            message.reply("success");
+        }).completion().toCompletionStage().toCompletableFuture().join();
 
         ExecutorConfig config = new ExecutorConfig(10, Collections.emptyList(), CommunicationType.GRPC, null);
         service.register(config, "test-type", "test-id").await().indefinitely();
@@ -56,16 +55,14 @@ public class ExecutorRegistrationServiceTest {
     void testUnregister() {
         AtomicInteger registrations = new AtomicInteger();
         AtomicInteger unregistrations = new AtomicInteger();
-        vertx.eventBus().consumer("gamelan.executor.register", message -> {
+        vertx.getDelegate().eventBus().consumer("gamelan.executor.register", message -> {
             registrations.incrementAndGet();
-            // Mutiny replies are lazy; subscribe so the request receives its acknowledgement.
-            message.reply("success").subscribe().with(ignored -> {});
-        }).completion().await().indefinitely();
-        vertx.eventBus().consumer("gamelan.executor.unregister", message -> {
+            message.reply("success");
+        }).completion().toCompletionStage().toCompletableFuture().join();
+        vertx.getDelegate().eventBus().consumer("gamelan.executor.unregister", message -> {
             unregistrations.incrementAndGet();
-            // Mutiny replies are lazy; subscribe so the request receives its acknowledgement.
-            message.reply("success").subscribe().with(ignored -> {});
-        }).completion().await().indefinitely();
+            message.reply("success");
+        }).completion().toCompletionStage().toCompletableFuture().join();
 
         ExecutorConfig config = new ExecutorConfig(10, Collections.emptyList(), CommunicationType.GRPC, null);
         service.register(config, "test-type", "test-id").await().indefinitely();
