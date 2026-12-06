@@ -2,6 +2,8 @@ package tech.kayys.gamelan.engine.context;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -11,6 +13,9 @@ import org.junit.jupiter.api.Test;
 
 import io.quarkus.arc.Arc;
 import io.quarkus.test.junit.QuarkusTest;
+import io.smallrye.mutiny.Uni;
+import io.smallrye.mutiny.infrastructure.Infrastructure;
+import io.smallrye.mutiny.subscription.Cancellable;
 import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import tech.kayys.gamelan.engine.tenant.TenantId;
@@ -89,6 +94,54 @@ class QuarkusRequestContextTaskDecoratorTest {
         } finally {
             executor.shutdownNow();
         }
+    }
+
+
+    @Test
+    void mutinyPipelinePropagatesSnapshotAcrossThreadHopAndCleansUp() {
+        RequestContextSnapshot expected = snapshot("request-reactive", "tenant-reactive", "user-reactive");
+
+        String tenant = decorator.withContext(expected, () -> Uni.createFrom().item("start")
+                .emitOn(Infrastructure.getDefaultExecutor())
+                .map(ignored -> {
+                    assertIdentity(expected);
+                    return requestContexts.get().getTenantId().orElseThrow().value();
+                }))
+                .await().indefinitely();
+
+        assertEquals("tenant-reactive", tenant);
+        assertFalse(Arc.container().requestContext().isActive());
+    }
+
+    @Test
+    void mutinyPipelineCleansUpAfterFailure() {
+        RequestContextSnapshot expected = snapshot("request-failure", "tenant-failure", "user-failure");
+
+        assertThrows(IllegalStateException.class, () -> decorator.withContext(expected, () ->
+                Uni.createFrom().item("start")
+                        .emitOn(Infrastructure.getDefaultExecutor())
+                        .flatMap(ignored -> {
+                            assertIdentity(expected);
+                            return Uni.createFrom().failure(new IllegalStateException("expected"));
+                        })
+                        .onFailure().invoke(ignored -> assertIdentity(expected)))
+                .await().indefinitely());
+
+        assertFalse(Arc.container().requestContext().isActive());
+    }
+
+    @Test
+    void mutinyPipelineCleansUpAfterCancellation() {
+        RequestContextSnapshot expected = snapshot("request-cancel", "tenant-cancel", "user-cancel");
+
+        Cancellable cancellable = decorator.withContext(expected, () -> Uni.createFrom().<Void>nothing())
+                .subscribe().with(ignored -> { }, failure -> {
+                    throw new AssertionError("Unexpected failure", failure);
+                });
+
+        assertTrue(Arc.container().requestContext().isActive());
+        cancellable.cancel();
+        assertFalse(Arc.container().requestContext().isActive());
     }
 
     private void assertIdentity(RequestContextSnapshot expected) {
