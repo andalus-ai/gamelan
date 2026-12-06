@@ -22,9 +22,9 @@ public class RpcExecutorDispatcher implements ExecutorDispatcher {
             NodeContext node,
             NodeExecutionContext ctx) {
 
-        ExecutorClient client = clientFactory
-                .forNodeType(node.nodeType());
-
-        return client.execute(node, ctx.workflow().variables());
+        ExecutorClient client = clientFactory.forNodeType(node.nodeType());
+        return ctx.requestContextSnapshot()
+                .map(snapshot -> client.execute(node, ctx.workflow().variables(), snapshot))
+                .orElseGet(() -> client.execute(node, ctx.workflow().variables()));
     }
 }
