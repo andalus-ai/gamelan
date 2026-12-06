@@ -36,11 +36,11 @@ public class ExecutorRegistrationServiceTest {
     void testRegister() {
         AtomicInteger registrations = new AtomicInteger();
         AtomicReference<Object> registration = new AtomicReference<>();
-        vertx.eventBus().consumer("gamelan.executor.register", message -> {
+        vertx.getDelegate().eventBus().consumer("gamelan.executor.register", message -> {
             registrations.incrementAndGet();
             registration.set(message.body());
             message.reply("success");
-        }).completion().await().indefinitely();
+        }).completion().toCompletionStage().toCompletableFuture().join();
 
         ExecutorConfig config = new ExecutorConfig(10, Collections.emptyList(), CommunicationType.GRPC, null);
         service.register(config, "test-type", "test-id").await().indefinitely();
@@ -55,14 +55,14 @@ public class ExecutorRegistrationServiceTest {
     void testUnregister() {
         AtomicInteger registrations = new AtomicInteger();
         AtomicInteger unregistrations = new AtomicInteger();
-        vertx.eventBus().consumer("gamelan.executor.register", message -> {
+        vertx.getDelegate().eventBus().consumer("gamelan.executor.register", message -> {
             registrations.incrementAndGet();
             message.reply("success");
-        }).completion().await().indefinitely();
-        vertx.eventBus().consumer("gamelan.executor.unregister", message -> {
+        }).completion().toCompletionStage().toCompletableFuture().join();
+        vertx.getDelegate().eventBus().consumer("gamelan.executor.unregister", message -> {
             unregistrations.incrementAndGet();
             message.reply("success");
-        }).completion().await().indefinitely();
+        }).completion().toCompletionStage().toCompletableFuture().join();
 
         ExecutorConfig config = new ExecutorConfig(10, Collections.emptyList(), CommunicationType.GRPC, null);
         service.register(config, "test-type", "test-id").await().indefinitely();
