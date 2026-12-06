@@ -39,7 +39,7 @@ public class ExecutorRegistrationServiceTest {
             registrations.incrementAndGet();
             registration.set((JsonObject) message.body());
             message.reply("success");
-        });
+        }).completion().await().indefinitely();
 
         ExecutorConfig config = new ExecutorConfig(10, Collections.emptyList(), CommunicationType.GRPC, null);
         service.register(config, "test-type", "test-id").await().indefinitely();
@@ -56,11 +56,11 @@ public class ExecutorRegistrationServiceTest {
         vertx.eventBus().consumer("gamelan.executor.register", message -> {
             registrations.incrementAndGet();
             message.reply("success");
-        });
+        }).completion().await().indefinitely();
         vertx.eventBus().consumer("gamelan.executor.unregister", message -> {
             unregistrations.incrementAndGet();
             message.reply("success");
-        });
+        }).completion().await().indefinitely();
 
         ExecutorConfig config = new ExecutorConfig(10, Collections.emptyList(), CommunicationType.GRPC, null);
         service.register(config, "test-type", "test-id").await().indefinitely();
