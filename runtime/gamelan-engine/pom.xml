@@ -66,6 +66,8 @@
             <version>${lombok.version}</version>
         </dependency>
         <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-mutiny</artifactId></dependency>
+        <!-- Enables CDI/Arc context propagation across Mutiny operator callbacks. -->
+        <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-smallrye-context-propagation</artifactId></dependency>
         <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-reactive-pg-client</artifactId></dependency>
         <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-hibernate-reactive-panache</artifactId></dependency>
         <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-jdbc-postgresql</artifactId></dependency>
