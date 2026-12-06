@@ -45,6 +45,8 @@ class GrpcMapperTest {
         Map<String, Object> context = new HashMap<>();
         context.put("__node_type__", "script");
         context.put(NodeExecutionTask.TENANT_ID_KEY, "tenant-a");
+        context.put(NodeExecutionTask.REQUEST_ID_KEY, "request-123");
+        context.put(NodeExecutionTask.USER_ID_KEY, "user-456");
         context.put("runtimeOnly", "visible-in-context");
         context.put(NodeExecutionTask.TIMEOUT_SECONDS_KEY, 45);
         context.put(NodeExecutionTask.WORKFLOW_VARIABLES_KEY, Map.of("topic", "orders"));
@@ -63,6 +65,8 @@ class GrpcMapperTest {
         assertEquals("javascript", protoConfiguration.get("language"));
         assertFalse(protoConfiguration.containsKey(NodeExecutionTask.WORKFLOW_VARIABLES_KEY));
         assertEquals("tenant-a", proto.getTenantId());
+        assertEquals("request-123", proto.getRequestId());
+        assertEquals("user-456", proto.getUserId());
         assertEquals(45L, proto.getTimeoutSeconds());
     }
 

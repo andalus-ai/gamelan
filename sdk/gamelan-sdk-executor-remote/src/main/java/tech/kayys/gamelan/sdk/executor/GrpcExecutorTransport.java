@@ -386,6 +386,12 @@ public class GrpcExecutorTransport implements RemoteExecutorTransport {
                     if (protoTask.getTenantId() != null && !protoTask.getTenantId().isBlank()) {
                         context.put(NodeExecutionTask.TENANT_ID_KEY, protoTask.getTenantId());
                     }
+                    if (protoTask.getRequestId() != null && !protoTask.getRequestId().isBlank()) {
+                        context.put(NodeExecutionTask.REQUEST_ID_KEY, protoTask.getRequestId());
+                    }
+                    if (protoTask.getUserId() != null && !protoTask.getUserId().isBlank()) {
+                        context.put(NodeExecutionTask.USER_ID_KEY, protoTask.getUserId());
+                    }
                     TenantId tenantId = protoTask.getTenantId() != null && !protoTask.getTenantId().isBlank()
                             ? TenantId.of(protoTask.getTenantId())
                             : null;

@@ -172,6 +172,15 @@ public class GrpcMapper {
             builder.setTenantId(tenantId);
         }
 
+        String requestId = text(context, NodeExecutionTask.REQUEST_ID_KEY, "");
+        if (!requestId.isBlank()) {
+            builder.setRequestId(requestId);
+        }
+        String userId = text(context, NodeExecutionTask.USER_ID_KEY, "");
+        if (!userId.isBlank()) {
+            builder.setUserId(userId);
+        }
+
         if (task.token() != null && task.token().token() != null) {
             builder.setExecutionToken(task.token().token());
         }

@@ -247,6 +247,10 @@ message ExecutionTask {
   int64 timeout_seconds = 10;
   google.protobuf.Timestamp scheduled_at = 11;
   string tenant_id = 12;
+  // Correlation and authenticated caller identity captured at workflow ingress.
+  // Empty values preserve compatibility with older producers.
+  string request_id = 13;
+  string user_id = 14;
 }
 
 message TaskResult {

@@ -39,6 +39,8 @@ public record NodeExecutionTask(
     public static final String RUN_ID_KEY = "__run_id__";
     public static final String WORKFLOW_DEFINITION_ID_KEY = "__workflow_definition_id__";
     public static final String TENANT_ID_KEY = "__tenant_id__";
+    public static final String REQUEST_ID_KEY = "__request_id__";
+    public static final String USER_ID_KEY = "__user_id__";
     public static final String NODE_ID_KEY = "__node_id__";
     public static final String NODE_NAME_KEY = "__node_name__";
     public static final String NODE_TYPE_KEY = "__node_type__";
