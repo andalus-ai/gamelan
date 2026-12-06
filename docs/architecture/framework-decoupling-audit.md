@@ -281,6 +281,6 @@ The replacement `QuarkusRequestContextTaskDecorator` is located in `runtime/game
 - When a request context is already active, it captures the prior snapshot, installs the nested snapshot, runs the task, and restores the prior identity in `finally`.
 - The task wrapper creates no scope until the task actually executes, so cancellation before execution does not leak a scope.
 
-The intended test coverage includes nested scope restoration, worker-thread reuse, and concurrent tenant isolation. This is deliberately a task-level adapter, not automatic context propagation through arbitrary Mutiny pipelines. A future Mutiny integration must use Quarkus/SmallRye context propagation APIs and prove thread-hop, terminal-signal, and cancellation behavior separately.
+The adapter also provides `withContext(snapshot, pipeline)` for Mutiny `Uni` pipelines. The runtime engine includes `quarkus-smallrye-context-propagation` so Arc/CDI context is propagated through Mutiny operator callbacks while the request scope remains alive until terminal cleanup. Tests cover thread hops, success, failure, and cancellation in addition to nested scope restoration, worker-thread reuse, and concurrent tenant isolation. The task wrappers remain available for executor callbacks outside a Mutiny subscription.
 
 See [request-context-propagation.md](request-context-propagation.md) for the runtime contract and usage.
