@@ -21,6 +21,7 @@ Libraries not managed by the Quarkus BOM keep explicit versions in the Gradle ve
 1. Add the extension alias to `gradle/libs.versions.toml` without a version.
 2. Ensure the module applies `buildlogic.quarkus-platform`.
 3. Add the equivalent Maven dependency without an independent version; rely on the root Quarkus BOM.
-4. Validate both Gradle profile compilation and the Maven build/test lifecycle.
+4. Inspect the resolved graph with `./gradlew :module:dependencyInsight --dependency io.quarkus:quarkus-arc --configuration runtimeClasspath` (replace the module and extension as needed).
+5. Validate both Gradle profile compilation and the Maven build/test lifecycle.
 
 Avoid applying the Quarkus platform convention globally. Gamelan's framework and embedded usage must remain usable without Quarkus.
