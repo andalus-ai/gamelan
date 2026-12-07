@@ -82,7 +82,8 @@ Keys: stream, fencing hash.
 
 Arguments: group, stream entry ID, expected consumer, expected token, reclaim threshold.
 
-- Apply the atomic ownership predicate, including the PEL idle threshold.
+- Apply the atomic ownership predicate, including the exact stored fencing-token string and
+  the PEL idle threshold.
 - Execute `XCLAIM` for the same consumer with minimum idle time zero to reset the PEL idle
   clock.
 - Return true only if Redis confirms the entry was claimed.
@@ -129,8 +130,9 @@ sequenceDiagram
 ## Compatibility and rollout
 
 1. Deploy the Lua scripts and tests while the adapter remains unfenced.
-2. Add token allocation to both new reads and reclaimed deliveries.
-3. Add atomic acknowledge and renewal, then atomic defer.
+2. Add token allocation to both new reads and reclaimed deliveries; discard any delivery
+   whose token allocation reports that ownership changed.
+3. Add atomic acknowledge and token-aware renewal, then atomic defer.
 4. Add integration tests using at least two distinct Redis consumers. Tests must demonstrate
    that worker A's token is rejected after worker B reclaims the same entry.
 5. Only after all three operations are active may the adapter return
@@ -143,7 +145,8 @@ sequenceDiagram
 - First delivery receives token 1.
 - Reclaim by a second consumer receives a greater token.
 - Old consumer cannot acknowledge after reclaim.
-- Old consumer cannot renew after reclaim.
+- Old consumer cannot renew after reclaim, and a mismatched token cannot renew even when
+  the PEL consumer name still matches.
 - Old consumer cannot defer after reclaim.
 - The current consumer can acknowledge, renew, and defer with its current token.
 - Concurrent claim/token allocation never emits a delivery whose token belongs to a
