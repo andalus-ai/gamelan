@@ -54,6 +54,50 @@ final class RedisTaskQueueScripts {
                 requireText(consumerName, "consumerName"));
     }
 
+    static List<String> acknowledgeFencedCommand(
+            String messageId,
+            String consumerName,
+            long fencingToken) {
+        return List.of(
+                ACKNOWLEDGE_FENCED,
+                "2",
+                RedisTaskQueue.STREAM_KEY,
+                RedisTaskQueue.FENCING_KEY,
+                RedisTaskQueue.GROUP_NAME,
+                requireText(messageId, "messageId"),
+                requireText(consumerName, "consumerName"),
+                requireToken(fencingToken));
+    }
+
+    static List<String> renewFencedCommand(
+            String messageId,
+            String consumerName,
+            long fencingToken,
+            Duration maxIdle) {
+        Objects.requireNonNull(maxIdle, "maxIdle cannot be null");
+        if (maxIdle.isNegative() || maxIdle.isZero() || maxIdle.toMillis() <= 0) {
+            throw new IllegalArgumentException("maxIdle must be at least one millisecond");
+        }
+        return List.of(
+                RENEW_FENCED,
+                "2",
+                RedisTaskQueue.STREAM_KEY,
+                RedisTaskQueue.FENCING_KEY,
+                RedisTaskQueue.GROUP_NAME,
+                requireText(messageId, "messageId"),
+                requireText(consumerName, "consumerName"),
+                requireToken(fencingToken),
+                Long.toString(maxIdle.toMillis()));
+    }
+
+    static String acknowledgeFencedScript() {
+        return ACKNOWLEDGE_FENCED;
+    }
+
+    static String renewFencedScript() {
+        return RENEW_FENCED;
+    }
+
     static String renewLeaseScript() {
         return RENEW_LEASE;
     }
