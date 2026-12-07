@@ -105,22 +105,30 @@ class RedisTaskQueueMetadataTest {
     }
 
     @Test
-    void redisLeaseRenewalCommandsTargetCurrentConsumerAndMessage() {
-        List<String> pendingOwnerCommand = RedisTaskQueue.pendingOwnerCommand(" redis-message-1 ");
-        List<String> renewLeaseCommand = RedisTaskQueue.renewLeaseCommand(" redis-message-1 ");
+    void redisLeaseRenewalScriptChecksOwnerAndIdleTimeAtomically() {
+        List<String> command = RedisTaskQueueScripts.renewLeaseCommand(
+                " redis-message-1 ",
+                " consumer-1 ",
+                Duration.ofMinutes(5));
 
-        assertEquals(RedisTaskQueue.STREAM_KEY, pendingOwnerCommand.get(0));
-        assertEquals(RedisTaskQueue.GROUP_NAME, pendingOwnerCommand.get(1));
-        assertEquals("redis-message-1", pendingOwnerCommand.get(2));
-        assertEquals("redis-message-1", pendingOwnerCommand.get(3));
-        assertEquals("1", pendingOwnerCommand.get(4));
-        assertTrue(!pendingOwnerCommand.get(5).isBlank());
+        assertTrue(command.get(0).contains("XPENDING"));
+        assertTrue(command.get(0).contains("XCLAIM"));
+        assertEquals("1", command.get(1));
+        assertEquals(RedisTaskQueue.STREAM_KEY, command.get(2));
+        assertEquals(RedisTaskQueue.GROUP_NAME, command.get(3));
+        assertEquals("redis-message-1", command.get(4));
+        assertEquals("consumer-1", command.get(5));
+        assertEquals("300000", command.get(6));
+    }
 
-        assertEquals(RedisTaskQueue.STREAM_KEY, renewLeaseCommand.get(0));
-        assertEquals(RedisTaskQueue.GROUP_NAME, renewLeaseCommand.get(1));
-        assertTrue(!renewLeaseCommand.get(2).isBlank());
-        assertEquals("0", renewLeaseCommand.get(3));
-        assertEquals("redis-message-1", renewLeaseCommand.get(4));
+    @Test
+    void redisLeaseRenewalScriptRejectsInvalidArguments() {
+        org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalArgumentException.class,
+                () -> RedisTaskQueueScripts.renewLeaseCommand("", "consumer-1", Duration.ofMinutes(1)));
+        org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalArgumentException.class,
+                () -> RedisTaskQueueScripts.renewLeaseCommand("message-1", "consumer-1", Duration.ZERO));
     }
 
     private static NodeExecutionTask taskWithQueueMetadata(
