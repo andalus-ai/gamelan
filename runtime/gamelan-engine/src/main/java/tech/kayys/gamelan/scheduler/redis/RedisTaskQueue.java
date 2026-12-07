@@ -94,14 +94,7 @@ public class RedisTaskQueue implements TaskQueue {
         return Multi.createBy().repeating()
             .uni(this::poll)
             .whilst(tasks -> true)
-            .onItem().disjoint()
-            .map(RedisTaskQueue::castDelivery)
-            .map(delivery -> queuedTask(
-                    delivery.message().id(),
-                    delivery.message().payload().get(PAYLOAD_FIELD),
-                    Instant.now(),
-                    delivery.reclaimed(),
-                    safeDuration(reclaimIdleTimeout, DEFAULT_RECLAIM_IDLE_TIMEOUT)));
+            .onItem().disjoint();
     }
 
     @Override
@@ -138,9 +131,13 @@ public class RedisTaskQueue implements TaskQueue {
     @Override
     public Uni<Boolean> renewLease(QueuedTask queuedTask, Duration leaseDuration) {
         Objects.requireNonNull(queuedTask, "queuedTask cannot be null");
+        if (!queuedTask.hasFencingToken()) {
+            return Uni.createFrom().item(false);
+        }
         return redisApi.eval(RedisTaskQueueScripts.renewLeaseCommand(
                         queuedTask.messageId(),
                         CONSUMER_NAME,
+                        queuedTask.fencingToken(),
                         safeDuration(reclaimIdleTimeout, DEFAULT_RECLAIM_IDLE_TIMEOUT)))
                 .map(RedisTaskQueue::scriptSucceeded)
                 .onFailure().recoverWithItem(error -> {
@@ -202,13 +199,24 @@ public class RedisTaskQueue implements TaskQueue {
             Instant now,
             boolean reclaimed,
             Duration leaseDuration) {
+        return queuedTask(messageId, task, now, reclaimed, leaseDuration, QueuedTask.UNFENCED);
+    }
+
+    static TaskQueue.QueuedTask queuedTask(
+            String messageId,
+            NodeExecutionTask task,
+            Instant now,
+            boolean reclaimed,
+            Duration leaseDuration,
+            long fencingToken) {
         Instant reference = now != null ? now : Instant.now();
         Duration effectiveLeaseDuration = safeDuration(leaseDuration, DEFAULT_RECLAIM_IDLE_TIMEOUT);
         TaskQueue.QueuedTask queuedTask = new QueuedTask(
                 messageId,
                 deliveryPayload(task, reference),
                 messageId,
-                reference.plus(effectiveLeaseDuration));
+                reference.plus(effectiveLeaseDuration),
+                fencingToken);
         if (!reclaimed) {
             return queuedTask;
         }
@@ -216,17 +224,46 @@ public class RedisTaskQueue implements TaskQueue {
                 queuedTask.messageId(),
                 TaskQueueMetadata.redeliveredTask(queuedTask),
                 queuedTask.leaseId(),
-                queuedTask.leaseExpiresAt());
+                queuedTask.leaseExpiresAt(),
+                fencingToken);
     }
 
-    private Uni<List<RedisDelivery>> poll() {
+    private Uni<List<QueuedTask>> poll() {
         return reclaimStalePending()
                 .flatMap(reclaimed -> {
                     if (reclaimed != null && !reclaimed.isEmpty()) {
-                        return Uni.createFrom().item(reclaimed);
+                        return allocateFencingTokens(reclaimed);
                     }
-                    return readNew();
+                    return readNew().flatMap(this::allocateFencingTokens);
                 });
+    }
+
+    private Uni<List<QueuedTask>> allocateFencingTokens(List<RedisDelivery> deliveries) {
+        if (deliveries == null || deliveries.isEmpty()) {
+            return Uni.createFrom().item(List.of());
+        }
+        return Multi.createFrom().iterable(deliveries)
+                .onItem().transformToUniAndConcatenate(delivery ->
+                        redisApi.eval(RedisTaskQueueScripts.allocateFencingTokenCommand(
+                                        delivery.message().id(),
+                                        CONSUMER_NAME))
+                                .map(response -> {
+                                    long token = response == null ? 0L : response.toLong();
+                                    if (token <= 0L) {
+                                        // Ownership changed after read/claim. Never emit a tokenless delivery.
+                                        return Optional.<QueuedTask>empty();
+                                    }
+                                    return Optional.of(queuedTask(
+                                            delivery.message().id(),
+                                            delivery.message().payload().get(PAYLOAD_FIELD),
+                                            Instant.now(),
+                                            delivery.reclaimed(),
+                                            safeDuration(reclaimIdleTimeout, DEFAULT_RECLAIM_IDLE_TIMEOUT),
+                                            token));
+                                }))
+                .select().where(Optional::isPresent)
+                .onItem().transform(Optional::get)
+                .collect().asList();
     }
 
     private Uni<List<RedisDelivery>> reclaimStalePending() {
@@ -296,10 +333,6 @@ public class RedisTaskQueue implements TaskQueue {
         return messages.stream()
                 .map(message -> new RedisDelivery(message, reclaimed))
                 .toList();
-    }
-
-    private static RedisDelivery castDelivery(Object delivery) {
-        return (RedisDelivery) delivery;
     }
 
     private static TaskQueue.QueueStats statsFromGroups(Response groups, Instant observedAt) {
