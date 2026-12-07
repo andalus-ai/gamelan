@@ -977,7 +977,7 @@ class TaskWorkerTest {
                     request,
                     selectedExecutor,
                     selectedCount,
-                    0,
+                    selectedCount,
                     selectedCount,
                     selectedCount,
                     selectedCount,
