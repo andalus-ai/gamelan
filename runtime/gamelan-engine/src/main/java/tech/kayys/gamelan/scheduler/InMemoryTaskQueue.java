@@ -6,7 +6,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.HashMap;
 import java.util.Objects;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -43,7 +42,6 @@ public class InMemoryTaskQueue implements TaskQueue {
     private final AtomicLong counter = new AtomicLong(0);
     private final AtomicLong leaseCounter = new AtomicLong(0);
     private final Map<String, InFlightTask> inFlightTasks = new LinkedHashMap<>();
-    private final Map<String, Long> fencingCounters = new HashMap<>();
     private final Duration leaseDurationOverride;
     private ScheduledExecutorService leaseReaper;
 
@@ -232,7 +230,8 @@ public class InMemoryTaskQueue implements TaskQueue {
         Instant leaseExpiresAt = now.plus(effectiveLeaseDuration());
         long fencingToken;
         synchronized (inFlightTasks) {
-            fencingToken = fencingCounters.merge(messageId, 1L, Long::sum);
+            InFlightTask previous = inFlightTasks.get(messageId);
+            fencingToken = previous == null ? 1L : previous.fencingToken() + 1L;
         }
         InFlightTask inFlight = new InFlightTask(task, leaseId, leaseExpiresAt, fencingToken);
         synchronized (inFlightTasks) {
