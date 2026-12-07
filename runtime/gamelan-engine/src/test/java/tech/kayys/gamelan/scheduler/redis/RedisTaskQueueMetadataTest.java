@@ -109,26 +109,33 @@ class RedisTaskQueueMetadataTest {
         List<String> command = RedisTaskQueueScripts.renewLeaseCommand(
                 " redis-message-1 ",
                 " consumer-1 ",
+                7L,
                 Duration.ofMinutes(5));
 
         assertTrue(command.get(0).contains("XPENDING"));
+        assertTrue(command.get(0).contains("HGET"));
         assertTrue(command.get(0).contains("XCLAIM"));
-        assertEquals("1", command.get(1));
+        assertEquals("2", command.get(1));
         assertEquals(RedisTaskQueue.STREAM_KEY, command.get(2));
-        assertEquals(RedisTaskQueue.GROUP_NAME, command.get(3));
-        assertEquals("redis-message-1", command.get(4));
-        assertEquals("consumer-1", command.get(5));
-        assertEquals("300000", command.get(6));
+        assertEquals(RedisTaskQueue.FENCING_KEY, command.get(3));
+        assertEquals(RedisTaskQueue.GROUP_NAME, command.get(4));
+        assertEquals("redis-message-1", command.get(5));
+        assertEquals("consumer-1", command.get(6));
+        assertEquals("7", command.get(7));
+        assertEquals("300000", command.get(8));
     }
 
     @Test
     void redisLeaseRenewalScriptRejectsInvalidArguments() {
         org.junit.jupiter.api.Assertions.assertThrows(
                 IllegalArgumentException.class,
-                () -> RedisTaskQueueScripts.renewLeaseCommand("", "consumer-1", Duration.ofMinutes(1)));
+                () -> RedisTaskQueueScripts.renewLeaseCommand("", "consumer-1", 1L, Duration.ofMinutes(1)));
         org.junit.jupiter.api.Assertions.assertThrows(
                 IllegalArgumentException.class,
-                () -> RedisTaskQueueScripts.renewLeaseCommand("message-1", "consumer-1", Duration.ZERO));
+                () -> RedisTaskQueueScripts.renewLeaseCommand("message-1", "consumer-1", 1L, Duration.ZERO));
+        org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalArgumentException.class,
+                () -> RedisTaskQueueScripts.renewLeaseCommand("message-1", "consumer-1", 0L, Duration.ofMinutes(1)));
     }
 
     private static NodeExecutionTask taskWithQueueMetadata(
