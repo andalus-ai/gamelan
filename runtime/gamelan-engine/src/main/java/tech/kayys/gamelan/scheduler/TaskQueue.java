@@ -21,8 +21,21 @@ public interface TaskQueue {
 
     Uni<Void> acknowledge(String messageId);
 
+    /**
+     * Whether this adapter atomically validates fencing tokens on every ownership-sensitive
+     * operation: acknowledge, renew and defer. A true value is a backend guarantee, not a
+     * worker-side check.
+     */
+    default boolean supportsFencingTokens() {
+        return false;
+    }
+
     default Uni<Void> acknowledge(QueuedTask queuedTask) {
         Objects.requireNonNull(queuedTask, "queuedTask cannot be null");
+        if (queuedTask.hasFencingToken()) {
+            return Uni.createFrom().failure(new UnsupportedOperationException(
+                    "Queue adapter must validate fencing tokens when acknowledging a fenced task"));
+        }
         return acknowledge(queuedTask.messageId());
     }
 
@@ -37,6 +50,10 @@ public interface TaskQueue {
 
     default Uni<Void> defer(QueuedTask queuedTask, Duration delay, String reason) {
         Objects.requireNonNull(queuedTask, "queuedTask cannot be null");
+        if (queuedTask.hasFencingToken()) {
+            return Uni.createFrom().failure(new UnsupportedOperationException(
+                    "Queue adapter must validate fencing tokens when deferring a fenced task"));
+        }
         Duration effectiveDelay = delay != null && !delay.isNegative()
                 ? delay
                 : Duration.ZERO;
@@ -50,10 +67,36 @@ public interface TaskQueue {
                 .flatMap(ignored -> acknowledge(queuedTask));
     }
 
-    static record QueuedTask(String messageId, NodeExecutionTask task, String leaseId, Instant leaseExpiresAt) {
+    /**
+     * A queue delivery and its current lease ownership.
+     *
+     * <p>{@code fencingToken == 0} denotes a legacy, unfenced delivery. Positive tokens are
+     * monotonically increasing within the queue entry's ownership history. Queue adapters
+     * that issue positive tokens must atomically validate them for acknowledge, renew and
+     * defer so that a stale worker cannot mutate a newer owner's delivery.</p>
+     */
+    static record QueuedTask(
+            String messageId,
+            NodeExecutionTask task,
+            String leaseId,
+            Instant leaseExpiresAt,
+            long fencingToken) {
+
+        public static final long UNFENCED = 0L;
 
         public QueuedTask(String messageId, NodeExecutionTask task) {
-            this(messageId, task, messageId, null);
+            this(messageId, task, messageId, null, UNFENCED);
+        }
+
+        /**
+         * Retains source compatibility for adapters that do not yet issue fencing tokens.
+         */
+        public QueuedTask(
+                String messageId,
+                NodeExecutionTask task,
+                String leaseId,
+                Instant leaseExpiresAt) {
+            this(messageId, task, leaseId, leaseExpiresAt, UNFENCED);
         }
 
         public QueuedTask {
@@ -63,6 +106,13 @@ public interface TaskQueue {
             leaseId = leaseId != null && !leaseId.isBlank()
                     ? leaseId.trim()
                     : messageId;
+            if (fencingToken < UNFENCED) {
+                throw new IllegalArgumentException("fencingToken cannot be negative");
+            }
+        }
+
+        public boolean hasFencingToken() {
+            return fencingToken > UNFENCED;
         }
 
         public int deliveryAttempt() {
