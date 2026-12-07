@@ -26,18 +26,27 @@ final class RedisTaskQueueScripts {
     private RedisTaskQueueScripts() {
     }
 
-    static List<String> renewLeaseCommand(String messageId, String consumerName, Duration maxIdle) {
+    static List<String> renewLeaseCommand(
+            String messageId,
+            String consumerName,
+            long fencingToken,
+            Duration maxIdle) {
         Objects.requireNonNull(maxIdle, "maxIdle cannot be null");
         if (maxIdle.isNegative() || maxIdle.isZero() || maxIdle.toMillis() <= 0) {
             throw new IllegalArgumentException("maxIdle must be at least one millisecond");
         }
+        if (fencingToken <= 0) {
+            throw new IllegalArgumentException("fencingToken must be positive");
+        }
         return List.of(
                 RENEW_LEASE,
-                "1",
+                "2",
                 RedisTaskQueue.STREAM_KEY,
+                RedisTaskQueue.FENCING_KEY,
                 RedisTaskQueue.GROUP_NAME,
                 requireText(messageId, "messageId"),
                 requireText(consumerName, "consumerName"),
+                Long.toString(fencingToken),
                 Long.toString(maxIdle.toMillis()));
     }
 
