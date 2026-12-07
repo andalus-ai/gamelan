@@ -92,6 +92,30 @@ class RedisTaskQueueMetadataTest {
     }
 
     @Test
+    void queuedTaskPreservesAllocatedFencingTokenAcrossRedeliveryMetadata() {
+        TaskQueue.QueuedTask firstDelivery = RedisTaskQueue.queuedTask(
+                "redis-message-2",
+                task(Map.of(NodeExecutionTask.NODE_TYPE_KEY, "agent")),
+                NOW,
+                false,
+                Duration.ofMinutes(5),
+                41L);
+
+        TaskQueue.QueuedTask reclaimedDelivery = RedisTaskQueue.queuedTask(
+                "redis-message-2",
+                firstDelivery.task(),
+                NOW.plusSeconds(10),
+                true,
+                Duration.ofMinutes(5),
+                42L);
+
+        assertTrue(firstDelivery.hasFencingToken());
+        assertEquals(41L, firstDelivery.fencingToken());
+        assertEquals(42L, reclaimedDelivery.fencingToken());
+        assertEquals(2, reclaimedDelivery.deliveryAttempt());
+    }
+
+    @Test
     void reclaimedLegacyQueuedTaskStartsAtSecondDeliveryAttempt() {
         TaskQueue.QueuedTask queuedTask = RedisTaskQueue.queuedTask(
                 "redis-message-1",
