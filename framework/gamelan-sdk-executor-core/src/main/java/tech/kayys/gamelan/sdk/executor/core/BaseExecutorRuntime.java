@@ -1,11 +1,15 @@
 package tech.kayys.gamelan.sdk.executor.core;
 
 import tech.kayys.gamelan.engine.node.NodeExecutionTask;
+import tech.kayys.gamelan.engine.context.RequestContextSnapshot;
+import tech.kayys.gamelan.engine.tenant.TenantId;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
+import java.util.function.Supplier;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -41,6 +45,10 @@ public abstract class BaseExecutorRuntime {
 
     @Inject
     protected jakarta.enterprise.inject.Instance<WorkflowExecutor> discoveredExecutors;
+
+    /** Optional hosting-runtime adapters that install task identity around executor work. */
+    @Inject
+    protected jakarta.enterprise.inject.Instance<ExecutorTaskContextDecorator> taskContextDecorators;
 
     public BaseExecutorRuntime() {
         this.executorService = Executors.newVirtualThreadPerTaskExecutor();
@@ -174,20 +182,68 @@ public abstract class BaseExecutorRuntime {
             return;
         }
 
-        // Execute in virtual thread
-        executorService.submit(() -> {
-            if (executor instanceof AbstractWorkflowExecutor abstractExecutor) {
-                abstractExecutor.executeWithLifecycle(task)
-                        .subscribe().with(
-                                result -> sendResult(task, result),
-                                error -> LOG.error("Execution failed", error));
-            } else {
-                executor.execute(task)
-                        .subscribe().with(
-                                result -> sendResult(task, result),
-                                error -> LOG.error("Execution failed", error));
-            }
-        });
+        // Execute in virtual thread. Hosting runtimes may install the trusted
+        // request identity through an optional decorator; the portable SDK does
+        // not create or depend on a CDI request scope itself.
+        executorService.submit(() -> executeWithTaskContext(executor, task)
+                .subscribe().with(
+                        result -> sendResult(task, result),
+                        error -> LOG.error("Execution failed", error)));
+    }
+
+    /**
+     * Execute a task with an optional hosting-runtime context decorator.
+     *
+     * <p>Only one decorator may be installed. Multiple implementations usually
+     * indicate conflicting runtime adapters and are rejected rather than
+     * silently composing request scopes.</p>
+     */
+    protected Uni<NodeExecutionResult> executeWithTaskContext(
+            WorkflowExecutor executor,
+            NodeExecutionTask task) {
+        Supplier<Uni<NodeExecutionResult>> execution = () -> executor instanceof AbstractWorkflowExecutor abstractExecutor
+                ? abstractExecutor.executeWithLifecycle(task)
+                : executor.execute(task);
+
+        if (taskContextDecorators == null) {
+            return execution.get();
+        }
+        if (taskContextDecorators.isAmbiguous()) {
+            return Uni.createFrom().failure(new IllegalStateException(
+                    "Multiple ExecutorTaskContextDecorator beans are installed"));
+        }
+        if (!taskContextDecorators.isResolvable()) {
+            return execution.get();
+        }
+
+        RequestContextSnapshot snapshot = requestContextSnapshot(task);
+        return taskContextDecorators.get().withContext(snapshot, execution);
+    }
+
+    /**
+     * Build an identity snapshot exclusively from trusted task-envelope fields.
+     * Missing request IDs fall back to the stable workflow-run identifier.
+     */
+    protected RequestContextSnapshot requestContextSnapshot(NodeExecutionTask task) {
+        Map<String, Object> context = task != null ? task.context() : Map.of();
+        String requestId = snapshotText(context.get(NodeExecutionTask.REQUEST_ID_KEY));
+        if (requestId == null) {
+            requestId = "workflow-run:" + task.runId().value();
+        }
+        String tenant = snapshotText(context.get(NodeExecutionTask.TENANT_ID_KEY));
+        String user = snapshotText(context.get(NodeExecutionTask.USER_ID_KEY));
+        return new RequestContextSnapshot(
+                requestId,
+                tenant != null ? Optional.of(TenantId.of(tenant)) : Optional.empty(),
+                Optional.ofNullable(user));
+    }
+
+    private static String snapshotText(Object value) {
+        if (value == null) {
+            return null;
+        }
+        String text = String.valueOf(value).trim();
+        return text.isEmpty() ? null : text;
     }
 
     protected void sendResult(NodeExecutionTask task, NodeExecutionResult result) {
