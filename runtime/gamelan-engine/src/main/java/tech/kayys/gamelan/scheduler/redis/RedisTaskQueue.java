@@ -106,9 +106,33 @@ public class RedisTaskQueue implements TaskQueue {
 
     @Override
     public Uni<Void> acknowledge(String messageId) {
-        return redis.stream(String.class, String.class, NodeExecutionTask.class)
-            .xack(STREAM_KEY, GROUP_NAME, messageId)
-            .replaceWithVoid();
+        return redisApi.eval(RedisTaskQueueScripts.acknowledgeUnfencedCommand(messageId))
+                .flatMap(response -> {
+                    if (scriptSucceeded(response)) {
+                        return Uni.createFrom().voidItem();
+                    }
+                    return Uni.createFrom().failure(new IllegalStateException(
+                            "Redis task acknowledgement rejected: entry is not pending or has a fencing token"));
+                });
+    }
+
+    @Override
+    public Uni<Void> acknowledge(QueuedTask queuedTask) {
+        Objects.requireNonNull(queuedTask, "queuedTask cannot be null");
+        if (!queuedTask.hasFencingToken()) {
+            return acknowledge(queuedTask.messageId());
+        }
+        return redisApi.eval(RedisTaskQueueScripts.acknowledgeFencedCommand(
+                        queuedTask.messageId(),
+                        CONSUMER_NAME,
+                        queuedTask.fencingToken()))
+                .flatMap(response -> {
+                    if (scriptSucceeded(response)) {
+                        return Uni.createFrom().voidItem();
+                    }
+                    return Uni.createFrom().failure(new IllegalStateException(
+                            "Redis task acknowledgement rejected: delivery ownership or fencing token is stale"));
+                });
     }
 
     @Override

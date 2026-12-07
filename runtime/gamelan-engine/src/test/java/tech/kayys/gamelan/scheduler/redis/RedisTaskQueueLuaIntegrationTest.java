@@ -106,6 +106,71 @@ class RedisTaskQueueLuaIntegrationTest {
                 Long.toString(maxIdleMillis)).trim();
     }
 
+    @Test
+    void legacyAcknowledgementCannotBypassAnAllocatedFencingToken() throws Exception {
+        String id = addAndDeliver("consumer-a");
+
+        assertEquals("1", allocateToken(id, "consumer-a"));
+        assertEquals("0", acknowledgeUnfenced(id));
+        assertEquals("1", acknowledgeFenced(id, "consumer-a", 1));
+    }
+
+    @Test
+    void legacyAcknowledgementRemainsAvailableForUnfencedEntries() throws Exception {
+        String id = addAndDeliver("consumer-a");
+
+        assertEquals("1", acknowledgeUnfenced(id));
+        assertEquals("0", redis("XPENDING", STREAM, GROUP).trim().split("\\n")[0]);
+    }
+
+    @Test
+    void fencedAcknowledgementRequiresTheCurrentToken() throws Exception {
+        String id = addAndDeliver("consumer-a");
+
+        assertEquals("1", allocateToken(id, "consumer-a"));
+        assertEquals("0", acknowledgeFenced(id, "consumer-a", 2));
+        assertEquals("1", acknowledgeFenced(id, "consumer-a", 1));
+        assertEquals("0", redis("XPENDING", STREAM, GROUP).trim().split("\\n")[0]);
+        assertEquals("", redis("HGET", FENCING, id).trim());
+    }
+
+    @Test
+    void staleConsumerCannotAcknowledgeAfterOwnershipTransfers() throws Exception {
+        String id = addAndDeliver("consumer-a");
+
+        assertEquals("1", allocateToken(id, "consumer-a"));
+        redis("XAUTOCLAIM", STREAM, GROUP, "consumer-b", "0", "0-0", "COUNT", "1");
+        assertEquals("2", allocateToken(id, "consumer-b"));
+
+        assertEquals("0", acknowledgeFenced(id, "consumer-a", 1));
+        assertEquals("1", acknowledgeFenced(id, "consumer-b", 2));
+        assertEquals("0", redis("XPENDING", STREAM, GROUP).trim().split("\\n")[0]);
+    }
+
+    private String acknowledgeUnfenced(String id) throws Exception {
+        return redis(
+                "EVAL",
+                RedisTaskQueueScripts.acknowledgeUnfencedScript(),
+                "2",
+                STREAM,
+                FENCING,
+                GROUP,
+                id).trim();
+    }
+
+    private String acknowledgeFenced(String id, String consumer, long token) throws Exception {
+        return redis(
+                "EVAL",
+                RedisTaskQueueScripts.acknowledgeFencedScript(),
+                "2",
+                STREAM,
+                FENCING,
+                GROUP,
+                id,
+                consumer,
+                Long.toString(token)).trim();
+    }
+
     private String allocateToken(String id, String consumer) throws Exception {
         return redis(
                 "EVAL",
