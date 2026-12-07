@@ -314,13 +314,6 @@ public class RedisTaskQueue implements TaskQueue {
         return Optional.empty();
     }
 
-    private static String requireMessageId(String messageId) {
-        if (messageId == null || messageId.isBlank()) {
-            throw new IllegalArgumentException("messageId cannot be blank");
-        }
-        return messageId.trim();
-    }
-
     private static String errorSummary(Throwable error) {
         String message = error.getMessage();
         return message == null || message.isBlank()
