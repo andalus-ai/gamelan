@@ -1,8 +1,5 @@
 package tech.kayys.gamelan.engine.grpc;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import io.grpc.Context;
 import io.grpc.Contexts;
 import io.grpc.Metadata;
@@ -14,20 +11,18 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import tech.kayys.gamelan.security.GamelanConfig;
 import tech.kayys.gamelan.engine.context.RequestContext;
-import tech.kayys.gamelan.engine.tenant.TenantId;
 
 /**
- * gRPC server interceptor that extracts tenant-id from metadata
- * and populates the @RequestScoped RequestContext.
+ * Captures non-authoritative gRPC correlation metadata.
+ *
+ * <p>Tenant identity is deliberately not read from {@code x-tenant-id}.
+ * A caller-controlled metadata value is not an authentication credential.
+ * A verified authentication/gateway bridge must populate RequestContext
+ * before a multi-tenant service operation is allowed to proceed.</p>
  */
 @GlobalInterceptor
 @ApplicationScoped
 public class GrpcTenantInterceptor implements ServerInterceptor {
-
-    private static final Logger LOG = LoggerFactory.getLogger(GrpcTenantInterceptor.class);
-
-    static final Metadata.Key<String> TENANT_METADATA_KEY =
-            Metadata.Key.of("x-tenant-id", Metadata.ASCII_STRING_MARSHALLER);
 
     static final Metadata.Key<String> REQUEST_ID_METADATA_KEY =
             Metadata.Key.of("x-request-id", Metadata.ASCII_STRING_MARSHALLER);
@@ -47,11 +42,7 @@ public class GrpcTenantInterceptor implements ServerInterceptor {
             requestContext.setRequestId(requestId);
         }
 
-        String tenantIdStr = headers.get(TENANT_METADATA_KEY);
-        if (tenantIdStr != null && !tenantIdStr.isBlank()) {
-            requestContext.setTenantId(new TenantId(tenantIdStr));
-            LOG.debug("gRPC tenant set from metadata: {}", tenantIdStr);
-        } else if (!config.isMultiTenancyEnabled()) {
+        if (!config.isMultiTenancyEnabled() && !requestContext.hasTenant()) {
             requestContext.setTenantId(config.getDefaultTenant());
         }
 
