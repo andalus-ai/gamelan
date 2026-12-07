@@ -16,6 +16,7 @@ public final class RunMetadata {
 
     public static final String LABELS = "_gamelan.labels";
     public static final String CORRELATION_ID = "_gamelan.correlationId";
+    public static final String ACTOR_ID = "_gamelan.actorId";
 
     public static final int MAX_LABELS = 32;
     public static final int MAX_LENGTH = 128;
@@ -28,8 +29,17 @@ public final class RunMetadata {
      * @throws GamelanException (VALIDATION_FAILED) when the labels or the correlation id are over their limits, or when the inputs already use a reserved key
      */
     public static Map<String, Object> attach(Map<String, Object> inputs, Map<String, String> labels, String correlationId) {
+        return attach(inputs, labels, correlationId, null);
+    }
+
+    /** Adds trusted, server-resolved actor identity to persisted run metadata. */
+    public static Map<String, Object> attach(
+            Map<String, Object> inputs,
+            Map<String, String> labels,
+            String correlationId,
+            String actorId) {
         Map<String, Object> out = new LinkedHashMap<>(inputs == null ? Map.of() : inputs);
-        if (out.containsKey(LABELS) || out.containsKey(CORRELATION_ID)) {
+        if (out.containsKey(LABELS) || out.containsKey(CORRELATION_ID) || out.containsKey(ACTOR_ID)) {
             throw new GamelanException(ErrorCode.VALIDATION_FAILED, "inputs may not use the reserved keys " + LABELS + " and " + CORRELATION_ID);
         }
         if (labels != null && !labels.isEmpty()) {
@@ -53,7 +63,19 @@ public final class RunMetadata {
             }
             out.put(CORRELATION_ID, correlationId);
         }
+        if (actorId != null && !actorId.isBlank()) {
+            String normalizedActorId = actorId.trim();
+            if (normalizedActorId.length() > MAX_LENGTH) {
+                throw new GamelanException(ErrorCode.VALIDATION_FAILED, "actorId is longer than " + MAX_LENGTH + " characters");
+            }
+            out.put(ACTOR_ID, normalizedActorId);
+        }
         return out;
+    }
+
+    /** The authenticated actor stored by {@link #attach}, or null. */
+    public static String actorId(Map<String, Object> variables) {
+        return variables != null && variables.get(ACTOR_ID) instanceof String s && !s.isBlank() ? s.trim() : null;
     }
 
     /** The labels stored by {@link #attach}, or an empty map. */
@@ -82,6 +104,7 @@ public final class RunMetadata {
         Map<String, Object> out = new LinkedHashMap<>(variables);
         out.remove(LABELS);
         out.remove(CORRELATION_ID);
+        out.remove(ACTOR_ID);
         return out;
     }
 }
