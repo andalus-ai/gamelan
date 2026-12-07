@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.Executors;
@@ -191,10 +192,17 @@ public class TaskWorker {
      * of the Mutiny merge subscription.</p>
      */
     private Uni<Void> processTaskDetached(TaskQueue.QueuedTask queuedTask) {
-        return Uni.createFrom().emitter(emitter -> processTask(queuedTask)
-                .subscribe().with(
-                        ignored -> emitter.complete(null),
-                        emitter::fail));
+        // Register synchronously while handling the queue item. If shutdown starts
+        // immediately afterwards, drain() must already see this accepted task.
+        InFlightTask inFlightTask = registerInFlight(queuedTask);
+        CompletableFuture<Void> completion = new CompletableFuture<>();
+
+        // Start the child subscription before returning control to the merge.
+        // The completion stage mirrors its outcome but does not own/cancel it.
+        processTrackedTask(queuedTask, inFlightTask).subscribe().with(
+                ignored -> completion.complete(null),
+                completion::completeExceptionally);
+        return Uni.createFrom().completionStage(completion);
     }
 
     @PreDestroy
@@ -287,25 +295,28 @@ public class TaskWorker {
                 return Uni.createFrom().voidItem();
             }
 
-            InFlightTask inFlightTask = registerInFlight(queuedTask);
-            return Uni.createFrom().deferred(() -> processTaskInternal(queuedTask))
-                    .onFailure().invoke(err -> {
-                        recordTaskFailure(err);
-                        if (!stopping.get()) {
-                            LOG.error("Error processing queued task message={} leaseId={}",
-                                    safeMessageId(queuedTask),
-                                    safeLeaseId(queuedTask),
-                                    err);
-                        } else {
-                            LOG.debug("Task processing terminated during worker shutdown message={} leaseId={} cause={}",
-                                    safeMessageId(queuedTask),
-                                    safeLeaseId(queuedTask),
-                                    errorSummary(err));
-                        }
-                    })
-                    .onFailure().recoverWithNull()
-                    .onTermination().invoke(() -> completeInFlight(inFlightTask));
+            return processTrackedTask(queuedTask, registerInFlight(queuedTask));
         });
+    }
+
+    private Uni<Void> processTrackedTask(TaskQueue.QueuedTask queuedTask, InFlightTask inFlightTask) {
+        return Uni.createFrom().deferred(() -> processTaskInternal(queuedTask))
+                .onFailure().invoke(err -> {
+                    recordTaskFailure(err);
+                    if (!stopping.get()) {
+                        LOG.error("Error processing queued task message={} leaseId={}",
+                                safeMessageId(queuedTask),
+                                safeLeaseId(queuedTask),
+                                err);
+                    } else {
+                        LOG.debug("Task processing terminated during worker shutdown message={} leaseId={} cause={}",
+                                safeMessageId(queuedTask),
+                                safeLeaseId(queuedTask),
+                                errorSummary(err));
+                    }
+                })
+                .onFailure().recoverWithNull()
+                .onTermination().invoke(() -> completeInFlight(inFlightTask));
     }
 
     void awaitInFlightDrain() {
