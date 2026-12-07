@@ -116,8 +116,11 @@ public class DefaultWorkflowRunManager implements tech.kayys.gamelan.engine.work
                 return definitionRegistry.getDefinition(new WorkflowDefinitionId(request.getWorkflowId()), tenantId)
                                 .flatMap(definition -> {
                                         WorkflowRun run = WorkflowRun.create(tenantId, definition,
-                                                        tech.kayys.gamelan.engine.run.RunMetadata.attach(request.getInputs(), request.getLabels(),
-                                                                        request.getCorrelationId()));
+                                                        tech.kayys.gamelan.engine.run.RunMetadata.attach(
+                                                                        request.getInputs(),
+                                                                        request.getLabels(),
+                                                                        request.getCorrelationId(),
+                                                                        request.getActorId()));
                                         return runRepository.persist(run)
                                                         .flatMap(persistedRun -> {
                                                                 List<ExecutionEvent> events = List.copyOf(

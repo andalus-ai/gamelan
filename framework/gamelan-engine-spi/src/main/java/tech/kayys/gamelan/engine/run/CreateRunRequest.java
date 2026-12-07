@@ -1,5 +1,7 @@
 package tech.kayys.gamelan.engine.run;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+
 import java.util.Map;
 import jakarta.validation.constraints.NotNull;
 import tech.kayys.gamelan.engine.payload.ExecutionPayloads;
@@ -15,6 +17,9 @@ public class CreateRunRequest {
     private String correlationId;
     private Map<String, String> labels = Map.of();
     private boolean autoStart = true;
+
+    // Server-resolved identity; excluded from JSON so callers cannot supply it.
+    private String actorId;
 
     // Resolved at the API boundary (REST/gRPC layer) — not set by callers directly
     private tech.kayys.gamelan.engine.tenant.TenantId tenantId;
@@ -37,6 +42,14 @@ public class CreateRunRequest {
 
     public void setTenantId(tech.kayys.gamelan.engine.tenant.TenantId tenantId) {
         this.tenantId = tenantId;
+    }
+
+    @JsonIgnore
+    public String getActorId() { return actorId; }
+
+    @JsonIgnore
+    public void setActorId(String actorId) {
+        this.actorId = actorId == null || actorId.isBlank() ? null : actorId.trim();
     }
 
     public String getWorkflowId() {

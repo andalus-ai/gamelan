@@ -233,6 +233,21 @@ class WorkflowOrchestratorTest {
     }
 
     @Test
+    void drive_carriesPersistedAuthenticatedActorIntoExecutorTaskContext() {
+        WorkflowDefinition definition = workflow(node(false));
+        WorkflowRun run = WorkflowRun.create(TENANT, definition,
+                RunMetadata.attach(Map.of(), Map.of(), null, "authenticated-user-7"));
+        run.start();
+        runRepository.run = run;
+        orchestrator.definitionRegistry = new FixedDefinitionRegistry(definition);
+
+        orchestrator.drive(run.getId()).await().indefinitely();
+
+        assertEquals("authenticated-user-7",
+                dispatcher.lastTask.context().get(NodeExecutionTask.USER_ID_KEY));
+    }
+
+    @Test
     void drive_coalescesConcurrentRequestsForSameRunIntoOneFollowUpCycle() throws Exception {
         WorkflowDefinition definition = workflow(node(false));
         WorkflowRun run = WorkflowRun.create(TENANT, definition, Map.of());
