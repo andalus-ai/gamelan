@@ -93,6 +93,97 @@ class RedisTaskQueueLuaIntegrationTest {
         assertEquals("2", redis("HGET", FENCING, id).trim());
     }
 
+
+    @Test
+    void fencedAcknowledgementRequiresCurrentOwnerAndExactToken() throws Exception {
+        String id = addAndDeliver("consumer-a");
+        assertEquals("1", allocateToken(id, "consumer-a"));
+
+        assertEquals("0", acknowledgeFenced(id, "consumer-b", 1));
+        assertEquals("0", acknowledgeFenced(id, "consumer-a", 2));
+        assertEquals("1", acknowledgeFenced(id, "consumer-a", 1));
+        assertEquals("", redis("HGET", FENCING, id).trim());
+        assertEquals("0", acknowledgeFenced(id, "consumer-a", 1));
+    }
+
+    @Test
+    void staleFencedOwnerCannotAcknowledgeAfterReclaim() throws Exception {
+        String id = addAndDeliver("consumer-a");
+        assertEquals("1", allocateToken(id, "consumer-a"));
+        redis("XAUTOCLAIM", STREAM, GROUP, "consumer-b", "0", "0-0", "COUNT", "1");
+        assertEquals("2", allocateToken(id, "consumer-b"));
+
+        assertEquals("0", acknowledgeFenced(id, "consumer-a", 1));
+        assertEquals("1", acknowledgeFenced(id, "consumer-b", 2));
+    }
+
+    @Test
+    void fencedRenewalRequiresCurrentOwnerAndExactToken() throws Exception {
+        String id = addAndDeliver("consumer-a");
+        assertEquals("1", allocateToken(id, "consumer-a"));
+
+        assertEquals("0", renewFenced(id, "consumer-b", 1, 5_000));
+        assertEquals("0", renewFenced(id, "consumer-a", 2, 5_000));
+        assertEquals("1", renewFenced(id, "consumer-a", 1, 5_000));
+    }
+
+    @Test
+    void staleFencedOwnerCannotRenewAfterReclaim() throws Exception {
+        String id = addAndDeliver("consumer-a");
+        assertEquals("1", allocateToken(id, "consumer-a"));
+        redis("XAUTOCLAIM", STREAM, GROUP, "consumer-b", "0", "0-0", "COUNT", "1");
+        assertEquals("2", allocateToken(id, "consumer-b"));
+
+        assertEquals("0", renewFenced(id, "consumer-a", 1, 5_000));
+        assertEquals("1", renewFenced(id, "consumer-b", 2, 5_000));
+    }
+
+    @Test
+    void fencedRenewalRejectsExpiredIdleThreshold() throws Exception {
+        String id = addAndDeliver("consumer-a");
+        assertEquals("1", allocateToken(id, "consumer-a"));
+        Thread.sleep(75);
+        assertEquals("0", renewFenced(id, "consumer-a", 1, 1));
+    }
+
+    @Test
+    void fencedCommandsRejectUnfencedTokens() {
+        org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalArgumentException.class,
+                () -> RedisTaskQueueScripts.acknowledgeFencedCommand("message-1", "consumer-a", 0));
+        org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalArgumentException.class,
+                () -> RedisTaskQueueScripts.renewFencedCommand(
+                        "message-1", "consumer-a", -1, java.time.Duration.ofSeconds(1)));
+    }
+
+    private String acknowledgeFenced(String id, String consumer, long token) throws Exception {
+        return redis(
+                "EVAL",
+                RedisTaskQueueScripts.acknowledgeFencedScript(),
+                "2",
+                STREAM,
+                FENCING,
+                GROUP,
+                id,
+                consumer,
+                Long.toString(token)).trim();
+    }
+
+    private String renewFenced(String id, String consumer, long token, long maxIdleMillis) throws Exception {
+        return redis(
+                "EVAL",
+                RedisTaskQueueScripts.renewFencedScript(),
+                "2",
+                STREAM,
+                FENCING,
+                GROUP,
+                id,
+                consumer,
+                Long.toString(token),
+                Long.toString(maxIdleMillis)).trim();
+    }
+
     private String addAndDeliver(String consumer) throws Exception {
         String id = redis("XADD", STREAM, "*", "payload", "opaque-task-payload").trim();
         redis("XREADGROUP", "GROUP", GROUP, consumer, "COUNT", "1", "STREAMS", STREAM, ">");
