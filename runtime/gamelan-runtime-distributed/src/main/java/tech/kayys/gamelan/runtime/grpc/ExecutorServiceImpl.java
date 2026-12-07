@@ -2,6 +2,7 @@ package tech.kayys.gamelan.runtime.grpc;
 
 import com.google.protobuf.Empty;
 import io.quarkus.grpc.GrpcService;
+import io.quarkus.security.Authenticated;
 import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
 import jakarta.inject.Inject;
@@ -40,6 +41,8 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
     @Inject
     GrpcTaskStreamBroker taskStreamBroker;
 
+    @Authenticated
+
     @Override
     public Uni<ExecutorRegistration> registerExecutor(RegisterExecutorRequest request) {
         LOG.info("Received registration request from executor: {}", request.getExecutorId());
@@ -61,6 +64,8 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
                         .build());
     }
 
+    @Authenticated
+
     @Override
     public Uni<Empty> unregisterExecutor(UnregisterExecutorRequest request) {
         LOG.info("Received unregistration request from executor: {}", request.getExecutorId());
@@ -68,12 +73,16 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
                 .map(v -> Empty.getDefaultInstance());
     }
 
+    @Authenticated
+
     @Override
     public Uni<Empty> heartbeat(HeartbeatRequest request) {
         LOG.trace("Received heartbeat from executor: {}", request.getExecutorId());
         return executorRegistry.heartbeat(request.getExecutorId(), request.getCurrentTaskCount())
                 .map(v -> Empty.getDefaultInstance());
     }
+
+    @Authenticated
 
     @Override
     public Multi<ExecutionTask> streamTasks(StreamTasksRequest request) {
@@ -89,12 +98,16 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
                 .onItem().transform(task -> mapper.toProtoExecutionTask(task.taskId(), task.task()));
     }
 
+    @Authenticated
+
     @Override
     public Uni<Empty> acknowledgeTask(TaskAcknowledgement request) {
         LOG.trace("Task acknowledged: {}", request.getTaskId());
         return acknowledgeTask(request.getTaskId())
                 .replaceWith(Empty.getDefaultInstance());
     }
+
+    @Authenticated
 
     @Override
     public Uni<Empty> reportResults(Multi<TaskResult> request) {
@@ -103,6 +116,8 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
                 .collect().asList()
                 .replaceWith(Empty.getDefaultInstance());
     }
+
+    @Authenticated
 
     @Override
     public Multi<EngineMessage> executeStream(Multi<ExecutorMessage> request) {

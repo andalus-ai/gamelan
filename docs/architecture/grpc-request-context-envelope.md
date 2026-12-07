@@ -36,6 +36,24 @@ trust boundary. A request ID is correlation metadata, not proof of identity.
   tenant-scoped services. Network placement or a caller-supplied header alone is
   not sufficient proof.
 
+## gRPC authentication boundary
+
+All externally exposed workflow, definition, and executor RPC methods require
+an authenticated caller. The Quarkus runtime uses a gRPC metadata security
+mechanism to convert the standard `authorization: Bearer <token>` header into
+a Quarkus token authentication request. The configured Quarkus JWT identity
+provider validates the token; Gamelan does not decode or trust JWT claims itself.
+
+The gRPC service methods use method-level `@Authenticated` checks. Do not move
+these annotations to the service class: Quarkus gRPC service binding occurs
+outside an incoming request and class-level security can be evaluated during
+service registration.
+
+The JWT verifier must be configured with the trusted issuer and verification
+key/JWKS location in each deployment. A token being present is not sufficient;
+signature, issuer, expiry, and configured audience checks remain the identity
+provider's responsibility.
+
 ## Mapping
 
 - `NodeExecutionTask` reserves `__request_id__` and `__user_id__` context keys.

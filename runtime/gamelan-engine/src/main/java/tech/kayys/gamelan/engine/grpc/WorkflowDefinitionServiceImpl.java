@@ -3,6 +3,7 @@ package tech.kayys.gamelan.engine.grpc;
 import com.google.protobuf.Empty;
 import io.grpc.Status;
 import io.quarkus.grpc.GrpcService;
+import io.quarkus.security.Authenticated;
 import io.smallrye.mutiny.Uni;
 import jakarta.inject.Inject;
 import org.slf4j.Logger;
@@ -43,6 +44,8 @@ public class WorkflowDefinitionServiceImpl implements tech.kayys.gamelan.grpc.v1
     @Inject
     GamelanConfig config;
 
+    @Authenticated
+
     @Override
     public Uni<DefinitionResponse> createDefinition(CreateDefinitionRequest request) {
         TenantId tenantId = tenant(request.getTenantId());
@@ -52,6 +55,8 @@ public class WorkflowDefinitionServiceImpl implements tech.kayys.gamelan.grpc.v1
                 .map(definition -> GrpcWorkflowDefinitionMapper.toProtoDefinitionResponse(definition, true))
                 .onFailure().transform(this::mapException);
     }
+
+    @Authenticated
 
     @Override
     public Uni<DefinitionResponse> getDefinition(GetDefinitionRequest request) {
@@ -63,6 +68,8 @@ public class WorkflowDefinitionServiceImpl implements tech.kayys.gamelan.grpc.v1
         return load.map(definition -> GrpcWorkflowDefinitionMapper.toProtoDefinitionResponse(definition, true))
                 .onFailure().transform(this::mapException);
     }
+
+    @Authenticated
 
     @Override
     public Uni<ListDefinitionsResponse> listDefinitions(ListDefinitionsRequest request) {
@@ -78,6 +85,8 @@ public class WorkflowDefinitionServiceImpl implements tech.kayys.gamelan.grpc.v1
                 .onFailure().transform(this::mapException);
     }
 
+    @Authenticated
+
     @Override
     public Uni<DefinitionResponse> updateDefinition(UpdateDefinitionRequest request) {
         TenantId tenantId = tenant(request.getTenantId());
@@ -91,6 +100,8 @@ public class WorkflowDefinitionServiceImpl implements tech.kayys.gamelan.grpc.v1
                 .onFailure().transform(this::mapException);
     }
 
+    @Authenticated
+
     @Override
     public Uni<Empty> deleteDefinition(DeleteDefinitionRequest request) {
         TenantId tenantId = tenant(request.getTenantId());
@@ -98,6 +109,8 @@ public class WorkflowDefinitionServiceImpl implements tech.kayys.gamelan.grpc.v1
                 .map(ignored -> Empty.getDefaultInstance())
                 .onFailure().transform(this::mapException);
     }
+
+    @Authenticated
 
     @Override
     public Uni<ValidationResponse> validateDefinition(ValidateDefinitionRequest request) {

@@ -88,6 +88,7 @@
         <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-kafka-client</artifactId></dependency>
         <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-vertx-http</artifactId></dependency>
         <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-grpc</artifactId></dependency>
+        <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-security</artifactId></dependency>
         <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-opentelemetry</artifactId></dependency>
         <dependency>
             <groupId>io.netty</groupId><artifactId>netty-transport-native-epoll</artifactId>
