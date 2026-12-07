@@ -44,6 +44,7 @@ public class RedisTaskQueue implements TaskQueue {
     private static final int DEFAULT_RECLAIM_BATCH_SIZE = 100;
 
     public static final String STREAM_KEY = "workflow:tasks:stream";
+    public static final String FENCING_KEY = "workflow:tasks:fencing";
     public static final String GROUP_NAME = "gamelan-engine-group";
     private static final String CONSUMER_NAME = "engine-" + java.util.UUID.randomUUID().toString().substring(0, 8);
 
