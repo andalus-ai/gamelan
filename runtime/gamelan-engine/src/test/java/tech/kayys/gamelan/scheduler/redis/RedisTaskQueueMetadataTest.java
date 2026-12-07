@@ -92,6 +92,30 @@ class RedisTaskQueueMetadataTest {
     }
 
     @Test
+    void queuedTaskPreservesAllocatedFencingTokenAcrossRedeliveryMetadata() {
+        TaskQueue.QueuedTask firstDelivery = RedisTaskQueue.queuedTask(
+                "redis-message-2",
+                task(Map.of(NodeExecutionTask.NODE_TYPE_KEY, "agent")),
+                NOW,
+                false,
+                Duration.ofMinutes(5),
+                41L);
+
+        TaskQueue.QueuedTask reclaimedDelivery = RedisTaskQueue.queuedTask(
+                "redis-message-2",
+                firstDelivery.task(),
+                NOW.plusSeconds(10),
+                true,
+                Duration.ofMinutes(5),
+                42L);
+
+        assertTrue(firstDelivery.hasFencingToken());
+        assertEquals(41L, firstDelivery.fencingToken());
+        assertEquals(42L, reclaimedDelivery.fencingToken());
+        assertEquals(2, reclaimedDelivery.deliveryAttempt());
+    }
+
+    @Test
     void reclaimedLegacyQueuedTaskStartsAtSecondDeliveryAttempt() {
         TaskQueue.QueuedTask queuedTask = RedisTaskQueue.queuedTask(
                 "redis-message-1",
@@ -109,26 +133,33 @@ class RedisTaskQueueMetadataTest {
         List<String> command = RedisTaskQueueScripts.renewLeaseCommand(
                 " redis-message-1 ",
                 " consumer-1 ",
+                7L,
                 Duration.ofMinutes(5));
 
         assertTrue(command.get(0).contains("XPENDING"));
+        assertTrue(command.get(0).contains("HGET"));
         assertTrue(command.get(0).contains("XCLAIM"));
-        assertEquals("1", command.get(1));
+        assertEquals("2", command.get(1));
         assertEquals(RedisTaskQueue.STREAM_KEY, command.get(2));
-        assertEquals(RedisTaskQueue.GROUP_NAME, command.get(3));
-        assertEquals("redis-message-1", command.get(4));
-        assertEquals("consumer-1", command.get(5));
-        assertEquals("300000", command.get(6));
+        assertEquals(RedisTaskQueue.FENCING_KEY, command.get(3));
+        assertEquals(RedisTaskQueue.GROUP_NAME, command.get(4));
+        assertEquals("redis-message-1", command.get(5));
+        assertEquals("consumer-1", command.get(6));
+        assertEquals("7", command.get(7));
+        assertEquals("300000", command.get(8));
     }
 
     @Test
     void redisLeaseRenewalScriptRejectsInvalidArguments() {
         org.junit.jupiter.api.Assertions.assertThrows(
                 IllegalArgumentException.class,
-                () -> RedisTaskQueueScripts.renewLeaseCommand("", "consumer-1", Duration.ofMinutes(1)));
+                () -> RedisTaskQueueScripts.renewLeaseCommand("", "consumer-1", 1L, Duration.ofMinutes(1)));
         org.junit.jupiter.api.Assertions.assertThrows(
                 IllegalArgumentException.class,
-                () -> RedisTaskQueueScripts.renewLeaseCommand("message-1", "consumer-1", Duration.ZERO));
+                () -> RedisTaskQueueScripts.renewLeaseCommand("message-1", "consumer-1", 1L, Duration.ZERO));
+        org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalArgumentException.class,
+                () -> RedisTaskQueueScripts.renewLeaseCommand("message-1", "consumer-1", 0L, Duration.ofMinutes(1)));
     }
 
     private static NodeExecutionTask taskWithQueueMetadata(

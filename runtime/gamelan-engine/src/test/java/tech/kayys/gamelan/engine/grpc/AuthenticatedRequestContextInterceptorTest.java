@@ -66,6 +66,32 @@ class AuthenticatedRequestContextInterceptorTest {
     }
 
     @Test
+    void clearsExistingTenantWhenVerifiedJwtHasNoTenantClaim() throws Exception {
+        JsonWebToken jwt = mock(JsonWebToken.class);
+        when(jwt.getClaim("sub")).thenReturn("actor-17");
+        when(jwt.getName()).thenReturn("actor-17");
+        when(jwt.getClaim("tenant_id")).thenReturn(null);
+
+        SecurityIdentity identity = mock(SecurityIdentity.class);
+        when(identity.isAnonymous()).thenReturn(false);
+        when(identity.getPrincipal()).thenReturn(jwt);
+
+        RequestContext requestContext = new RequestContext();
+        requestContext.setTenantId(tech.kayys.gamelan.engine.tenant.TenantId.of("stale-tenant"));
+        AuthenticatedRequestContextInterceptor interceptor = new AuthenticatedRequestContextInterceptor();
+        interceptor.securityIdentity = identity;
+        interceptor.requestContext = requestContext;
+
+        InvocationContext invocation = mock(InvocationContext.class);
+        when(invocation.proceed()).thenReturn("invoked");
+
+        interceptor.populateIdentity(invocation);
+
+        assertEquals("actor-17", requestContext.getUserId().orElseThrow());
+        assertFalse(requestContext.hasTenant());
+    }
+
+    @Test
     void rejectsAnonymousAndNonJwtPrincipals() throws Exception {
         SecurityIdentity anonymous = mock(SecurityIdentity.class);
         when(anonymous.isAnonymous()).thenReturn(true);
