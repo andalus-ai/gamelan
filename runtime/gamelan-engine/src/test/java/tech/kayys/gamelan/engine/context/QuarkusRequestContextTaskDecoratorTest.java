@@ -19,6 +19,7 @@ import io.smallrye.mutiny.subscription.Cancellable;
 import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import tech.kayys.gamelan.engine.tenant.TenantId;
+import tech.kayys.gamelan.sdk.executor.core.ExecutorTaskContextDecorator;
 
 @QuarkusTest
 class QuarkusRequestContextTaskDecoratorTest {
@@ -28,6 +29,25 @@ class QuarkusRequestContextTaskDecoratorTest {
 
     @Inject
     Instance<RequestContext> requestContexts;
+
+    @Inject
+    ExecutorTaskContextDecorator executorTaskContextDecorator;
+
+    @Test
+    void executorAdapterIsDiscoveredAndDelegatesToRequestContextDecorator() {
+        RequestContextSnapshot expected = snapshot("request-executor", "tenant-executor", "user-executor");
+        RequestContextSnapshot previous = activeSnapshotOrNull();
+
+        String tenant = executorTaskContextDecorator.withContext(expected, () ->
+                Uni.createFrom().item(() -> {
+                    assertIdentity(expected);
+                    return requestContexts.get().getTenantId().orElseThrow().value();
+                }))
+                .await().indefinitely();
+
+        assertEquals("tenant-executor", tenant);
+        assertRestored(previous);
+    }
 
     @Test
     void nestedScopeRestoresPreviousIdentity() throws Exception {
