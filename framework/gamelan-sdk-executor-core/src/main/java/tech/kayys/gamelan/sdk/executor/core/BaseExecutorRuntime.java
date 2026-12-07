@@ -223,19 +223,19 @@ public abstract class BaseExecutorRuntime {
      */
     protected RequestContextSnapshot requestContextSnapshot(NodeExecutionTask task) {
         Map<String, Object> context = task != null ? task.context() : Map.of();
-        String requestId = contextText(context.get(NodeExecutionTask.REQUEST_ID_KEY));
+        String requestId = snapshotText(context.get(NodeExecutionTask.REQUEST_ID_KEY));
         if (requestId == null) {
             requestId = "workflow-run:" + task.runId().value();
         }
-        String tenant = contextText(context.get(NodeExecutionTask.TENANT_ID_KEY));
-        String user = contextText(context.get(NodeExecutionTask.USER_ID_KEY));
+        String tenant = snapshotText(context.get(NodeExecutionTask.TENANT_ID_KEY));
+        String user = snapshotText(context.get(NodeExecutionTask.USER_ID_KEY));
         return new RequestContextSnapshot(
                 requestId,
                 tenant != null ? Optional.of(TenantId.of(tenant)) : Optional.empty(),
                 Optional.ofNullable(user));
     }
 
-    private static String contextText(Object value) {
+    private static String snapshotText(Object value) {
         if (value == null) {
             return null;
         }
