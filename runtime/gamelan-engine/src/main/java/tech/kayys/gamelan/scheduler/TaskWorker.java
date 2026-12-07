@@ -528,11 +528,15 @@ public class TaskWorker {
             TaskQueue.QueuedTask queuedTask,
             Duration duration,
             LeaseRenewal renewal) {
-        if (renewal.isStopped() || !renewal.beginRenewal()) return;
-        Uni<Boolean> request;
+        if (renewal.isStopped() || !renewal.beginRenewal()) {
+            return;
+        }
+        Uni<Boolean> renewalRequest;
         try {
-            request = taskQueue.renewLease(queuedTask, duration);
-            if (request == null) throw new IllegalStateException("Task queue returned null lease renewal result");
+            renewalRequest = taskQueue.renewLease(queuedTask, duration);
+            if (renewalRequest == null) {
+                throw new IllegalStateException("Task queue returned null lease renewal result");
+            }
         } catch (RuntimeException error) {
             renewal.endRenewal();
             if (renewal.stop()) {
@@ -542,7 +546,8 @@ public class TaskWorker {
             }
             return;
         }
-        Cancellable cancellable = request.subscribe().with(
+
+        Cancellable cancellable = renewalRequest.subscribe().with(
                 renewed -> {
                     renewal.endRenewal();
                     if (!Boolean.TRUE.equals(renewed) && renewal.stop()) {
@@ -786,6 +791,7 @@ public class TaskWorker {
             renewal.stop();
             return renewal;
         }
+
         private boolean isStopped() { return stopped.get(); }
         private boolean beginRenewal() {
             return !stopped.get() && renewalInProgress.compareAndSet(false, true);
@@ -794,20 +800,20 @@ public class TaskWorker {
             renewalInProgress.set(false);
             activeRenewal.set(null);
         }
-        private void setFuture(ScheduledFuture<?> value) {
-            future.set(value);
-            if (stopped.get()) value.cancel(false);
+        private void setFuture(ScheduledFuture<?> scheduledFuture) {
+            future.set(scheduledFuture);
+            if (stopped.get()) scheduledFuture.cancel(false);
         }
-        private void setActiveRenewal(Cancellable value) {
-            activeRenewal.set(value);
-            if (stopped.get()) value.cancel();
+        private void setActiveRenewal(Cancellable cancellable) {
+            activeRenewal.set(cancellable);
+            if (stopped.get()) cancellable.cancel();
         }
         private boolean stop() {
             if (!stopped.compareAndSet(false, true)) return false;
-            ScheduledFuture<?> scheduled = future.getAndSet(null);
-            if (scheduled != null) scheduled.cancel(false);
-            Cancellable active = activeRenewal.getAndSet(null);
-            if (active != null) active.cancel();
+            ScheduledFuture<?> scheduledFuture = future.getAndSet(null);
+            if (scheduledFuture != null) scheduledFuture.cancel(false);
+            Cancellable cancellable = activeRenewal.getAndSet(null);
+            if (cancellable != null) cancellable.cancel();
             return true;
         }
     }
