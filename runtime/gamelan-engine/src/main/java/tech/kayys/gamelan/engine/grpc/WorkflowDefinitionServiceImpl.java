@@ -30,6 +30,7 @@ import tech.kayys.gamelan.grpc.v1.ValidationResponse;
 /**
  * gRPC workflow-definition service for remote SDK and distributed runtimes.
  */
+@AuthenticatedRequestContext
 @GrpcService
 public class WorkflowDefinitionServiceImpl implements tech.kayys.gamelan.grpc.v1.WorkflowDefinitionService {
 
