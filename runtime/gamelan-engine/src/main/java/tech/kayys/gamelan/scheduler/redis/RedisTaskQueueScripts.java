@@ -138,7 +138,15 @@ final class RedisTaskQueueScripts {
         return ACKNOWLEDGE_FENCED;
     }
 
-    static String acknowledgeUnfencedScript() {\n        return ACKNOWLEDGE_UNFENCED;\n    }\n\n    static String deferFencedScript() {\n        return DEFER_FENCED;\n    }\n\n    static String renewFencedScript() {
+    static String acknowledgeUnfencedScript() {
+        return ACKNOWLEDGE_UNFENCED;
+    }
+
+    static String deferFencedScript() {
+        return DEFER_FENCED;
+    }
+
+    static String renewFencedScript() {
         return RENEW_FENCED;
     }
 
