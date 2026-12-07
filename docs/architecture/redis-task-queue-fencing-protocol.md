@@ -2,9 +2,10 @@
 
 ## Status
 
-Design contract for the Redis Streams adapter. The adapter must continue to report
-`supportsFencingTokens() == false` until every operation in this document is implemented
-and covered by Redis-backed integration tests.
+Implemented contract for the Redis Streams adapter. The adapter reports
+`supportsFencingTokens() == true` only because delivery allocation, acknowledge, renew and
+defer now validate and mutate ownership atomically in Redis. Keep this guarantee covered by
+the Redis-backed integration tests; do not enable it in another adapter prematurely.
 
 ## Goals
 
@@ -82,7 +83,8 @@ Keys: stream, fencing hash.
 
 Arguments: group, stream entry ID, expected consumer, expected token, reclaim threshold.
 
-- Apply the atomic ownership predicate, including the PEL idle threshold.
+- Apply the atomic ownership predicate, including the exact stored fencing-token string and
+  the PEL idle threshold.
 - Execute `XCLAIM` for the same consumer with minimum idle time zero to reset the PEL idle
   clock.
 - Return true only if Redis confirms the entry was claimed.
@@ -95,8 +97,10 @@ Keys: stream, fencing hash.
 Arguments: group, stream entry ID, expected consumer, expected token, serialized replacement
 payload, and any stream fields required by the adapter.
 
-- Apply the atomic ownership predicate.
-- Append the replacement entry with `XADD`.
+- Apply the atomic ownership predicate, including the exact fencing token and lease idle
+  threshold.
+- Append the replacement entry with `XADD` using the same JSON task representation as the
+  typed Redis Streams codec.
 - Acknowledge the original entry with `XACK`.
 - Remove the original fencing hash field.
 - Perform all three mutations in one Lua script.
@@ -128,14 +132,14 @@ sequenceDiagram
 
 ## Compatibility and rollout
 
-1. Deploy the Lua scripts and tests while the adapter remains unfenced.
-2. Add token allocation to both new reads and reclaimed deliveries.
-3. Add atomic acknowledge and renewal, then atomic defer.
-4. Add integration tests using at least two distinct Redis consumers. Tests must demonstrate
-   that worker A's token is rejected after worker B reclaims the same entry.
-5. Only after all three operations are active may the adapter return
-   `supportsFencingTokens() == true`.
-6. Do not silently treat missing fencing hash fields as token zero. A missing field for a
+1. Deploy the Lua scripts and Redis-backed integration tests together.
+2. Both new reads and reclaimed deliveries allocate a token after the PEL ownership change;
+   a delivery whose allocation loses an ownership race is discarded.
+3. Acknowledge, renew and defer all validate the current PEL owner and exact token inside the
+   same Lua execution as their mutation.
+4. The adapter reports `supportsFencingTokens() == true` only while all three operations
+   remain active and covered by integration tests.
+5. Do not silently treat missing fencing hash fields as token zero. A missing field for a
    positive-token delivery is a stale/invalid ownership result.
 
 ## Required integration scenarios
@@ -143,13 +147,26 @@ sequenceDiagram
 - First delivery receives token 1.
 - Reclaim by a second consumer receives a greater token.
 - Old consumer cannot acknowledge after reclaim.
-- Old consumer cannot renew after reclaim.
+- Old consumer cannot renew after reclaim, and a mismatched token cannot renew even when
+  the PEL consumer name still matches.
 - Old consumer cannot defer after reclaim.
 - The current consumer can acknowledge, renew, and defer with its current token.
 - Concurrent claim/token allocation never emits a delivery whose token belongs to a
   different consumer.
 - A process restart does not reset fencing generations for still-pending stream entries.
 - A Redis script error does not fall back to an unfenced command path.
+
+## Redis Cluster key placement
+
+The current legacy key names, `workflow:tasks:stream` and
+`workflow:tasks:fencing`, do not share a Redis Cluster hash slot. The multi-key Lua
+operations therefore require a single-node Redis deployment or a topology that routes both
+keys to the same primary; Redis Cluster will reject them with `CROSSSLOT`.
+
+Do not advertise Redis Cluster compatibility for this adapter until a versioned key migration
+moves the stream and fencing hash into a common hash tag (for example,
+`{workflow:tasks}:stream` and `{workflow:tasks}:fencing`) and includes a safe migration
+strategy for existing stream data and consumer-group state.
 
 ## Failure semantics
 

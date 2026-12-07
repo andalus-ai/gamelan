@@ -52,6 +52,9 @@ public class AuthenticatedRequestContextInterceptor {
         Object tenantClaim = jwt.getClaim("tenant_id");
         if (tenantClaim != null && !tenantClaim.toString().isBlank()) {
             requestContext.setTenantId(TenantId.of(tenantClaim.toString()));
+        } else {
+            // Never retain tenant identity from an earlier/nested request scope.
+            requestContext.clearTenantId();
         }
 
         return invocation.proceed();
