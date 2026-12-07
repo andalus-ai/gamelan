@@ -365,8 +365,8 @@ public class RedisTaskQueue implements TaskQueue {
                 : fallback;
     }
 
-    static boolean scriptSucceeded(Response response) {
-        return response != null && response.toLong() == 1L;
+    static boolean scriptSucceeded(Object response) {
+        return response instanceof Response redisResponse && redisResponse.toLong() == 1L;
     }
 
     private static int positiveInt(int value, int fallback) {
