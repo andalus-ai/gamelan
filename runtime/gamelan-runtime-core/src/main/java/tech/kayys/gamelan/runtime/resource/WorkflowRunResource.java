@@ -53,6 +53,7 @@ public class WorkflowRunResource {
     @POST
     public Uni<RunResponse> create(CreateRunRequest request) {
         request.setTenantId(tenant());
+        request.setActorId(requestContext.getUserId().orElse(null));
         return runManager.createRun(request).map(responseMapper::toResponse);
     }
 
