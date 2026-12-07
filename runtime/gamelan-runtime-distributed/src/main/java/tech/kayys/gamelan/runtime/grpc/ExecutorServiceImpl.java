@@ -2,7 +2,6 @@ package tech.kayys.gamelan.runtime.grpc;
 
 import com.google.protobuf.Empty;
 import io.quarkus.grpc.GrpcService;
-import io.quarkus.security.Authenticated;
 import tech.kayys.gamelan.engine.grpc.AuthenticatedRequestContext;
 import jakarta.annotation.security.RolesAllowed;
 import io.smallrye.mutiny.Multi;
