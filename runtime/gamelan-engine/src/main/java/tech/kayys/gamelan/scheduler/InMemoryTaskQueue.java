@@ -228,13 +228,11 @@ public class InMemoryTaskQueue implements TaskQueue {
     private QueuedTask delivery(String messageId, NodeExecutionTask task, Instant now) {
         String leaseId = messageId + ":" + leaseCounter.incrementAndGet();
         Instant leaseExpiresAt = now.plus(effectiveLeaseDuration());
-        long fencingToken;
+        InFlightTask inFlight;
         synchronized (inFlightTasks) {
             InFlightTask previous = inFlightTasks.get(messageId);
-            fencingToken = previous == null ? 1L : previous.fencingToken() + 1L;
-        }
-        InFlightTask inFlight = new InFlightTask(task, leaseId, leaseExpiresAt, fencingToken);
-        synchronized (inFlightTasks) {
+            long fencingToken = previous == null ? 1L : previous.fencingToken() + 1L;
+            inFlight = new InFlightTask(task, leaseId, leaseExpiresAt, fencingToken);
             inFlightTasks.put(messageId, inFlight);
         }
         return inFlight.queuedTask(messageId);
