@@ -17,6 +17,7 @@ import java.util.Objects;
 final class RedisTaskQueueScripts {
 
     private static final String RENEW_LEASE = load("/redis/task-queue-renew.lua");
+    private static final String ACKNOWLEDGE_FENCED = load("/redis/task-queue-acknowledge-fenced.lua");
     private static final String ALLOCATE_FENCING_TOKEN = load("/redis/task-queue-allocate-fencing-token.lua");
 
     private RedisTaskQueueScripts() {
@@ -50,6 +51,28 @@ final class RedisTaskQueueScripts {
                 RedisTaskQueue.GROUP_NAME,
                 requireText(messageId, "messageId"),
                 requireText(consumerName, "consumerName"));
+    }
+
+    static List<String> acknowledgeFencedCommand(
+            String messageId,
+            String consumerName,
+            long fencingToken) {
+        if (fencingToken <= 0) {
+            throw new IllegalArgumentException("fencingToken must be positive");
+        }
+        return List.of(
+                ACKNOWLEDGE_FENCED,
+                "2",
+                RedisTaskQueue.STREAM_KEY,
+                RedisTaskQueue.FENCING_KEY,
+                RedisTaskQueue.GROUP_NAME,
+                requireText(messageId, "messageId"),
+                requireText(consumerName, "consumerName"),
+                Long.toString(fencingToken));
+    }
+
+    static String acknowledgeFencedScript() {
+        return ACKNOWLEDGE_FENCED;
     }
 
     static String renewLeaseScript() {
