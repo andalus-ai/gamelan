@@ -11,10 +11,10 @@ plugins {
 dependencies {
     api(project(":gamelan-engine-spi"))
     api(project(":gamelan-protocol-grpc"))
-    api(libs.io.quarkus.quarkus.arc.x1)
+    api(libs.io.quarkus.quarkus.arc)
     api(libs.org.slf4j.slf4j.api)
     api(libs.io.smallrye.reactive.mutiny.x2)
-    api(libs.io.quarkus.quarkus.messaging.kafka.x1)
+    api(libs.io.quarkus.quarkus.messaging.kafka)
     compileOnly(libs.org.projectlombok.lombok)
     testImplementation(libs.org.junit.jupiter.junit.jupiter)
 }
