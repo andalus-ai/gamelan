@@ -36,26 +36,31 @@ class RedisTaskQueueLuaIntegrationTest {
     void renewalSucceedsOnlyForCurrentConsumerAndWithinIdleThreshold() throws Exception {
         String id = addAndDeliver("consumer-a");
 
-        assertEquals("1", renew(id, "consumer-a", 5_000));
-        assertEquals("0", renew(id, "consumer-b", 5_000));
+        assertEquals("1", allocateToken(id, "consumer-a"));
+        assertEquals("1", renew(id, "consumer-a", 1, 5_000));
+        assertEquals("0", renew(id, "consumer-a", 2, 5_000));
+        assertEquals("0", renew(id, "consumer-b", 1, 5_000));
 
         Thread.sleep(75);
-        assertEquals("0", renew(id, "consumer-a", 1));
+        assertEquals("0", renew(id, "consumer-a", 1, 1));
     }
 
     @Test
     void renewalRejectsPreviousConsumerAfterAnotherConsumerReclaimsEntry() throws Exception {
         String id = addAndDeliver("consumer-a");
 
+        assertEquals("1", allocateToken(id, "consumer-a"));
         redis("XAUTOCLAIM", STREAM, GROUP, "consumer-b", "0", "0-0", "COUNT", "1");
+        assertEquals("2", allocateToken(id, "consumer-b"));
 
-        assertEquals("0", renew(id, "consumer-a", 5_000));
-        assertEquals("1", renew(id, "consumer-b", 5_000));
+        assertEquals("0", renew(id, "consumer-a", 1, 5_000));
+        assertEquals("0", renew(id, "consumer-b", 1, 5_000));
+        assertEquals("1", renew(id, "consumer-b", 2, 5_000));
     }
 
     @Test
     void renewalRejectsMissingPendingEntry() throws Exception {
-        assertEquals("0", renew("9999999999999-0", "consumer-a", 5_000));
+        assertEquals("0", renew("9999999999999-0", "consumer-a", 1, 5_000));
     }
 
     @Test
@@ -94,15 +99,17 @@ class RedisTaskQueueLuaIntegrationTest {
         return id;
     }
 
-    private String renew(String id, String consumer, long maxIdleMillis) throws Exception {
+    private String renew(String id, String consumer, long token, long maxIdleMillis) throws Exception {
         return redis(
                 "EVAL",
                 RedisTaskQueueScripts.renewLeaseScript(),
-                "1",
+                "2",
                 STREAM,
+                FENCING,
                 GROUP,
                 id,
                 consumer,
+                Long.toString(token),
                 Long.toString(maxIdleMillis)).trim();
     }
 
