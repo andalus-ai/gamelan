@@ -113,14 +113,10 @@ public class RedisTaskQueue implements TaskQueue {
     @Override
     public Uni<Boolean> renewLease(QueuedTask queuedTask, Duration leaseDuration) {
         Objects.requireNonNull(queuedTask, "queuedTask cannot be null");
-        return pendingEntryOwnedByConsumer(queuedTask.messageId())
-                .flatMap(owned -> {
-                    if (!owned) {
-                        return Uni.createFrom().item(false);
-                    }
-                    return redisApi.xclaim(renewLeaseCommand(queuedTask.messageId()))
-                            .map(RedisTaskQueue::responseHasEntries);
-                })
+        return redisApi.eval(RedisTaskQueueScripts.renewLeaseCommand(
+                        queuedTask.messageId(),
+                        safeDuration(reclaimIdleTimeout, DEFAULT_RECLAIM_IDLE_TIMEOUT)))
+                .map(RedisTaskQueue::scriptSucceeded)
                 .onFailure().recoverWithItem(error -> {
                     LOG.warn("Redis task queue lease renewal failed for message {}: {}",
                             queuedTask.messageId(),
@@ -257,22 +253,12 @@ public class RedisTaskQueue implements TaskQueue {
                 : fallback;
     }
 
-    static List<String> pendingOwnerCommand(String messageId) {
-        String normalizedMessageId = requireMessageId(messageId);
-        return List.of(STREAM_KEY, GROUP_NAME, normalizedMessageId, normalizedMessageId, "1", CONSUMER_NAME);
-    }
-
-    static List<String> renewLeaseCommand(String messageId) {
-        return List.of(STREAM_KEY, GROUP_NAME, CONSUMER_NAME, "0", requireMessageId(messageId));
+    static boolean scriptSucceeded(Response response) {
+        return response != null && response.toLong() == 1L;
     }
 
     private static int positiveInt(int value, int fallback) {
         return value > 0 ? value : fallback;
-    }
-
-    private Uni<Boolean> pendingEntryOwnedByConsumer(String messageId) {
-        return redisApi.xpending(pendingOwnerCommand(messageId))
-                .map(RedisTaskQueue::responseHasEntries);
     }
 
     private static List<RedisDelivery> deliveries(
@@ -326,10 +312,6 @@ public class RedisTaskQueue implements TaskQueue {
             }
         }
         return Optional.empty();
-    }
-
-    private static boolean responseHasEntries(Response response) {
-        return response != null && response.size() > 0;
     }
 
     private static String requireMessageId(String messageId) {
