@@ -60,6 +60,12 @@
             <artifactId>gamelan-plugin-spi</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- Optional Quarkus worker integration for the portable executor context hook. -->
+        <dependency>
+            <groupId>tech.kayys.gamelan</groupId>
+            <artifactId>gamelan-sdk-executor-core</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>

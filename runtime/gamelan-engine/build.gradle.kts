@@ -17,6 +17,7 @@ dependencies {
     api(project(":gamelan-protocol-kafka"))
     api(project(":gamelan-executor-registry"))
     api(project(":gamelan-plugin-spi"))
+    api(project(":gamelan-sdk-executor-core"))
     api(libs.io.quarkus.quarkus.mutiny)
     api(libs.io.quarkus.quarkus.reactive.pg.client)
     api(libs.io.quarkus.quarkus.hibernate.reactive.panache)
