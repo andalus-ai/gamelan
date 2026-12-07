@@ -48,8 +48,6 @@ public class ExecutorServiceImpl implements ExecutorService {
 
     // NOTE: If using strict gRPC, method names must match proto service.
     // Quarkus gRPC detects methods by name matching proto service methods.
-
-    @Authenticated
     @RolesAllowed("gamelan-executor")
 
     public Uni<ExecutorRegistration> registerExecutor(
@@ -74,8 +72,6 @@ public class ExecutorServiceImpl implements ExecutorService {
     }
 
     // ==================== UNREGISTER EXECUTOR ====================
-
-    @Authenticated
     @RolesAllowed("gamelan-executor")
 
     public Uni<Empty> unregisterExecutor(
@@ -87,8 +83,6 @@ public class ExecutorServiceImpl implements ExecutorService {
     }
 
     // ==================== HEARTBEAT ====================
-
-    @Authenticated
     @RolesAllowed("gamelan-executor")
 
     public Uni<Empty> heartbeat(HeartbeatRequest request) {
@@ -98,8 +92,6 @@ public class ExecutorServiceImpl implements ExecutorService {
     }
 
     // ==================== STREAM TASKS (SERVER STREAMING) ====================
-
-    @Authenticated
     @RolesAllowed("gamelan-executor")
 
     @Override
@@ -119,8 +111,6 @@ public class ExecutorServiceImpl implements ExecutorService {
     }
 
     // ==================== ACKNOWLEDGE TASK ====================
-
-    @Authenticated
     @RolesAllowed("gamelan-executor")
 
     @Override
@@ -131,8 +121,6 @@ public class ExecutorServiceImpl implements ExecutorService {
     }
 
     // ==================== REPORT RESULTS (CLIENT STREAMING) ====================
-
-    @Authenticated
     @RolesAllowed("gamelan-executor")
 
     @Override
@@ -147,8 +135,6 @@ public class ExecutorServiceImpl implements ExecutorService {
     }
 
     // ==================== EXECUTE STREAM (BIDIRECTIONAL) ====================
-
-    @Authenticated
     @RolesAllowed("gamelan-executor")
 
     @Override
