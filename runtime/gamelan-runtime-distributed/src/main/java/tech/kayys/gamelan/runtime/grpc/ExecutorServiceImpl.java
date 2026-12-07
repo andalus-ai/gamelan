@@ -45,6 +45,7 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
     GrpcTaskStreamBroker taskStreamBroker;
 
     @Authenticated
+    @RolesAllowed("gamelan-executor")
 
     @Override
     public Uni<ExecutorRegistration> registerExecutor(RegisterExecutorRequest request) {
@@ -68,6 +69,7 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
     }
 
     @Authenticated
+    @RolesAllowed("gamelan-executor")
 
     @Override
     public Uni<Empty> unregisterExecutor(UnregisterExecutorRequest request) {
@@ -77,6 +79,7 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
     }
 
     @Authenticated
+    @RolesAllowed("gamelan-executor")
 
     @Override
     public Uni<Empty> heartbeat(HeartbeatRequest request) {
@@ -86,6 +89,7 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
     }
 
     @Authenticated
+    @RolesAllowed("gamelan-executor")
 
     @Override
     public Multi<ExecutionTask> streamTasks(StreamTasksRequest request) {
@@ -102,6 +106,7 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
     }
 
     @Authenticated
+    @RolesAllowed("gamelan-executor")
 
     @Override
     public Uni<Empty> acknowledgeTask(TaskAcknowledgement request) {
@@ -111,6 +116,7 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
     }
 
     @Authenticated
+    @RolesAllowed("gamelan-executor")
 
     @Override
     public Uni<Empty> reportResults(Multi<TaskResult> request) {
@@ -121,6 +127,7 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
     }
 
     @Authenticated
+    @RolesAllowed("gamelan-executor")
 
     @Override
     public Multi<EngineMessage> executeStream(Multi<ExecutorMessage> request) {
