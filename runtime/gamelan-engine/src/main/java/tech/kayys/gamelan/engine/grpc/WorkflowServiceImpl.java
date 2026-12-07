@@ -48,7 +48,7 @@ public class WorkflowServiceImpl implements WorkflowService {
         tech.kayys.gamelan.security.GamelanConfig config;
 
         private TenantId tenant() {
-                return requestContext.getTenantId().orElseGet(config::getDefaultTenant);
+                return config.resolveTenant(requestContext, null);
         }
 
         // ==================== CREATE RUN ====================
