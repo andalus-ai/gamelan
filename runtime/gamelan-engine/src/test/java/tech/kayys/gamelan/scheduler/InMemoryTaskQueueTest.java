@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -35,6 +36,8 @@ class InMemoryTaskQueueTest implements TaskQueueContract {
         queue.enqueue(task()).await().indefinitely();
         TaskQueue.QueuedTask first = received.poll(2, TimeUnit.SECONDS);
         assertNotNull(first);
+        assertTrue(first.hasFencingToken());
+        assertEquals(1L, first.fencingToken());
 
         int expired = queue.expireLeases(first.leaseExpiresAt().plusMillis(1));
         TaskQueue.QueuedTask second = received.poll(2, TimeUnit.SECONDS);
@@ -43,6 +46,7 @@ class InMemoryTaskQueueTest implements TaskQueueContract {
         assertNotNull(second);
         assertEquals(first.messageId(), second.messageId());
         assertNotEquals(first.leaseId(), second.leaseId());
+        assertEquals(2L, second.fencingToken());
         assertEquals(2, second.deliveryAttempt());
         assertEquals(0, second.deferCount());
         assertEquals(first.firstSeenAt(), second.firstSeenAt());
@@ -117,6 +121,67 @@ class InMemoryTaskQueueTest implements TaskQueueContract {
         assertEquals(1, expired.expired());
         assertEquals(0, expired.unreadable());
         assertEquals(1, expired.claimable());
+    }
+
+
+    @Test
+    void messageIdOnlyAcknowledgementFailsClosedForFencedDelivery() throws Exception {
+        InMemoryTaskQueue queue = new InMemoryTaskQueue(Duration.ofMinutes(5));
+        LinkedBlockingQueue<TaskQueue.QueuedTask> received = subscribe(queue);
+
+        queue.enqueue(task()).await().indefinitely();
+        TaskQueue.QueuedTask delivery = received.poll(2, TimeUnit.SECONDS);
+        assertNotNull(delivery);
+        assertTrue(queue.supportsFencingTokens());
+
+        assertThrows(UnsupportedOperationException.class,
+                () -> queue.acknowledge(delivery.messageId()).await().indefinitely());
+        assertEquals(1, queue.inFlightCount());
+        queue.acknowledge(delivery).await().indefinitely();
+        assertEquals(0, queue.inFlightCount());
+    }
+
+    @Test
+    void staleFencingTokenCannotRenewOrDeferRedeliveredTask() throws Exception {
+        InMemoryTaskQueue queue = new InMemoryTaskQueue(Duration.ofMinutes(5));
+        LinkedBlockingQueue<TaskQueue.QueuedTask> received = subscribe(queue);
+
+        queue.enqueue(task()).await().indefinitely();
+        TaskQueue.QueuedTask first = received.poll(2, TimeUnit.SECONDS);
+        assertNotNull(first);
+        queue.expireLeases(first.leaseExpiresAt().plusMillis(1));
+        TaskQueue.QueuedTask second = received.poll(2, TimeUnit.SECONDS);
+        assertNotNull(second);
+
+        assertFalse(queue.renewLease(first, Duration.ofMinutes(1)).await().indefinitely());
+        assertThrows(IllegalStateException.class,
+                () -> queue.defer(first, Duration.ZERO, "stale-owner").await().indefinitely());
+        assertEquals(1, queue.inFlightCount());
+        assertEquals(2L, second.fencingToken());
+    }
+
+    @Test
+    void deferAtomicallyReleasesCurrentLeaseAndPublishesReplacement() throws Exception {
+        InMemoryTaskQueue queue = new InMemoryTaskQueue(Duration.ofMinutes(5));
+        LinkedBlockingQueue<TaskQueue.QueuedTask> received = subscribe(queue);
+
+        queue.enqueue(task()).await().indefinitely();
+        TaskQueue.QueuedTask first = received.poll(2, TimeUnit.SECONDS);
+        assertNotNull(first);
+
+        queue.defer(first, Duration.ZERO, "capacity-saturated").await().indefinitely();
+        TaskQueue.QueuedTask deferred = received.poll(2, TimeUnit.SECONDS);
+
+        assertNotNull(deferred);
+        assertNotEquals(first.messageId(), deferred.messageId());
+        assertEquals(1, deferred.deferCount());
+        assertEquals("capacity-saturated", deferred.lastDeferReason());
+        assertEquals(1, queue.inFlightCount());
+
+        queue.acknowledge(first).await().indefinitely();
+        assertEquals(1, queue.inFlightCount());
+        queue.acknowledge(deferred).await().indefinitely();
+        assertEquals(0, queue.inFlightCount());
     }
 
     private static LinkedBlockingQueue<TaskQueue.QueuedTask> subscribe(TaskQueue queue) {
