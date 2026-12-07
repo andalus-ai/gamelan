@@ -177,8 +177,24 @@ public class TaskWorker {
         Objects.requireNonNull(queuedTasks, "queuedTasks cannot be null");
         return queuedTasks
             .emitOn(Infrastructure.getDefaultWorkerPool())
-            .onItem().transformToUni(this::processTask)
+            .onItem().transformToUni(this::processTaskDetached)
             .merge(effectiveConcurrency(concurrency));
+    }
+
+    /**
+     * Runs an accepted task independently from the queue-consumer subscription.
+     *
+     * <p>Stopping or pausing the consumer cancels the upstream queue stream. The
+     * accepted task must nevertheless finish (or reach its own dispatch timeout)
+     * so that its lease can be acknowledged or safely left for redelivery. A
+     * directly subscribed child keeps its lifecycle independent of cancellation
+     * of the Mutiny merge subscription.</p>
+     */
+    private Uni<Void> processTaskDetached(TaskQueue.QueuedTask queuedTask) {
+        return Uni.createFrom().emitter(emitter -> processTask(queuedTask)
+                .subscribe().with(
+                        ignored -> emitter.complete(null),
+                        emitter::fail));
     }
 
     @PreDestroy

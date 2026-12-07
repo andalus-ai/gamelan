@@ -297,6 +297,32 @@ class TaskWorkerTest {
     }
 
     @Test
+    void stoppingQueueSubscriptionDoesNotCancelAcceptedDispatch() throws InterruptedException {
+        RecordingTaskQueue queue = new RecordingTaskQueue();
+        RecordingExecutorRegistry registry = new RecordingExecutorRegistry(Optional.of(executor()), Map.of());
+        RecordingDispatcher dispatcher = new RecordingDispatcher();
+        dispatcher.dispatchStartedLatch = new CountDownLatch(1);
+        dispatcher.dispatchTerminatedLatch = new CountDownLatch(1);
+        dispatcher.dispatchDelay = Duration.ofMillis(80);
+        RecordingDeadLetterQueue deadLetters = new RecordingDeadLetterQueue();
+        TaskWorker worker = worker(queue, registry, dispatcher, deadLetters);
+        worker.leaseRenewalEnabled = false;
+
+        worker.subscribeWorker(
+                () -> Multi.createFrom().item(new TaskQueue.QueuedTask("message-detached", task())),
+                1);
+
+        assertTrue(dispatcher.dispatchStartedLatch.await(1, TimeUnit.SECONDS));
+        worker.stopWorkerSubscription();
+
+        assertTrue(dispatcher.dispatchTerminatedLatch.await(1, TimeUnit.SECONDS));
+        assertEquals(1, dispatcher.dispatchCount);
+        assertEquals(1, queue.acknowledgeCount);
+        assertEquals("message-detached", queue.acknowledgedMessageId);
+        assertEquals(0, worker.inFlightTaskCount());
+    }
+
+    @Test
     void stopCancelsWorkerSubscription() {
         RecordingTaskQueue queue = new RecordingTaskQueue();
         RecordingExecutorRegistry registry = new RecordingExecutorRegistry(Optional.of(executor()), Map.of());
@@ -1027,6 +1053,7 @@ class TaskWorkerTest {
         private NodeId failNodeId;
         private NodeId hangNodeId;
         private CountDownLatch dispatchStartedLatch;
+        private CountDownLatch dispatchTerminatedLatch;
 
         @Override
         public Uni<Void> dispatch(NodeExecutionTask task, ExecutorInfo executor) {
@@ -1069,6 +1096,9 @@ class TaskWorkerTest {
 
         private synchronized void endDispatch() {
             currentDispatchCount = Math.max(0, currentDispatchCount - 1);
+            if (dispatchTerminatedLatch != null) {
+                dispatchTerminatedLatch.countDown();
+            }
         }
     }
 
