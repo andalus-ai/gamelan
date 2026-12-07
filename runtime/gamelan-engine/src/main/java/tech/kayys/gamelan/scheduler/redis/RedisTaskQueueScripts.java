@@ -11,33 +11,110 @@ import java.util.Objects;
  * Redis Lua command definitions used by the Streams task queue.
  *
  * <p>Scripts keep ownership checks and their corresponding mutations inside one Redis
- * execution. This renewal script is an incremental safety improvement; it does not by
- * itself mean the adapter supports fencing tokens.</p>
+ * execution. The current scripts are incremental safety primitives; they do not by
+ * themselves mean the adapter supports fencing tokens.</p>
  */
 final class RedisTaskQueueScripts {
 
     private static final String RENEW_LEASE = load("/redis/task-queue-renew.lua");
+    private static final String ACKNOWLEDGE_FENCED = load("/redis/task-queue-acknowledge-fenced.lua");
+    private static final String ACKNOWLEDGE_UNFENCED = load("/redis/task-queue-acknowledge-unfenced.lua");
+    private static final String ALLOCATE_FENCING_TOKEN = load("/redis/task-queue-allocate-fencing-token.lua");
+    private static final String ACKNOWLEDGE_FENCED = load("/redis/task-queue-acknowledge-fenced.lua");
+    private static final String RENEW_FENCED = load("/redis/task-queue-renew-fenced.lua");
 
     private RedisTaskQueueScripts() {
     }
 
-    static List<String> renewLeaseCommand(String messageId, String consumerName, Duration maxIdle) {
+    static List<String> renewLeaseCommand(
+            String messageId,
+            String consumerName,
+            long fencingToken,
+            Duration maxIdle) {
+        Objects.requireNonNull(maxIdle, "maxIdle cannot be null");
+        if (maxIdle.isNegative() || maxIdle.isZero() || maxIdle.toMillis() <= 0) {
+            throw new IllegalArgumentException("maxIdle must be at least one millisecond");
+        }
+        if (fencingToken <= 0) {
+            throw new IllegalArgumentException("fencingToken must be positive");
+        }
+        return List.of(
+                RENEW_LEASE,
+                "2",
+                RedisTaskQueue.STREAM_KEY,
+                RedisTaskQueue.FENCING_KEY,
+                RedisTaskQueue.GROUP_NAME,
+                requireText(messageId, "messageId"),
+                requireText(consumerName, "consumerName"),
+                Long.toString(fencingToken),
+                Long.toString(maxIdle.toMillis()));
+    }
+
+    /**
+     * Builds an atomic token-allocation command. The Lua script validates the current
+     * consumer-group owner before incrementing the token for this stream entry.
+     */
+    static List<String> allocateFencingTokenCommand(String messageId, String consumerName) {
+        return List.of(
+                ALLOCATE_FENCING_TOKEN,
+                "2",
+                RedisTaskQueue.STREAM_KEY,
+                RedisTaskQueue.FENCING_KEY,
+                RedisTaskQueue.GROUP_NAME,
+                requireText(messageId, "messageId"),
+                requireText(consumerName, "consumerName"));
+    }
+
+    static List<String> acknowledgeFencedCommand(
+            String messageId,
+            String consumerName,
+            long fencingToken) {
+        return List.of(
+                ACKNOWLEDGE_FENCED,
+                "2",
+                RedisTaskQueue.STREAM_KEY,
+                RedisTaskQueue.FENCING_KEY,
+                RedisTaskQueue.GROUP_NAME,
+                requireText(messageId, "messageId"),
+                requireText(consumerName, "consumerName"),
+                requireToken(fencingToken));
+    }
+
+    static List<String> renewFencedCommand(
+            String messageId,
+            String consumerName,
+            long fencingToken,
+            Duration maxIdle) {
         Objects.requireNonNull(maxIdle, "maxIdle cannot be null");
         if (maxIdle.isNegative() || maxIdle.isZero() || maxIdle.toMillis() <= 0) {
             throw new IllegalArgumentException("maxIdle must be at least one millisecond");
         }
         return List.of(
-                RENEW_LEASE,
-                "1",
+                RENEW_FENCED,
+                "2",
                 RedisTaskQueue.STREAM_KEY,
+                RedisTaskQueue.FENCING_KEY,
                 RedisTaskQueue.GROUP_NAME,
                 requireText(messageId, "messageId"),
                 requireText(consumerName, "consumerName"),
+                requireToken(fencingToken),
                 Long.toString(maxIdle.toMillis()));
+    }
+
+    static String acknowledgeFencedScript() {
+        return ACKNOWLEDGE_FENCED;
+    }
+
+    static String renewFencedScript() {
+        return RENEW_FENCED;
     }
 
     static String renewLeaseScript() {
         return RENEW_LEASE;
+    }
+
+    static String allocateFencingTokenScript() {
+        return ALLOCATE_FENCING_TOKEN;
     }
 
     private static String load(String resource) {
@@ -49,6 +126,13 @@ final class RedisTaskQueueScripts {
         } catch (IOException error) {
             throw new ExceptionInInitializerError(error);
         }
+    }
+
+    private static String requireToken(long token) {
+        if (token <= 0) {
+            throw new IllegalArgumentException("fencingToken must be positive");
+        }
+        return Long.toString(token);
     }
 
     private static String requireText(String value, String name) {

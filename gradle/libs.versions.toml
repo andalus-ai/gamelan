@@ -46,6 +46,7 @@ org-slf4j-slf4j-api-x1 = "2.0.9"
 org-slf4j-slf4j-simple = "2.0.9"
 
 [libraries]
+io-quarkus-platform-quarkus-bom = { module = "io.quarkus.platform:quarkus-bom", version.ref = "quarkus" }
 com-fasterxml-jackson-core-jackson-annotations = { module = "com.fasterxml.jackson.core:jackson-annotations", version.ref = "com-fasterxml-jackson-core-jackson-annotations" }
 com-fasterxml-jackson-core-jackson-annotations-x1 = { module = "com.fasterxml.jackson.core:jackson-annotations", version.ref = "com-fasterxml-jackson-core-jackson-annotations-x1" }
 com-fasterxml-jackson-core-jackson-databind = { module = "com.fasterxml.jackson.core:jackson-databind", version.ref = "com-fasterxml-jackson-core-jackson-databind" }
@@ -81,6 +82,7 @@ io-quarkus-quarkus-redis-client = { module = "io.quarkus:quarkus-redis-client", 
 io-quarkus-quarkus-rest = { module = "io.quarkus:quarkus-rest", version.ref = "quarkus" }
 io-quarkus-quarkus-rest-jackson = { module = "io.quarkus:quarkus-rest-jackson", version.ref = "quarkus" }
 io-quarkus-quarkus-scheduler = { module = "io.quarkus:quarkus-scheduler", version.ref = "quarkus" }
+io-quarkus-quarkus-security = { module = "io.quarkus:quarkus-security", version.ref = "quarkus" }
 io-quarkus-quarkus-smallrye-fault-tolerance = { module = "io.quarkus:quarkus-smallrye-fault-tolerance", version.ref = "quarkus" }
 io-quarkus-quarkus-smallrye-jwt = { module = "io.quarkus:quarkus-smallrye-jwt", version.ref = "quarkus" }
 io-quarkus-quarkus-smallrye-openapi = { module = "io.quarkus:quarkus-smallrye-openapi", version.ref = "quarkus" }

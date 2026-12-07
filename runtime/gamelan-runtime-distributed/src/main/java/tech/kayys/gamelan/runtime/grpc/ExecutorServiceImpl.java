@@ -2,6 +2,9 @@ package tech.kayys.gamelan.runtime.grpc;
 
 import com.google.protobuf.Empty;
 import io.quarkus.grpc.GrpcService;
+import io.quarkus.security.Authenticated;
+import tech.kayys.gamelan.engine.grpc.AuthenticatedRequestContext;
+import jakarta.annotation.security.RolesAllowed;
 import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
 import jakarta.inject.Inject;
@@ -23,6 +26,7 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 
+@AuthenticatedRequestContext
 @GrpcService
 public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServiceImplBase {
 
@@ -39,6 +43,9 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
 
     @Inject
     GrpcTaskStreamBroker taskStreamBroker;
+
+    @Authenticated
+    @RolesAllowed("gamelan-executor")
 
     @Override
     public Uni<ExecutorRegistration> registerExecutor(RegisterExecutorRequest request) {
@@ -61,6 +68,9 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
                         .build());
     }
 
+    @Authenticated
+    @RolesAllowed("gamelan-executor")
+
     @Override
     public Uni<Empty> unregisterExecutor(UnregisterExecutorRequest request) {
         LOG.info("Received unregistration request from executor: {}", request.getExecutorId());
@@ -68,12 +78,18 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
                 .map(v -> Empty.getDefaultInstance());
     }
 
+    @Authenticated
+    @RolesAllowed("gamelan-executor")
+
     @Override
     public Uni<Empty> heartbeat(HeartbeatRequest request) {
         LOG.trace("Received heartbeat from executor: {}", request.getExecutorId());
         return executorRegistry.heartbeat(request.getExecutorId(), request.getCurrentTaskCount())
                 .map(v -> Empty.getDefaultInstance());
     }
+
+    @Authenticated
+    @RolesAllowed("gamelan-executor")
 
     @Override
     public Multi<ExecutionTask> streamTasks(StreamTasksRequest request) {
@@ -89,12 +105,18 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
                 .onItem().transform(task -> mapper.toProtoExecutionTask(task.taskId(), task.task()));
     }
 
+    @Authenticated
+    @RolesAllowed("gamelan-executor")
+
     @Override
     public Uni<Empty> acknowledgeTask(TaskAcknowledgement request) {
         LOG.trace("Task acknowledged: {}", request.getTaskId());
         return acknowledgeTask(request.getTaskId())
                 .replaceWith(Empty.getDefaultInstance());
     }
+
+    @Authenticated
+    @RolesAllowed("gamelan-executor")
 
     @Override
     public Uni<Empty> reportResults(Multi<TaskResult> request) {
@@ -103,6 +125,9 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
                 .collect().asList()
                 .replaceWith(Empty.getDefaultInstance());
     }
+
+    @Authenticated
+    @RolesAllowed("gamelan-executor")
 
     @Override
     public Multi<EngineMessage> executeStream(Multi<ExecutorMessage> request) {

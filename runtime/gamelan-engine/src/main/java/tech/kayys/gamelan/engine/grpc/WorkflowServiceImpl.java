@@ -3,6 +3,7 @@ package tech.kayys.gamelan.engine.grpc;
 import com.google.protobuf.Empty;
 import io.grpc.Status;
 import io.quarkus.grpc.GrpcService;
+import io.quarkus.security.Authenticated;
 import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
 import jakarta.inject.Inject;
@@ -30,6 +31,7 @@ import java.util.Map;
  *
  * High-performance gRPC service for workflow operations.
  */
+@AuthenticatedRequestContext
 @GrpcService
 public class WorkflowServiceImpl implements WorkflowService {
 
@@ -48,10 +50,12 @@ public class WorkflowServiceImpl implements WorkflowService {
         tech.kayys.gamelan.security.GamelanConfig config;
 
         private TenantId tenant() {
-                return requestContext.getTenantId().orElseGet(config::getDefaultTenant);
+                return config.resolveTenant(requestContext, null);
         }
 
         // ==================== CREATE RUN ====================
+
+        @Authenticated
 
         @Override
         public Uni<RunResponse> createRun(CreateRunRequest request) {
@@ -75,6 +79,8 @@ public class WorkflowServiceImpl implements WorkflowService {
 
         // ==================== GET RUN ====================
 
+        @Authenticated
+
         @Override
         public Uni<RunResponse> getRun(GetRunRequest request) {
                 LOG.debug("gRPC: Getting workflow run: {}", request.getRunId());
@@ -89,6 +95,8 @@ public class WorkflowServiceImpl implements WorkflowService {
 
         // ==================== START RUN ====================
 
+        @Authenticated
+
         @Override
         public Uni<RunResponse> startRun(StartRunRequest request) {
                 LOG.info("gRPC: Starting workflow run: {}", request.getRunId());
@@ -102,6 +110,8 @@ public class WorkflowServiceImpl implements WorkflowService {
         }
 
         // ==================== SUSPEND RUN ====================
+
+        @Authenticated
 
         @Override
         public Uni<RunResponse> suspendRun(SuspendRunRequest request) {
@@ -119,6 +129,8 @@ public class WorkflowServiceImpl implements WorkflowService {
 
         // ==================== RESUME RUN ====================
 
+        @Authenticated
+
         @Override
         public Uni<RunResponse> resumeRun(ResumeRunRequest request) {
                 LOG.info("gRPC: Resuming workflow run: {}", request.getRunId());
@@ -135,6 +147,8 @@ public class WorkflowServiceImpl implements WorkflowService {
 
         // ==================== CANCEL RUN ====================
 
+        @Authenticated
+
         @Override
         public Uni<Empty> cancelRun(CancelRunRequest request) {
                 LOG.info("gRPC: Cancelling workflow run: {}", request.getRunId());
@@ -148,6 +162,8 @@ public class WorkflowServiceImpl implements WorkflowService {
         }
 
         // ==================== SIGNAL RUN ====================
+
+        @Authenticated
 
         @Override
         public Uni<Empty> signalRun(SignalRequest request) {
@@ -173,6 +189,8 @@ public class WorkflowServiceImpl implements WorkflowService {
 
         // ==================== GET EXECUTION HISTORY ====================
 
+        @Authenticated
+
         @Override
         public Uni<ExecutionHistoryResponse> getExecutionHistory(GetExecutionHistoryRequest request) {
                 LOG.debug("gRPC: Getting execution history for run: {}", request.getRunId());
@@ -186,6 +204,8 @@ public class WorkflowServiceImpl implements WorkflowService {
         }
 
         // ==================== QUERY RUNS ====================
+
+        @Authenticated
 
         @Override
         public Uni<QueryRunsResponse> queryRuns(QueryRunsRequest request) {
@@ -221,6 +241,8 @@ public class WorkflowServiceImpl implements WorkflowService {
 
         // ==================== GET ACTIVE RUNS COUNT ====================
 
+        @Authenticated
+
         @Override
         public Uni<CountResponse> getActiveRunsCount(GetActiveRunsCountRequest request) {
                 TenantId tenantId = tenant();
@@ -234,6 +256,8 @@ public class WorkflowServiceImpl implements WorkflowService {
 
         // ==================== STREAM RUN STATUS (SERVER STREAMING)
         // ====================
+
+        @Authenticated
 
         @Override
         public Multi<RunStatusUpdate> streamRunStatus(StreamRunStatusRequest request) {
