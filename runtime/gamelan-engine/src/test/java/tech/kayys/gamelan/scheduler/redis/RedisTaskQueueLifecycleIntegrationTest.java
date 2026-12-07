@@ -1,0 +1,73 @@
+package tech.kayys.gamelan.scheduler.redis;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+
+import java.time.Duration;
+import java.util.Map;
+
+import jakarta.inject.Inject;
+
+import org.junit.jupiter.api.Test;
+
+import io.quarkus.test.common.QuarkusTestResource;
+import io.quarkus.test.junit.QuarkusTest;
+
+import tech.kayys.gamelan.engine.node.NodeExecutionTask;
+import tech.kayys.gamelan.engine.node.NodeId;
+import tech.kayys.gamelan.engine.run.RetryPolicy;
+import tech.kayys.gamelan.engine.workflow.WorkflowRunId;
+import tech.kayys.gamelan.scheduler.TaskQueueMetadata;
+
+/**
+ * Exercises enqueue, typed Redis stream decoding, atomic defer, and re-consumption
+ * through the production RedisTaskQueue adapter and its configured Redis codec.
+ */
+@QuarkusTest
+@QuarkusTestResource(value = RedisTaskQueueTestResource.class, restrictToAnnotatedClass = true)
+class RedisTaskQueueLifecycleIntegrationTest {
+
+    @Inject
+    RedisTaskQueue queue;
+
+    @Test
+    void enqueueConsumeDeferAndConsumeReplacementUsesConfiguredRedisCodec() {
+        NodeExecutionTask original = new NodeExecutionTask(
+                WorkflowRunId.of("redis-adapter-lifecycle-run"),
+                NodeId.of("redis-adapter-lifecycle-node"),
+                1,
+                null,
+                Map.of(NodeExecutionTask.NODE_TYPE_KEY, "agent", "business-value", "codec-round-trip"),
+                RetryPolicy.none());
+
+        queue.enqueue(original).await().atMost(Duration.ofSeconds(10));
+
+        var firstDelivery = queue.consume()
+                .collect().first()
+                .await().atMost(Duration.ofSeconds(10));
+        assertNotNull(firstDelivery);
+        assertEquals(original.runId(), firstDelivery.task().runId());
+        assertEquals(original.nodeId(), firstDelivery.task().nodeId());
+        assertEquals("codec-round-trip", firstDelivery.task().context().get("business-value"));
+        assertEquals(1, firstDelivery.deliveryAttempt());
+        assertEquals(0, firstDelivery.deferCount());
+
+        queue.defer(firstDelivery, Duration.ZERO, "capacity-saturated")
+                .await().atMost(Duration.ofSeconds(10));
+
+        var replacement = queue.consume()
+                .collect().first()
+                .await().atMost(Duration.ofSeconds(10));
+        assertNotNull(replacement);
+        assertNotEquals(firstDelivery.messageId(), replacement.messageId());
+        assertEquals(original.runId(), replacement.task().runId());
+        assertEquals(original.nodeId(), replacement.task().nodeId());
+        assertEquals("codec-round-trip", replacement.task().context().get("business-value"));
+        assertEquals(2, replacement.deliveryAttempt());
+        assertEquals(1, replacement.deferCount());
+        assertEquals("capacity-saturated", replacement.lastDeferReason());
+
+        queue.acknowledge(replacement).await().atMost(Duration.ofSeconds(10));
+    }
+}
