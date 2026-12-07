@@ -20,6 +20,7 @@ final class RedisTaskQueueScripts {
     private static final String ACKNOWLEDGE_FENCED = load("/redis/task-queue-acknowledge-fenced.lua");
     private static final String ACKNOWLEDGE_UNFENCED = load("/redis/task-queue-acknowledge-unfenced.lua");
     private static final String ALLOCATE_FENCING_TOKEN = load("/redis/task-queue-allocate-fencing-token.lua");
+    private static final String DEFER_FENCED = load("/redis/task-queue-defer-fenced.lua");
     private static final String RENEW_FENCED = load("/redis/task-queue-renew-fenced.lua");
 
     private RedisTaskQueueScripts() {
@@ -85,7 +86,7 @@ final class RedisTaskQueueScripts {
             throw new IllegalArgumentException("maxIdle must be at least one millisecond");
         }
         return List.of(
-                load("/redis/task-queue-defer-fenced.lua"),
+                DEFER_FENCED,
                 "2",
                 RedisTaskQueue.STREAM_KEY,
                 RedisTaskQueue.FENCING_KEY,
@@ -131,6 +132,14 @@ final class RedisTaskQueueScripts {
                 requireText(consumerName, "consumerName"),
                 requireToken(fencingToken),
                 Long.toString(maxIdle.toMillis()));
+    }
+
+    static String deferFencedScript() {
+        return DEFER_FENCED;
+    }
+
+    static String acknowledgeUnfencedScript() {
+        return ACKNOWLEDGE_UNFENCED;
     }
 
     static String acknowledgeFencedScript() {
