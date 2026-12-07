@@ -11,12 +11,13 @@ import java.util.Objects;
  * Redis Lua command definitions used by the Streams task queue.
  *
  * <p>Scripts keep ownership checks and their corresponding mutations inside one Redis
- * execution. This renewal script is an incremental safety improvement; it does not by
- * itself mean the adapter supports fencing tokens.</p>
+ * execution. The current scripts are incremental safety primitives; they do not by
+ * themselves mean the adapter supports fencing tokens.</p>
  */
 final class RedisTaskQueueScripts {
 
     private static final String RENEW_LEASE = load("/redis/task-queue-renew.lua");
+    private static final String ALLOCATE_FENCING_TOKEN = load("/redis/task-queue-allocate-fencing-token.lua");
 
     private RedisTaskQueueScripts() {
     }
@@ -36,8 +37,27 @@ final class RedisTaskQueueScripts {
                 Long.toString(maxIdle.toMillis()));
     }
 
+    /**
+     * Builds an atomic token-allocation command. The Lua script validates the current
+     * consumer-group owner before incrementing the token for this stream entry.
+     */
+    static List<String> allocateFencingTokenCommand(String messageId, String consumerName) {
+        return List.of(
+                ALLOCATE_FENCING_TOKEN,
+                "2",
+                RedisTaskQueue.STREAM_KEY,
+                RedisTaskQueue.FENCING_KEY,
+                RedisTaskQueue.GROUP_NAME,
+                requireText(messageId, "messageId"),
+                requireText(consumerName, "consumerName"));
+    }
+
     static String renewLeaseScript() {
         return RENEW_LEASE;
+    }
+
+    static String allocateFencingTokenScript() {
+        return ALLOCATE_FENCING_TOKEN;
     }
 
     private static String load(String resource) {

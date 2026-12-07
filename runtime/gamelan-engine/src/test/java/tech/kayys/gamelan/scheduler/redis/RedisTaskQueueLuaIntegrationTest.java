@@ -12,7 +12,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
 /**
- * Executes the production Lua resource against Redis itself. Unit tests that only inspect
+ * Executes the production Lua resources against Redis itself. Unit tests that only inspect
  * script text cannot catch Redis command syntax or PEL behavior regressions.
  */
 @Testcontainers(disabledWithoutDocker = true)
@@ -20,6 +20,7 @@ class RedisTaskQueueLuaIntegrationTest {
 
     private static final String STREAM = "gamelan:test:tasks";
     private static final String GROUP = "gamelan-test-group";
+    private static final String FENCING = "gamelan:test:fencing";
 
     @Container
     static final GenericContainer<?> REDIS = new GenericContainer<>(DockerImageName.parse("redis:7.4-alpine"))
@@ -57,6 +58,36 @@ class RedisTaskQueueLuaIntegrationTest {
         assertEquals("0", renew("9999999999999-0", "consumer-a", 5_000));
     }
 
+    @Test
+    void fencingTokenIsAllocatedOnlyToCurrentPendingOwner() throws Exception {
+        String id = addAndDeliver("consumer-a");
+
+        assertEquals("1", allocateToken(id, "consumer-a"));
+        assertEquals("0", allocateToken(id, "consumer-b"));
+        assertEquals("1", redis("HGET", FENCING, id).trim());
+    }
+
+    @Test
+    void fencingTokenIncreasesWhenPendingEntryIsReclaimed() throws Exception {
+        String id = addAndDeliver("consumer-a");
+
+        assertEquals("1", allocateToken(id, "consumer-a"));
+        redis("XAUTOCLAIM", STREAM, GROUP, "consumer-b", "0", "0-0", "COUNT", "1");
+
+        assertEquals("0", allocateToken(id, "consumer-a"));
+        assertEquals("2", allocateToken(id, "consumer-b"));
+        assertEquals("2", redis("HGET", FENCING, id).trim());
+    }
+
+    @Test
+    void repeatedAllocationInvalidatesEarlierTokenForSameEntry() throws Exception {
+        String id = addAndDeliver("consumer-a");
+
+        assertEquals("1", allocateToken(id, "consumer-a"));
+        assertEquals("2", allocateToken(id, "consumer-a"));
+        assertEquals("2", redis("HGET", FENCING, id).trim());
+    }
+
     private String addAndDeliver(String consumer) throws Exception {
         String id = redis("XADD", STREAM, "*", "payload", "opaque-task-payload").trim();
         redis("XREADGROUP", "GROUP", GROUP, consumer, "COUNT", "1", "STREAMS", STREAM, ">");
@@ -73,6 +104,18 @@ class RedisTaskQueueLuaIntegrationTest {
                 id,
                 consumer,
                 Long.toString(maxIdleMillis)).trim();
+    }
+
+    private String allocateToken(String id, String consumer) throws Exception {
+        return redis(
+                "EVAL",
+                RedisTaskQueueScripts.allocateFencingTokenScript(),
+                "2",
+                STREAM,
+                FENCING,
+                GROUP,
+                id,
+                consumer).trim();
     }
 
     private static String redis(String... args) throws IOException, InterruptedException {
