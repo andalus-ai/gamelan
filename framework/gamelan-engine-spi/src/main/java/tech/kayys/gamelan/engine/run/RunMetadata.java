@@ -26,7 +26,7 @@ public final class RunMetadata {
 
     /**
      * @return a copy of {@code inputs} with the labels and correlation id added
-     * @throws GamelanException (VALIDATION_FAILED) when the labels or the correlation id are over their limits, or when the inputs already use a reserved key
+     * @throws GamelanException (VALIDATION_FAILED) when the labels or the correlation id are over their limits, or when the inputs already use a reserved key, including actor metadata
      */
     public static Map<String, Object> attach(Map<String, Object> inputs, Map<String, String> labels, String correlationId) {
         return attach(inputs, labels, correlationId, null);
@@ -40,7 +40,7 @@ public final class RunMetadata {
             String actorId) {
         Map<String, Object> out = new LinkedHashMap<>(inputs == null ? Map.of() : inputs);
         if (out.containsKey(LABELS) || out.containsKey(CORRELATION_ID) || out.containsKey(ACTOR_ID)) {
-            throw new GamelanException(ErrorCode.VALIDATION_FAILED, "inputs may not use the reserved keys " + LABELS + " and " + CORRELATION_ID);
+            throw new GamelanException(ErrorCode.VALIDATION_FAILED, "inputs may not use reserved run metadata keys: " + LABELS + ", " + CORRELATION_ID + " and " + ACTOR_ID);
         }
         if (labels != null && !labels.isEmpty()) {
             if (labels.size() > MAX_LABELS) {
