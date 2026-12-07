@@ -154,6 +154,45 @@ class RedisTaskQueueLuaIntegrationTest {
         assertEquals("0", redis("XPENDING", STREAM, GROUP).trim().split("\\n")[0]);
     }
 
+    @Test
+    void fencedDeferAtomicallyRequeuesAndAcknowledgesCurrentDelivery() throws Exception {
+        String id = addAndDeliver("consumer-a");
+        assertEquals("1", allocateToken(id, "consumer-a"));
+
+        assertEquals("1", defer(id, "consumer-a", 1, "{\"task\":\"replacement\"}"));
+        assertEquals("0", redis("XPENDING", STREAM, GROUP).trim().split("\\n")[0]);
+        assertEquals("2", redis("XLEN", STREAM).trim());
+        assertEquals("", redis("HGET", FENCING, id).trim());
+    }
+
+    @Test
+    void staleFencedDeferDoesNotCreateReplacementOrAcknowledge() throws Exception {
+        String id = addAndDeliver("consumer-a");
+        assertEquals("1", allocateToken(id, "consumer-a"));
+        redis("XAUTOCLAIM", STREAM, GROUP, "consumer-b", "0", "0-0", "COUNT", "1");
+        assertEquals("2", allocateToken(id, "consumer-b"));
+
+        assertEquals("0", defer(id, "consumer-a", 1, "{\"task\":\"stale\"}"));
+        assertEquals("1", redis("XLEN", STREAM).trim());
+        assertEquals("1", redis("XPENDING", STREAM, GROUP).trim().split("\\n")[0]);
+        assertEquals("2", redis("HGET", FENCING, id).trim());
+    }
+
+    private String defer(String id, String consumer, long token, String payload) throws Exception {
+        return redis(
+                "EVAL",
+                RedisTaskQueueScripts.deferFencedScript(),
+                "2",
+                STREAM,
+                FENCING,
+                GROUP,
+                id,
+                consumer,
+                Long.toString(token),
+                "5000",
+                payload).trim();
+    }
+
     private String acknowledgeUnfenced(String id) throws Exception {
         return redis(
                 "EVAL",
