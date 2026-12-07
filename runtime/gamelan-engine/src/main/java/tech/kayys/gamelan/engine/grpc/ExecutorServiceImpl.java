@@ -1,7 +1,6 @@
 package tech.kayys.gamelan.engine.grpc;
 
 import io.quarkus.grpc.GrpcService;
-import io.quarkus.security.Authenticated;
 import jakarta.annotation.security.RolesAllowed;
 import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
