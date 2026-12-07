@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
@@ -63,16 +64,19 @@ public interface TaskQueueContract {
     @Test
     default void taskQueueContract_deferRequeuesWithDeliveryMetadata() throws Exception {
         TaskQueue queue = newTaskQueue();
-        CompletableFuture<TaskQueue.QueuedTask> received = firstQueuedTask(queue);
+        LinkedBlockingQueue<TaskQueue.QueuedTask> received = new LinkedBlockingQueue<>();
+        queue.consume().subscribe().with(received::add);
         NodeExecutionTask task = taskWithQueueMetadata(3, 2, FIRST_SEEN, "previous-reason");
 
-        // Defer the actual delivery so lease-aware adapters can validate ownership.
+        // Observe both emissions through the queue's single subscription.
         queue.enqueue(task).await().indefinitely();
-        TaskQueue.QueuedTask original = received.get(2, TimeUnit.SECONDS);
+        TaskQueue.QueuedTask original = received.poll(2, TimeUnit.SECONDS);
+        assertNotNull(original);
         queue.defer(original, Duration.ZERO, " " + CAPACITY_SATURATED + " ")
                 .await()
                 .indefinitely();
-        TaskQueue.QueuedTask deferred = received.get(2, TimeUnit.SECONDS);
+        TaskQueue.QueuedTask deferred = received.poll(2, TimeUnit.SECONDS);
+        assertNotNull(deferred);
 
         assertEquals(4, deferred.deliveryAttempt());
         assertEquals(3, deferred.deferCount());
