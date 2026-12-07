@@ -2,9 +2,10 @@
 
 ## Status
 
-Design contract for the Redis Streams adapter. The adapter must continue to report
-`supportsFencingTokens() == false` until every operation in this document is implemented
-and covered by Redis-backed integration tests.
+Implemented contract for the Redis Streams adapter. The adapter reports
+`supportsFencingTokens() == true` only because delivery allocation, acknowledge, renew and
+defer now validate and mutate ownership atomically in Redis. Keep this guarantee covered by
+the Redis-backed integration tests; do not enable it in another adapter prematurely.
 
 ## Goals
 
@@ -96,8 +97,10 @@ Keys: stream, fencing hash.
 Arguments: group, stream entry ID, expected consumer, expected token, serialized replacement
 payload, and any stream fields required by the adapter.
 
-- Apply the atomic ownership predicate.
-- Append the replacement entry with `XADD`.
+- Apply the atomic ownership predicate, including the exact fencing token and lease idle
+  threshold.
+- Append the replacement entry with `XADD` using the same JSON task representation as the
+  typed Redis Streams codec.
 - Acknowledge the original entry with `XACK`.
 - Remove the original fencing hash field.
 - Perform all three mutations in one Lua script.
@@ -129,15 +132,14 @@ sequenceDiagram
 
 ## Compatibility and rollout
 
-1. Deploy the Lua scripts and tests while the adapter remains unfenced.
-2. Add token allocation to both new reads and reclaimed deliveries; discard any delivery
-   whose token allocation reports that ownership changed.
-3. Add atomic acknowledge and token-aware renewal, then atomic defer.
-4. Add integration tests using at least two distinct Redis consumers. Tests must demonstrate
-   that worker A's token is rejected after worker B reclaims the same entry.
-5. Only after all three operations are active may the adapter return
-   `supportsFencingTokens() == true`.
-6. Do not silently treat missing fencing hash fields as token zero. A missing field for a
+1. Deploy the Lua scripts and Redis-backed integration tests together.
+2. Both new reads and reclaimed deliveries allocate a token after the PEL ownership change;
+   a delivery whose allocation loses an ownership race is discarded.
+3. Acknowledge, renew and defer all validate the current PEL owner and exact token inside the
+   same Lua execution as their mutation.
+4. The adapter reports `supportsFencingTokens() == true` only while all three operations
+   remain active and covered by integration tests.
+5. Do not silently treat missing fencing hash fields as token zero. A missing field for a
    positive-token delivery is a stale/invalid ownership result.
 
 ## Required integration scenarios
