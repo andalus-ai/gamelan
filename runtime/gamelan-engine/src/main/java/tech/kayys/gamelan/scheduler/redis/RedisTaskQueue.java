@@ -112,6 +112,25 @@ public class RedisTaskQueue implements TaskQueue {
     }
 
     @Override
+    public Uni<Void> acknowledge(QueuedTask queuedTask) {
+        Objects.requireNonNull(queuedTask, "queuedTask cannot be null");
+        if (!queuedTask.hasFencingToken()) {
+            return acknowledge(queuedTask.messageId());
+        }
+        return redisApi.eval(RedisTaskQueueScripts.acknowledgeFencedCommand(
+                        queuedTask.messageId(),
+                        CONSUMER_NAME,
+                        queuedTask.fencingToken()))
+                .flatMap(response -> {
+                    if (scriptSucceeded(response)) {
+                        return Uni.createFrom().voidItem();
+                    }
+                    return Uni.createFrom().failure(new IllegalStateException(
+                            "Redis task acknowledgement rejected: delivery ownership or fencing token is stale"));
+                });
+    }
+
+    @Override
     public Uni<Boolean> renewLease(QueuedTask queuedTask, Duration leaseDuration) {
         Objects.requireNonNull(queuedTask, "queuedTask cannot be null");
         return redisApi.eval(RedisTaskQueueScripts.renewLeaseCommand(
