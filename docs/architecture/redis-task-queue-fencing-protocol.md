@@ -156,6 +156,18 @@ sequenceDiagram
 - A process restart does not reset fencing generations for still-pending stream entries.
 - A Redis script error does not fall back to an unfenced command path.
 
+## Redis Cluster key placement
+
+The current legacy key names, `workflow:tasks:stream` and
+`workflow:tasks:fencing`, do not share a Redis Cluster hash slot. The multi-key Lua
+operations therefore require a single-node Redis deployment or a topology that routes both
+keys to the same primary; Redis Cluster will reject them with `CROSSSLOT`.
+
+Do not advertise Redis Cluster compatibility for this adapter until a versioned key migration
+moves the stream and fencing hash into a common hash tag (for example,
+`{workflow:tasks}:stream` and `{workflow:tasks}:fencing`) and includes a safe migration
+strategy for existing stream data and consumer-group state.
+
 ## Failure semantics
 
 A stale-owner result is not a transient Redis connectivity failure. It means the worker no
