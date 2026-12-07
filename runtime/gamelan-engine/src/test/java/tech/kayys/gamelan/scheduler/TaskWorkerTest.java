@@ -173,6 +173,29 @@ class TaskWorkerTest {
     }
 
     @Test
+    void processTaskCancelsInFlightLeaseRenewalWhenDispatchCompletes() {
+        RecordingTaskQueue queue = new RecordingTaskQueue();
+        queue.holdLeaseRenewal = true;
+        RecordingExecutorRegistry registry = new RecordingExecutorRegistry(Optional.of(executor()), Map.of());
+        RecordingDispatcher dispatcher = new RecordingDispatcher();
+        dispatcher.dispatchDelay = Duration.ofMillis(120);
+        RecordingDeadLetterQueue deadLetters = new RecordingDeadLetterQueue();
+        TaskWorker worker = worker(queue, registry, dispatcher, deadLetters);
+        worker.leaseRenewalInterval = Duration.ofMillis(5);
+        worker.leaseRenewalDuration = Duration.ofSeconds(1);
+
+        Instant leaseExpiresAt = Instant.now().plusSeconds(30);
+        worker.processTask(new TaskQueue.QueuedTask("message-1", task(), "lease-1", leaseExpiresAt))
+                .await().atMost(Duration.ofSeconds(2));
+
+        assertEquals(1, queue.renewLeaseCount, "a pending renewal must not overlap with another renewal");
+        assertTrue(queue.renewLeaseTerminated.get(), "dispatch completion must cancel the active renewal");
+        assertEquals(1, queue.acknowledgeCount);
+        assertEquals("lease-1", queue.acknowledgedLeaseId);
+        assertEquals(0, deadLetters.publishCount);
+    }
+
+    @Test
     void processTasksHonorsConfiguredConcurrencyLimit() {
         RecordingTaskQueue queue = new RecordingTaskQueue();
         RecordingExecutorRegistry registry = new RecordingExecutorRegistry(Optional.of(executor()), Map.of());
@@ -869,6 +892,8 @@ class TaskWorkerTest {
         private volatile QueuedTask renewedTask;
         private volatile Duration renewedLeaseDuration;
         private volatile boolean renewLeaseResult = true;
+        private volatile boolean holdLeaseRenewal;
+        private final AtomicBoolean renewLeaseTerminated = new AtomicBoolean();
 
         @Override
         public Uni<Void> enqueue(NodeExecutionTask task) {
@@ -909,6 +934,10 @@ class TaskWorkerTest {
             renewLeaseCount++;
             renewedTask = queuedTask;
             renewedLeaseDuration = leaseDuration;
+            if (holdLeaseRenewal) {
+                return Uni.createFrom().<Boolean>emitter(
+                        emitter -> emitter.onTermination(() -> renewLeaseTerminated.set(true)));
+            }
             return Uni.createFrom().item(renewLeaseResult);
         }
     }
