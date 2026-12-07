@@ -295,19 +295,6 @@ class RedisTaskQueueLuaIntegrationTest {
                 id).trim();
     }
 
-    private String acknowledgeFenced(String id, String consumer, long token) throws Exception {
-        return redis(
-                "EVAL",
-                RedisTaskQueueScripts.acknowledgeFencedScript(),
-                "2",
-                STREAM,
-                FENCING,
-                GROUP,
-                id,
-                consumer,
-                Long.toString(token)).trim();
-    }
-
     private String allocateToken(String id, String consumer) throws Exception {
         return redis(
                 "EVAL",
