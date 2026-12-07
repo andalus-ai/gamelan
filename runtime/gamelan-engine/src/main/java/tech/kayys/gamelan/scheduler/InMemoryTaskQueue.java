@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.HashMap;
 import java.util.Objects;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -42,6 +43,7 @@ public class InMemoryTaskQueue implements TaskQueue {
     private final AtomicLong counter = new AtomicLong(0);
     private final AtomicLong leaseCounter = new AtomicLong(0);
     private final Map<String, InFlightTask> inFlightTasks = new LinkedHashMap<>();
+    private final Map<String, Long> fencingCounters = new HashMap<>();
     private final Duration leaseDurationOverride;
     private ScheduledExecutorService leaseReaper;
 
@@ -98,9 +100,18 @@ public class InMemoryTaskQueue implements TaskQueue {
     }
 
     @Override
+    public boolean supportsFencingTokens() {
+        return true;
+    }
+
+    @Override
     public Uni<Void> acknowledge(String messageId) {
         if (messageId != null && !messageId.isBlank()) {
             synchronized (inFlightTasks) {
+                InFlightTask current = inFlightTasks.get(messageId.trim());
+                if (current != null && current.fencingToken() > QueuedTask.UNFENCED) {
+                    return Uni.createFrom().failure(new UnsupportedOperationException("Fenced deliveries require token-aware acknowledgement"));
+                }
                 inFlightTasks.remove(messageId.trim());
             }
         }
@@ -112,7 +123,8 @@ public class InMemoryTaskQueue implements TaskQueue {
         Objects.requireNonNull(queuedTask, "queuedTask cannot be null");
         synchronized (inFlightTasks) {
             InFlightTask current = inFlightTasks.get(queuedTask.messageId());
-            if (current != null && current.leaseId().equals(queuedTask.leaseId())) {
+            if (current != null && current.leaseId().equals(queuedTask.leaseId())
+                    && current.fencingToken() == queuedTask.fencingToken()) {
                 inFlightTasks.remove(queuedTask.messageId());
             }
         }
@@ -128,6 +140,7 @@ public class InMemoryTaskQueue implements TaskQueue {
             InFlightTask current = inFlightTasks.get(queuedTask.messageId());
             if (current == null
                     || !current.leaseId().equals(queuedTask.leaseId())
+                    || current.fencingToken() != queuedTask.fencingToken()
                     || !current.leaseExpiresAt().isAfter(now)) {
                 renewed = false;
             } else {
@@ -139,6 +152,35 @@ public class InMemoryTaskQueue implements TaskQueue {
             }
         }
         return Uni.createFrom().item(renewed);
+    }
+
+
+    @Override
+    public Uni<Void> defer(QueuedTask queuedTask, Duration delay, String reason) {
+        Objects.requireNonNull(queuedTask, "queuedTask cannot be null");
+        Duration effectiveDelay = delay != null && !delay.isNegative() ? delay : Duration.ZERO;
+        Uni<Void> delayed = effectiveDelay.isZero()
+                ? Uni.createFrom().voidItem()
+                : Uni.createFrom().voidItem().onItem().delayIt().by(effectiveDelay);
+        return delayed.flatMap(ignored -> {
+            QueuedTask replacement;
+            synchronized (inFlightTasks) {
+                InFlightTask current = inFlightTasks.get(queuedTask.messageId());
+                if (current == null
+                        || !current.leaseId().equals(queuedTask.leaseId())
+                        || current.fencingToken() != queuedTask.fencingToken()
+                        || !current.leaseExpiresAt().isAfter(Instant.now())) {
+                    return Uni.createFrom().failure(new IllegalStateException(
+                            "Cannot defer a task using a stale or expired lease"));
+                }
+                NodeExecutionTask deferredTask = TaskQueueMetadata.deferredTask(queuedTask, reason);
+                inFlightTasks.remove(queuedTask.messageId());
+                String messageId = String.valueOf(counter.incrementAndGet());
+                replacement = delivery(messageId, deferredTask, Instant.now());
+            }
+            emit(replacement);
+            return Uni.createFrom().voidItem();
+        });
     }
 
     @Override
@@ -188,7 +230,11 @@ public class InMemoryTaskQueue implements TaskQueue {
     private QueuedTask delivery(String messageId, NodeExecutionTask task, Instant now) {
         String leaseId = messageId + ":" + leaseCounter.incrementAndGet();
         Instant leaseExpiresAt = now.plus(effectiveLeaseDuration());
-        InFlightTask inFlight = new InFlightTask(task, leaseId, leaseExpiresAt);
+        long fencingToken;
+        synchronized (inFlightTasks) {
+            fencingToken = fencingCounters.merge(messageId, 1L, Long::sum);
+        }
+        InFlightTask inFlight = new InFlightTask(task, leaseId, leaseExpiresAt, fencingToken);
         synchronized (inFlightTasks) {
             inFlightTasks.put(messageId, inFlight);
         }
@@ -214,14 +260,15 @@ public class InMemoryTaskQueue implements TaskQueue {
     private record InFlightTask(
             NodeExecutionTask task,
             String leaseId,
-            Instant leaseExpiresAt) {
+            Instant leaseExpiresAt,
+            long fencingToken) {
 
         private QueuedTask queuedTask(String messageId) {
-            return new QueuedTask(messageId, task, leaseId, leaseExpiresAt);
+            return new QueuedTask(messageId, task, leaseId, leaseExpiresAt, fencingToken);
         }
 
         private InFlightTask withLeaseExpiresAt(Instant newLeaseExpiresAt) {
-            return new InFlightTask(task, leaseId, newLeaseExpiresAt);
+            return new InFlightTask(task, leaseId, newLeaseExpiresAt, fencingToken);
         }
     }
 }
