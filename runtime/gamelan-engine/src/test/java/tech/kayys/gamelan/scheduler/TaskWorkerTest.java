@@ -316,6 +316,9 @@ class TaskWorkerTest {
         worker.stopWorkerSubscription();
 
         assertTrue(dispatcher.dispatchTerminatedLatch.await(1, TimeUnit.SECONDS));
+        // Dispatcher termination precedes the queue acknowledgement continuation.
+        // Wait for the tracked task lifecycle to finish before asserting its effects.
+        worker.awaitInFlightDrain();
         assertEquals(1, dispatcher.dispatchCount);
         assertEquals(1, queue.acknowledgeCount);
         assertEquals("message-detached", queue.acknowledgedMessageId);
