@@ -5,6 +5,7 @@ import static tech.kayys.gamelan.engine.executor.ExecutorSelectionRejectionReaso
 import static tech.kayys.gamelan.engine.executor.ExecutorSelectionRejectionReasons.NO_EXECUTOR;
 import static tech.kayys.gamelan.engine.executor.ExecutorSelectionRejectionReasons.PLACEMENT_MISMATCH;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
@@ -55,6 +56,7 @@ import tech.kayys.gamelan.engine.protocol.CommunicationType;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRepository;
 import tech.kayys.gamelan.engine.run.CreateRunRequest;
 import tech.kayys.gamelan.engine.run.RetryPolicy;
+import tech.kayys.gamelan.engine.run.RunMetadata;
 import tech.kayys.gamelan.engine.run.RunStatus;
 import tech.kayys.gamelan.engine.run.ValidationResult;
 import tech.kayys.gamelan.engine.saga.CompensationPolicy;
@@ -210,6 +212,24 @@ class WorkflowOrchestratorTest {
         assertTrue(run.getPendingNodes().isEmpty());
         assertEquals(1, dispatcher.lastTask.attempt());
         assertEquals("local", dispatcher.lastTask.context().get(NodeExecutionTask.NODE_TYPE_KEY));
+        assertEquals("workflow-run:" + run.getId().value(),
+                dispatcher.lastTask.context().get(NodeExecutionTask.REQUEST_ID_KEY));
+        assertFalse(dispatcher.lastTask.context().containsKey(NodeExecutionTask.USER_ID_KEY));
+    }
+
+    @Test
+    void drive_carriesPersistedWorkflowCorrelationIdIntoExecutorTaskContext() {
+        WorkflowDefinition definition = workflow(node(false));
+        WorkflowRun run = WorkflowRun.create(TENANT, definition,
+                RunMetadata.attach(Map.of(), Map.of(), "correlation-123"));
+        run.start();
+        runRepository.run = run;
+        orchestrator.definitionRegistry = new FixedDefinitionRegistry(definition);
+
+        orchestrator.drive(run.getId()).await().indefinitely();
+
+        assertEquals("correlation-123",
+                dispatcher.lastTask.context().get(NodeExecutionTask.REQUEST_ID_KEY));
     }
 
     @Test

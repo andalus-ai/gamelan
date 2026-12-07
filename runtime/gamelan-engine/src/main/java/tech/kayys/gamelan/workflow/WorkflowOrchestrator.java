@@ -35,6 +35,7 @@ import tech.kayys.gamelan.engine.executor.ExecutorPlacementRequirements;
 import tech.kayys.gamelan.engine.executor.ExecutorSelectionRejectionReasons;
 import tech.kayys.gamelan.engine.executor.ExecutorSelectionPolicy;
 import tech.kayys.gamelan.engine.run.RunStatus;
+import tech.kayys.gamelan.engine.run.RunMetadata;
 import tech.kayys.gamelan.engine.node.NodeDefinition;
 import tech.kayys.gamelan.engine.tenant.TenantId;
 
@@ -727,6 +728,12 @@ public class WorkflowOrchestrator {
         taskContext.put(NodeExecutionTask.RUN_ID_KEY, run.getId().value());
         taskContext.put(NodeExecutionTask.WORKFLOW_DEFINITION_ID_KEY, definition.id().value());
         taskContext.put(NodeExecutionTask.TENANT_ID_KEY, run.getTenantId().value());
+        String correlationId = RunMetadata.correlationId(workflowVariables);
+        taskContext.put(
+                NodeExecutionTask.REQUEST_ID_KEY,
+                correlationId != null && !correlationId.isBlank()
+                        ? correlationId
+                        : "workflow-run:" + run.getId().value());
         taskContext.put(NodeExecutionTask.NODE_ID_KEY, node.id().value());
         taskContext.put(NodeExecutionTask.NODE_NAME_KEY, node.name());
         taskContext.putIfAbsent(NodeExecutionTask.NODE_TYPE_KEY, node.executorType());
