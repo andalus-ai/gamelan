@@ -878,7 +878,10 @@ public class TaskWorker {
                 return false;
             }
             cancelRenewalWork();
-            dispatchSubscription.set(null);
+            Cancellable dispatch = dispatchSubscription.getAndSet(null);
+            if (dispatch != null) {
+                dispatch.cancel();
+            }
             return true;
         }
         private void cancelRenewalWork() {
