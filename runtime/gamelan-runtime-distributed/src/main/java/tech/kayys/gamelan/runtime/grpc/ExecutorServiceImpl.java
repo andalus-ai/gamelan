@@ -43,8 +43,6 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
 
     @Inject
     GrpcTaskStreamBroker taskStreamBroker;
-
-    @Authenticated
     @RolesAllowed("gamelan-executor")
 
     @Override
@@ -67,8 +65,6 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
                         .setRegisteredAt(mapper.toProtoTimestamp(Instant.now()))
                         .build());
     }
-
-    @Authenticated
     @RolesAllowed("gamelan-executor")
 
     @Override
@@ -77,8 +73,6 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
         return executorRegistry.unregisterExecutor(request.getExecutorId())
                 .map(v -> Empty.getDefaultInstance());
     }
-
-    @Authenticated
     @RolesAllowed("gamelan-executor")
 
     @Override
@@ -87,8 +81,6 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
         return executorRegistry.heartbeat(request.getExecutorId(), request.getCurrentTaskCount())
                 .map(v -> Empty.getDefaultInstance());
     }
-
-    @Authenticated
     @RolesAllowed("gamelan-executor")
 
     @Override
@@ -104,8 +96,6 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
         return taskStreamBroker.stream(request.getExecutorId(), request.getMaxConcurrent())
                 .onItem().transform(task -> mapper.toProtoExecutionTask(task.taskId(), task.task()));
     }
-
-    @Authenticated
     @RolesAllowed("gamelan-executor")
 
     @Override
@@ -114,8 +104,6 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
         return acknowledgeTask(request.getTaskId())
                 .replaceWith(Empty.getDefaultInstance());
     }
-
-    @Authenticated
     @RolesAllowed("gamelan-executor")
 
     @Override
@@ -125,8 +113,6 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
                 .collect().asList()
                 .replaceWith(Empty.getDefaultInstance());
     }
-
-    @Authenticated
     @RolesAllowed("gamelan-executor")
 
     @Override
