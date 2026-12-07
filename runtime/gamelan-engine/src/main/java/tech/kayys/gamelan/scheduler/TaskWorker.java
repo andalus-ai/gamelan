@@ -525,6 +525,9 @@ public class TaskWorker {
                 startLeaseRenewal(queuedTask, leaseRenewalDuration(), leaseRenewal);
             }
 
+            if (leaseRenewal.isStopped()) {
+                return;
+            }
             Cancellable dispatchSubscription = withDispatchTimeout(dispatch, queuedTask, executor)
                     .subscribe().with(
                             ignored -> emitter.complete(null),
@@ -580,8 +583,8 @@ public class TaskWorker {
             }
         } catch (RuntimeException error) {
             renewal.endRenewal();
-            if (renewal.stop()) {
-                LOG.warn("Task queue lease renewal failed for message {} leaseId={}: {}",
+            if (renewal.loseLease(error)) {
+                LOG.warn("Task queue lease renewal failed for message {} leaseId={}: {}; cancelling dispatch",
                         queuedTask.messageId(), queuedTask.leaseId(), errorSummary(error));
                 LOG.debug("Task queue lease renewal failure", error);
             }
