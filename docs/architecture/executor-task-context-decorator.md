@@ -28,7 +28,7 @@ decorator.withContext(snapshot, () -> executor.execute(task))
 
 For `AbstractWorkflowExecutor`, the lifecycle-aware execution method is used. With no decorator bean, execution follows the existing path. Multiple decorator beans are rejected as ambiguous rather than silently composing request scopes.
 
-The decorator contract requires the identity to remain installed until the returned Mutiny `Uni` terminates, including failure and cancellation. A Quarkus adapter should use the existing `QuarkusRequestContextTaskDecorator` to activate or reuse the request scope, restore the previous identity for nested work, and terminate only scopes it created.
+The decorator contract requires the identity to remain installed until the returned Mutiny `Uni` terminates, including failure and cancellation. The Quarkus runtime module provides `QuarkusExecutorTaskContextDecorator`, a CDI bean implementing the portable contract. It delegates to the existing `QuarkusRequestContextTaskDecorator` to activate or reuse the request scope, restore the previous identity for nested work, and terminate only scopes it created. Quarkus worker deployments opt into this adapter by including the `gamelan-engine` runtime artifact; the SDK executor core remains free of Quarkus dependencies.
 
 ## Trust and transport boundaries
 
@@ -40,4 +40,4 @@ The decorator contract requires the identity to remain installed until the retur
 
 ## Scope of this increment
 
-This increment adds the portable decorator contract, task snapshot construction, and the executor-runtime hook with tests. It does not yet provide or auto-install a Quarkus implementation in every worker distribution. The next integration step is to package the Quarkus adapter with worker deployments and verify end-to-end propagation over local and gRPC transports.
+This increment adds the Quarkus CDI adapter and a Quarkus test proving that it is discovered and delegates identity installation correctly. Inclusion is explicit through the Quarkus runtime artifact; portable and non-Quarkus deployments retain the no-decorator execution path. End-to-end verification over local and gRPC transports remains a separate integration test.
