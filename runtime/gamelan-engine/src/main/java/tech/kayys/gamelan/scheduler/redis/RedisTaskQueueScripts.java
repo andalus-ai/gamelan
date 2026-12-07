@@ -20,7 +20,6 @@ final class RedisTaskQueueScripts {
     private static final String ACKNOWLEDGE_FENCED = load("/redis/task-queue-acknowledge-fenced.lua");
     private static final String ACKNOWLEDGE_UNFENCED = load("/redis/task-queue-acknowledge-unfenced.lua");
     private static final String ALLOCATE_FENCING_TOKEN = load("/redis/task-queue-allocate-fencing-token.lua");
-    private static final String ACKNOWLEDGE_FENCED = load("/redis/task-queue-acknowledge-fenced.lua");
     private static final String RENEW_FENCED = load("/redis/task-queue-renew-fenced.lua");
 
     private RedisTaskQueueScripts() {
@@ -63,6 +62,39 @@ final class RedisTaskQueueScripts {
                 RedisTaskQueue.GROUP_NAME,
                 requireText(messageId, "messageId"),
                 requireText(consumerName, "consumerName"));
+    }
+
+    static List<String> acknowledgeUnfencedCommand(String messageId) {
+        return List.of(
+                ACKNOWLEDGE_UNFENCED,
+                "2",
+                RedisTaskQueue.STREAM_KEY,
+                RedisTaskQueue.FENCING_KEY,
+                RedisTaskQueue.GROUP_NAME,
+                requireText(messageId, "messageId"));
+    }
+
+    static List<String> deferFencedCommand(
+            String messageId,
+            String consumerName,
+            long fencingToken,
+            Duration maxIdle,
+            String serializedPayload) {
+        Objects.requireNonNull(maxIdle, "maxIdle cannot be null");
+        if (maxIdle.isNegative() || maxIdle.isZero() || maxIdle.toMillis() <= 0) {
+            throw new IllegalArgumentException("maxIdle must be at least one millisecond");
+        }
+        return List.of(
+                load("/redis/task-queue-defer-fenced.lua"),
+                "2",
+                RedisTaskQueue.STREAM_KEY,
+                RedisTaskQueue.FENCING_KEY,
+                RedisTaskQueue.GROUP_NAME,
+                requireText(messageId, "messageId"),
+                requireText(consumerName, "consumerName"),
+                requireToken(fencingToken),
+                Long.toString(maxIdle.toMillis()),
+                Objects.requireNonNull(serializedPayload, "serializedPayload cannot be null"));
     }
 
     static List<String> acknowledgeFencedCommand(
