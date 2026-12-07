@@ -127,10 +127,7 @@ public class WorkflowDefinitionServiceImpl implements tech.kayys.gamelan.grpc.v1
     }
 
     private TenantId tenant(String requestTenantId) {
-        return requestContext.getTenantId()
-                .orElseGet(() -> requestTenantId != null && !requestTenantId.isBlank()
-                        ? TenantId.of(requestTenantId)
-                        : config.getDefaultTenant());
+        return config.resolveTenant(requestContext, requestTenantId);
     }
 
     private Throwable mapException(Throwable throwable) {
