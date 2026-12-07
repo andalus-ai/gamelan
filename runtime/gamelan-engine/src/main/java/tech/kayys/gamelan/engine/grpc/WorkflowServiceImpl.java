@@ -66,6 +66,7 @@ public class WorkflowServiceImpl implements WorkflowService {
                                 request.getCorrelationId(),
                                 request.getAutoStart());
                 domainRequest.setLabels(request.getLabelsMap());
+                domainRequest.setActorId(requestContext.getUserId().orElse(null));
 
                 return runManager.createRun(domainRequest, tenantId)
                                 .map(mapper::toProtoRunResponse)
