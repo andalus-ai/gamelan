@@ -4,12 +4,11 @@ import org.eclipse.microprofile.jwt.JsonWebToken;
 
 import io.quarkus.security.AuthenticationFailedException;
 import io.quarkus.security.identity.SecurityIdentity;
-import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.interceptor.AroundInvoke;
 import jakarta.interceptor.Interceptor;
 import jakarta.interceptor.InvocationContext;
-import jakarta.interceptor.Priority;
+import jakarta.annotation.Priority;
 import tech.kayys.gamelan.engine.context.RequestContext;
 import tech.kayys.gamelan.engine.tenant.TenantId;
 
@@ -22,7 +21,6 @@ import tech.kayys.gamelan.engine.tenant.TenantId;
 @AuthenticatedRequestContext
 @Interceptor
 @Priority(Interceptor.Priority.APPLICATION + 100)
-@ApplicationScoped
 public class AuthenticatedRequestContextInterceptor {
 
     @Inject
