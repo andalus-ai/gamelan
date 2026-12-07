@@ -173,6 +173,41 @@ class TaskWorkerTest {
     }
 
     @Test
+    void processTaskCancelsDispatchWhenLeaseRenewalIsRejected() throws Exception {
+        RecordingTaskQueue queue = new RecordingTaskQueue();
+        queue.renewLeaseResult = false;
+        RecordingExecutorRegistry registry = new RecordingExecutorRegistry(Optional.of(executor()), Map.of());
+        RecordingDispatcher dispatcher = new RecordingDispatcher();
+        dispatcher.hangNodeId = NODE_ID;
+        dispatcher.dispatchStartedLatch = new CountDownLatch(1);
+        dispatcher.dispatchTerminatedLatch = new CountDownLatch(1);
+        RecordingDeadLetterQueue deadLetters = new RecordingDeadLetterQueue();
+        TaskWorker worker = worker(queue, registry, dispatcher, deadLetters);
+        worker.leaseRenewalInterval = Duration.ofMillis(10);
+        worker.leaseRenewalDuration = Duration.ofSeconds(1);
+
+        try {
+            worker.processTask(new TaskQueue.QueuedTask(
+                            "message-lease-lost",
+                            task(),
+                            "lease-lost",
+                            Instant.now().plusSeconds(30)))
+                    .await().atMost(Duration.ofSeconds(2));
+
+            assertTrue(dispatcher.dispatchStartedLatch.await(1, TimeUnit.SECONDS));
+            assertTrue(dispatcher.dispatchTerminatedLatch.await(1, TimeUnit.SECONDS),
+                    "lease loss must cancel the in-flight dispatcher subscription");
+            assertEquals(1, queue.renewLeaseCount);
+            assertEquals(1, dispatcher.dispatchCount);
+            assertEquals(0, queue.acknowledgeCount,
+                    "a task whose lease was lost must not be acknowledged by the stale worker");
+            assertEquals(0, deadLetters.publishCount);
+        } finally {
+            worker.stopLeaseRenewalScheduler();
+        }
+    }
+
+    @Test
     void processTaskCancelsInFlightLeaseRenewalWhenDispatchCompletes() {
         RecordingTaskQueue queue = new RecordingTaskQueue();
         queue.holdLeaseRenewal = true;
