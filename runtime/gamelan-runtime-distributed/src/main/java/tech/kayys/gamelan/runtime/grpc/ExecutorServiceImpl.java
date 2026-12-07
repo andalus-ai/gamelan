@@ -2,7 +2,6 @@ package tech.kayys.gamelan.runtime.grpc;
 
 import com.google.protobuf.Empty;
 import io.quarkus.grpc.GrpcService;
-import io.quarkus.security.Authenticated;
 import tech.kayys.gamelan.engine.grpc.AuthenticatedRequestContext;
 import jakarta.annotation.security.RolesAllowed;
 import io.smallrye.mutiny.Multi;
@@ -44,7 +43,6 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
     @Inject
     GrpcTaskStreamBroker taskStreamBroker;
 
-    @Authenticated
     @RolesAllowed("gamelan-executor")
 
     @Override
@@ -68,7 +66,6 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
                         .build());
     }
 
-    @Authenticated
     @RolesAllowed("gamelan-executor")
 
     @Override
@@ -78,7 +75,6 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
                 .map(v -> Empty.getDefaultInstance());
     }
 
-    @Authenticated
     @RolesAllowed("gamelan-executor")
 
     @Override
@@ -88,7 +84,6 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
                 .map(v -> Empty.getDefaultInstance());
     }
 
-    @Authenticated
     @RolesAllowed("gamelan-executor")
 
     @Override
@@ -105,7 +100,6 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
                 .onItem().transform(task -> mapper.toProtoExecutionTask(task.taskId(), task.task()));
     }
 
-    @Authenticated
     @RolesAllowed("gamelan-executor")
 
     @Override
@@ -115,7 +109,6 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
                 .replaceWith(Empty.getDefaultInstance());
     }
 
-    @Authenticated
     @RolesAllowed("gamelan-executor")
 
     @Override
@@ -126,7 +119,6 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
                 .replaceWith(Empty.getDefaultInstance());
     }
 
-    @Authenticated
     @RolesAllowed("gamelan-executor")
 
     @Override
