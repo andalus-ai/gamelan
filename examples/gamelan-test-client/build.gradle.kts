@@ -6,6 +6,7 @@
 
 plugins {
     id("buildlogic.java-conventions")
+    id("buildlogic.quarkus-platform")
 }
 
 dependencies {
