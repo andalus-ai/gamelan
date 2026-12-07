@@ -26,6 +26,18 @@ class RunMetadataTest {
     }
 
     @Test
+    void authenticatedActorIsPersistedAsReservedMetadataAndExcludedFromUserOutputs() {
+        Map<String, Object> vars = RunMetadata.attach(Map.of("orderId", "A1"), Map.of(), "corr-1", "user-42");
+
+        assertEquals("user-42", RunMetadata.actorId(vars));
+        assertEquals(Map.of("orderId", "A1"), RunMetadata.userVariables(vars));
+        assertThrows(GamelanException.class,
+                () -> RunMetadata.attach(Map.of(RunMetadata.ACTOR_ID, "spoofed"), Map.of(), null, "trusted-user"));
+        assertThrows(GamelanException.class,
+                () -> RunMetadata.attach(Map.of(), Map.of(), null, "x".repeat(129)));
+    }
+
+    @Test
     void nothingIsAddedWhenThereIsNothingToAdd() {
         assertEquals(Map.of("x", 1), RunMetadata.attach(Map.of("x", 1), Map.of(), " "));
         assertEquals(Map.of(), RunMetadata.attach(null, null, null));
