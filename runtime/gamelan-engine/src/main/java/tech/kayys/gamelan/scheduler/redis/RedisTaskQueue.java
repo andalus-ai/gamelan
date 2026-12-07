@@ -139,7 +139,7 @@ public class RedisTaskQueue implements TaskQueue {
         if (!queuedTask.hasFencingToken()) {
             return Uni.createFrom().item(false);
         }
-        return redisApi.eval(RedisTaskQueueScripts.renewLeaseCommand(
+        return redisApi.eval(RedisTaskQueueScripts.renewFencedCommand(
                         queuedTask.messageId(),
                         CONSUMER_NAME,
                         queuedTask.fencingToken(),
