@@ -34,7 +34,7 @@ class QuarkusRequestContextTaskDecoratorTest {
         RequestContextSnapshot outer = snapshot("request-outer", "tenant-outer", "user-outer");
         RequestContextSnapshot inner = snapshot("request-inner", "tenant-inner", "user-inner");
 
-        assertFalse(Arc.container().requestContext().isActive());
+        RequestContextSnapshot previous = activeSnapshotOrNull();
 
         decorator.call(outer, () -> {
             assertIdentity(outer);
@@ -48,7 +48,7 @@ class QuarkusRequestContextTaskDecoratorTest {
             return null;
         });
 
-        assertFalse(Arc.container().requestContext().isActive());
+        assertRestored(previous);
     }
 
     @Test
@@ -100,6 +100,7 @@ class QuarkusRequestContextTaskDecoratorTest {
     @Test
     void mutinyPipelinePropagatesSnapshotAcrossThreadHopAndCleansUp() {
         RequestContextSnapshot expected = snapshot("request-reactive", "tenant-reactive", "user-reactive");
+        RequestContextSnapshot previous = activeSnapshotOrNull();
 
         String tenant = decorator.withContext(expected, () -> Uni.createFrom().item("start")
                 .emitOn(Infrastructure.getDefaultExecutor())
@@ -110,12 +111,13 @@ class QuarkusRequestContextTaskDecoratorTest {
                 .await().indefinitely();
 
         assertEquals("tenant-reactive", tenant);
-        assertFalse(Arc.container().requestContext().isActive());
+        assertRestored(previous);
     }
 
     @Test
     void mutinyPipelineCleansUpAfterFailure() {
         RequestContextSnapshot expected = snapshot("request-failure", "tenant-failure", "user-failure");
+        RequestContextSnapshot previous = activeSnapshotOrNull();
 
         assertThrows(IllegalStateException.class, () -> decorator.withContext(expected, () ->
                 Uni.createFrom().item("start")
@@ -127,12 +129,13 @@ class QuarkusRequestContextTaskDecoratorTest {
                         .onFailure().invoke(ignored -> assertIdentity(expected)))
                 .await().indefinitely());
 
-        assertFalse(Arc.container().requestContext().isActive());
+        assertRestored(previous);
     }
 
     @Test
     void mutinyPipelineCleansUpAfterCancellation() {
         RequestContextSnapshot expected = snapshot("request-cancel", "tenant-cancel", "user-cancel");
+        RequestContextSnapshot previous = activeSnapshotOrNull();
 
         Cancellable cancellable = decorator.withContext(expected, () -> Uni.createFrom().<Void>nothing())
                 .subscribe().with(ignored -> { }, failure -> {
@@ -141,7 +144,23 @@ class QuarkusRequestContextTaskDecoratorTest {
 
         assertTrue(Arc.container().requestContext().isActive());
         cancellable.cancel();
-        assertFalse(Arc.container().requestContext().isActive());
+        assertRestored(previous);
+    }
+
+    private RequestContextSnapshot activeSnapshotOrNull() {
+        if (!Arc.container().requestContext().isActive()) {
+            return null;
+        }
+        return requestContexts.get().snapshot();
+    }
+
+    private void assertRestored(RequestContextSnapshot expected) {
+        if (expected == null) {
+            assertFalse(Arc.container().requestContext().isActive());
+        } else {
+            assertTrue(Arc.container().requestContext().isActive());
+            assertIdentity(expected);
+        }
     }
 
     private void assertIdentity(RequestContextSnapshot expected) {
