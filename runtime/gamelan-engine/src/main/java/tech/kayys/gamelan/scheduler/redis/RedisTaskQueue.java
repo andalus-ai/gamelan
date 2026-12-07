@@ -115,6 +115,7 @@ public class RedisTaskQueue implements TaskQueue {
         Objects.requireNonNull(queuedTask, "queuedTask cannot be null");
         return redisApi.eval(RedisTaskQueueScripts.renewLeaseCommand(
                         queuedTask.messageId(),
+                        CONSUMER_NAME,
                         safeDuration(reclaimIdleTimeout, DEFAULT_RECLAIM_IDLE_TIMEOUT)))
                 .map(RedisTaskQueue::scriptSucceeded)
                 .onFailure().recoverWithItem(error -> {
