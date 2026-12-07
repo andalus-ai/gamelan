@@ -31,6 +31,7 @@ import java.util.Map;
  *
  * High-performance gRPC service for workflow operations.
  */
+@AuthenticatedRequestContext
 @GrpcService
 public class WorkflowServiceImpl implements WorkflowService {
 
