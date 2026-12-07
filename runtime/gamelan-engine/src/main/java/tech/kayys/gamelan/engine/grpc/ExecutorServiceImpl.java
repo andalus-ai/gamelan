@@ -25,6 +25,7 @@ import java.util.Map;
 /**
  * gRPC service for executor communication
  */
+@AuthenticatedRequestContext
 @GrpcService
 public class ExecutorServiceImpl implements ExecutorService {
 
