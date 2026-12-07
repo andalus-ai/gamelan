@@ -66,8 +66,10 @@ public interface TaskQueueContract {
         CompletableFuture<TaskQueue.QueuedTask> received = firstQueuedTask(queue);
         NodeExecutionTask task = taskWithQueueMetadata(3, 2, FIRST_SEEN, "previous-reason");
 
-        queue.defer(new TaskQueue.QueuedTask("contract-original-message", task), Duration.ZERO,
-                " " + CAPACITY_SATURATED + " ")
+        // Defer the actual delivery so lease-aware adapters can validate ownership.
+        queue.enqueue(task).await().indefinitely();
+        TaskQueue.QueuedTask original = received.get(2, TimeUnit.SECONDS);
+        queue.defer(original, Duration.ZERO, " " + CAPACITY_SATURATED + " ")
                 .await()
                 .indefinitely();
         TaskQueue.QueuedTask deferred = received.get(2, TimeUnit.SECONDS);
