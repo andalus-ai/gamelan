@@ -18,6 +18,8 @@ final class RedisTaskQueueScripts {
 
     private static final String RENEW_LEASE = load("/redis/task-queue-renew.lua");
     private static final String ALLOCATE_FENCING_TOKEN = load("/redis/task-queue-allocate-fencing-token.lua");
+    private static final String ACKNOWLEDGE_FENCED = load("/redis/task-queue-acknowledge-fenced.lua");
+    private static final String RENEW_FENCED = load("/redis/task-queue-renew-fenced.lua");
 
     private RedisTaskQueueScripts() {
     }
@@ -69,6 +71,13 @@ final class RedisTaskQueueScripts {
         } catch (IOException error) {
             throw new ExceptionInInitializerError(error);
         }
+    }
+
+    private static String requireToken(long token) {
+        if (token <= 0) {
+            throw new IllegalArgumentException("fencingToken must be positive");
+        }
+        return Long.toString(token);
     }
 
     private static String requireText(String value, String name) {
