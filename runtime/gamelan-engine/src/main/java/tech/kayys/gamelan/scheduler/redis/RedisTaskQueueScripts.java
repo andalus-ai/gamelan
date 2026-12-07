@@ -23,8 +23,8 @@ final class RedisTaskQueueScripts {
 
     static List<String> renewLeaseCommand(String messageId, String consumerName, Duration maxIdle) {
         Objects.requireNonNull(maxIdle, "maxIdle cannot be null");
-        if (maxIdle.isNegative() || maxIdle.isZero()) {
-            throw new IllegalArgumentException("maxIdle must be positive");
+        if (maxIdle.isNegative() || maxIdle.isZero() || maxIdle.toMillis() <= 0) {
+            throw new IllegalArgumentException("maxIdle must be at least one millisecond");
         }
         return List.of(
                 RENEW_LEASE,
