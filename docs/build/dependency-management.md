@@ -10,6 +10,8 @@ Quarkus extension aliases in the catalog intentionally omit versions. Modules th
 
 The shared `buildlogic.java-conventions` plugin does not import the Quarkus BOM. Plain Java modules therefore remain free of Quarkus platform constraints unless they explicitly opt in.
 
+**Portability follow-up:** `framework/gamelan-engine-core` currently declares Quarkus Arc and Vert.x extensions, so it opts in to this BOM alignment. This PR does not remove those existing framework dependencies. A separate refactor should move Quarkus-specific integration behind runtime adapters so the framework can be consumed without Quarkus.
+
 Maven modules use the Quarkus BOM through dependency management in the root Maven POM. Keep the Maven and Gradle Quarkus versions aligned when upgrading the platform.
 
 ## Independent libraries
