@@ -729,6 +729,10 @@ public class WorkflowOrchestrator {
         taskContext.put(NodeExecutionTask.WORKFLOW_DEFINITION_ID_KEY, definition.id().value());
         taskContext.put(NodeExecutionTask.TENANT_ID_KEY, run.getTenantId().value());
         String correlationId = RunMetadata.correlationId(workflowVariables);
+        String actorId = RunMetadata.actorId(workflowVariables);
+        if (actorId != null) {
+            taskContext.put(NodeExecutionTask.USER_ID_KEY, actorId);
+        }
         taskContext.put(
                 NodeExecutionTask.REQUEST_ID_KEY,
                 correlationId != null && !correlationId.isBlank()
