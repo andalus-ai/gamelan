@@ -17,23 +17,36 @@ import java.util.Objects;
 final class RedisTaskQueueScripts {
 
     private static final String RENEW_LEASE = load("/redis/task-queue-renew.lua");
+    private static final String ACKNOWLEDGE_FENCED = load("/redis/task-queue-acknowledge-fenced.lua");
+    private static final String ACKNOWLEDGE_UNFENCED = load("/redis/task-queue-acknowledge-unfenced.lua");
     private static final String ALLOCATE_FENCING_TOKEN = load("/redis/task-queue-allocate-fencing-token.lua");
+    private static final String ACKNOWLEDGE_FENCED = load("/redis/task-queue-acknowledge-fenced.lua");
+    private static final String RENEW_FENCED = load("/redis/task-queue-renew-fenced.lua");
 
     private RedisTaskQueueScripts() {
     }
 
-    static List<String> renewLeaseCommand(String messageId, String consumerName, Duration maxIdle) {
+    static List<String> renewLeaseCommand(
+            String messageId,
+            String consumerName,
+            long fencingToken,
+            Duration maxIdle) {
         Objects.requireNonNull(maxIdle, "maxIdle cannot be null");
         if (maxIdle.isNegative() || maxIdle.isZero() || maxIdle.toMillis() <= 0) {
             throw new IllegalArgumentException("maxIdle must be at least one millisecond");
         }
+        if (fencingToken <= 0) {
+            throw new IllegalArgumentException("fencingToken must be positive");
+        }
         return List.of(
                 RENEW_LEASE,
-                "1",
+                "2",
                 RedisTaskQueue.STREAM_KEY,
+                RedisTaskQueue.FENCING_KEY,
                 RedisTaskQueue.GROUP_NAME,
                 requireText(messageId, "messageId"),
                 requireText(consumerName, "consumerName"),
+                Long.toString(fencingToken),
                 Long.toString(maxIdle.toMillis()));
     }
 
@@ -50,6 +63,50 @@ final class RedisTaskQueueScripts {
                 RedisTaskQueue.GROUP_NAME,
                 requireText(messageId, "messageId"),
                 requireText(consumerName, "consumerName"));
+    }
+
+    static List<String> acknowledgeFencedCommand(
+            String messageId,
+            String consumerName,
+            long fencingToken) {
+        return List.of(
+                ACKNOWLEDGE_FENCED,
+                "2",
+                RedisTaskQueue.STREAM_KEY,
+                RedisTaskQueue.FENCING_KEY,
+                RedisTaskQueue.GROUP_NAME,
+                requireText(messageId, "messageId"),
+                requireText(consumerName, "consumerName"),
+                requireToken(fencingToken));
+    }
+
+    static List<String> renewFencedCommand(
+            String messageId,
+            String consumerName,
+            long fencingToken,
+            Duration maxIdle) {
+        Objects.requireNonNull(maxIdle, "maxIdle cannot be null");
+        if (maxIdle.isNegative() || maxIdle.isZero() || maxIdle.toMillis() <= 0) {
+            throw new IllegalArgumentException("maxIdle must be at least one millisecond");
+        }
+        return List.of(
+                RENEW_FENCED,
+                "2",
+                RedisTaskQueue.STREAM_KEY,
+                RedisTaskQueue.FENCING_KEY,
+                RedisTaskQueue.GROUP_NAME,
+                requireText(messageId, "messageId"),
+                requireText(consumerName, "consumerName"),
+                requireToken(fencingToken),
+                Long.toString(maxIdle.toMillis()));
+    }
+
+    static String acknowledgeFencedScript() {
+        return ACKNOWLEDGE_FENCED;
+    }
+
+    static String renewFencedScript() {
+        return RENEW_FENCED;
     }
 
     static String renewLeaseScript() {
@@ -69,6 +126,13 @@ final class RedisTaskQueueScripts {
         } catch (IOException error) {
             throw new ExceptionInInitializerError(error);
         }
+    }
+
+    private static String requireToken(long token) {
+        if (token <= 0) {
+            throw new IllegalArgumentException("fencingToken must be positive");
+        }
+        return Long.toString(token);
     }
 
     private static String requireText(String value, String name) {
