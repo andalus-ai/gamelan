@@ -3,6 +3,7 @@ package tech.kayys.gamelan.runtime.grpc;
 import com.google.protobuf.Empty;
 import io.quarkus.grpc.GrpcService;
 import io.quarkus.security.Authenticated;
+import jakarta.annotation.security.RolesAllowed;
 import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
 import jakarta.inject.Inject;
@@ -24,6 +25,7 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 
+@AuthenticatedRequestContext
 @GrpcService
 public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServiceImplBase {
 
