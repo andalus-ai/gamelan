@@ -7,6 +7,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -53,6 +55,9 @@ public class RedisTaskQueue implements TaskQueue {
 
     @Inject
     RedisAPI redisApi;
+
+    @Inject
+    ObjectMapper objectMapper;
 
     @ConfigProperty(name = "gamelan.task-queue.redis.block-timeout", defaultValue = "1s")
     Duration blockTimeout;
@@ -147,6 +152,50 @@ public class RedisTaskQueue implements TaskQueue {
                     LOG.debug("Redis task queue lease renewal failed", error);
                     return false;
                 });
+    }
+
+    @Override
+    public Uni<Void> defer(QueuedTask queuedTask, Duration delay, String reason) {
+        Objects.requireNonNull(queuedTask, "queuedTask cannot be null");
+        if (!queuedTask.hasFencingToken()) {
+            return Uni.createFrom().failure(new UnsupportedOperationException(
+                    "Redis fenced defer requires a delivery carrying its fencing token"));
+        }
+
+        NodeExecutionTask deferredTask = TaskQueueMetadata.deferredTask(queuedTask, reason);
+        final String serializedPayload;
+        try {
+            serializedPayload = objectMapper.writeValueAsString(deferredTask);
+        } catch (JsonProcessingException error) {
+            return Uni.createFrom().failure(error);
+        }
+
+        Duration effectiveDelay = delay != null && !delay.isNegative()
+                ? delay
+                : Duration.ZERO;
+        Uni<Void> wait = Uni.createFrom().voidItem();
+        if (!effectiveDelay.isZero()) {
+            wait = wait.onItem().delayIt().by(effectiveDelay);
+        }
+
+        return wait.flatMap(ignored -> redisApi.eval(RedisTaskQueueScripts.deferFencedCommand(
+                        queuedTask.messageId(),
+                        CONSUMER_NAME,
+                        queuedTask.fencingToken(),
+                        safeDuration(reclaimIdleTimeout, DEFAULT_RECLAIM_IDLE_TIMEOUT),
+                        serializedPayload)))
+                .flatMap(response -> {
+                    if (scriptSucceeded(response)) {
+                        return Uni.createFrom().voidItem();
+                    }
+                    return Uni.createFrom().failure(new IllegalStateException(
+                            "Redis task defer rejected: delivery ownership or fencing token is stale"));
+                });
+    }
+
+    @Override
+    public boolean supportsFencingTokens() {
+        return true;
     }
 
     @Override
