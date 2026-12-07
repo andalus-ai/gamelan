@@ -205,12 +205,15 @@ public abstract class BaseExecutorRuntime {
                 ? abstractExecutor.executeWithLifecycle(task)
                 : executor.execute(task);
 
-        if (taskContextDecorators == null || !taskContextDecorators.isResolvable()) {
+        if (taskContextDecorators == null) {
             return execution.get();
         }
         if (taskContextDecorators.isAmbiguous()) {
             return Uni.createFrom().failure(new IllegalStateException(
                     "Multiple ExecutorTaskContextDecorator beans are installed"));
+        }
+        if (!taskContextDecorators.isResolvable()) {
+            return execution.get();
         }
 
         RequestContextSnapshot snapshot = requestContextSnapshot(task);
