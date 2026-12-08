@@ -2,13 +2,15 @@ package tech.kayys.gamelan.scheduler.redis;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import io.quarkus.redis.datasource.codecs.Codec;
+import io.quarkus.redis.datasource.codecs.Codecs;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -56,8 +58,6 @@ public class RedisTaskQueue implements TaskQueue {
     @Inject
     RedisAPI redisApi;
 
-    @Inject
-    ObjectMapper objectMapper;
 
     @ConfigProperty(name = "gamelan.task-queue.redis.block-timeout", defaultValue = "1s")
     Duration blockTimeout;
@@ -139,7 +139,7 @@ public class RedisTaskQueue implements TaskQueue {
         if (!queuedTask.hasFencingToken()) {
             return Uni.createFrom().item(false);
         }
-        return redisApi.eval(RedisTaskQueueScripts.renewLeaseCommand(
+        return redisApi.eval(RedisTaskQueueScripts.renewFencedCommand(
                         queuedTask.messageId(),
                         CONSUMER_NAME,
                         queuedTask.fencingToken(),
@@ -165,8 +165,8 @@ public class RedisTaskQueue implements TaskQueue {
         NodeExecutionTask deferredTask = TaskQueueMetadata.deferredTask(queuedTask, reason);
         final String serializedPayload;
         try {
-            serializedPayload = objectMapper.writeValueAsString(deferredTask);
-        } catch (JsonProcessingException error) {
+            serializedPayload = serializePayload(deferredTask);
+        } catch (RuntimeException error) {
             return Uni.createFrom().failure(error);
         }
 
@@ -227,6 +227,26 @@ public class RedisTaskQueue implements TaskQueue {
                 leased,
                 0,
                 0);
+    }
+
+    /**
+     * Serialize through the same codec registry used by ReactiveRedisDataSource.
+     * Lua receives a string argument, so reject codecs whose output is not losslessly
+     * representable as UTF-8 rather than silently corrupting a binary payload.
+     */
+    static String serializePayload(NodeExecutionTask task) {
+        Objects.requireNonNull(task, "task cannot be null");
+        Codec codec = Codecs.getDefaultCodecFor(NodeExecutionTask.class);
+        byte[] encoded = codec.encode(task);
+        if (encoded == null) {
+            throw new IllegalStateException("Redis task codec returned a null payload");
+        }
+        String payload = new String(encoded, StandardCharsets.UTF_8);
+        if (!Arrays.equals(encoded, payload.getBytes(StandardCharsets.UTF_8))) {
+            throw new IllegalStateException(
+                    "Redis task codec produced non-UTF-8 payload; fenced defer cannot safely pass it through Lua");
+        }
+        return payload;
     }
 
     static NodeExecutionTask deliveryPayload(NodeExecutionTask task, Instant now) {
@@ -365,8 +385,8 @@ public class RedisTaskQueue implements TaskQueue {
                 : fallback;
     }
 
-    static boolean scriptSucceeded(Response response) {
-        return response != null && response.toLong() == 1L;
+    static boolean scriptSucceeded(Object response) {
+        return response instanceof Response redisResponse && redisResponse.toLong() == 1L;
     }
 
     private static int positiveInt(int value, int fallback) {

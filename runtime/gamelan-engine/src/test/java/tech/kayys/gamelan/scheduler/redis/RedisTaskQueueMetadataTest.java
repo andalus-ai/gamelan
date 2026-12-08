@@ -10,6 +10,10 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.nio.charset.StandardCharsets;
+
+import io.quarkus.redis.datasource.codecs.Codec;
+import io.quarkus.redis.datasource.codecs.Codecs;
 
 import org.junit.jupiter.api.Test;
 
@@ -160,6 +164,20 @@ class RedisTaskQueueMetadataTest {
         org.junit.jupiter.api.Assertions.assertThrows(
                 IllegalArgumentException.class,
                 () -> RedisTaskQueueScripts.renewLeaseCommand("message-1", "consumer-1", 0L, Duration.ofMinutes(1)));
+    }
+
+    @Test
+    void deferredPayloadUsesTheRegisteredRedisDatasourceCodec() {
+        NodeExecutionTask task = taskWithQueueMetadata(3, 1, FIRST_SEEN, CAPACITY_SATURATED);
+
+        String serialized = RedisTaskQueue.serializePayload(task);
+        Codec codec = Codecs.getDefaultCodecFor(NodeExecutionTask.class);
+        NodeExecutionTask decoded = (NodeExecutionTask) codec.decode(serialized.getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(task.runId(), decoded.runId());
+        assertEquals(task.nodeId(), decoded.nodeId());
+        assertEquals(task.context(), decoded.context());
+        assertEquals(task.attempt(), decoded.attempt());
     }
 
     private static NodeExecutionTask taskWithQueueMetadata(
