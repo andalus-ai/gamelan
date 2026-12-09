@@ -180,6 +180,7 @@ public class ExecutorServiceImpl implements ExecutorService {
     }
 
     private Uni<Void> handleTaskResult(TaskResult result) {
+        String authenticatedExecutorId = executorIdentity.requireExecutorId();
         NodeExecutionResult domainResult = mapper.toDomainNodeResult(result);
         Uni<NodeResultHandlingOutcome> completion = mapper.toTenantId(result)
                 .map(tenantId -> runManager.onNodeExecutionCompletedWithOutcome(
