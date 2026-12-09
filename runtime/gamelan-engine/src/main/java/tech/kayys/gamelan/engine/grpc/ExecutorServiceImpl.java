@@ -191,7 +191,7 @@ public class ExecutorServiceImpl implements ExecutorService {
                         domainResult,
                         result.getExecutionToken()));
         return completion
-                .call(outcome -> completeStreamTask(result))
+                .call(outcome -> completeStreamTask(result, authenticatedExecutorId))
                 .invoke(outcome -> LOG.debug(
                         "Result processed: task={}, acceptance={}, duplicate={}, runUpdated={}",
                         result.getTaskId(),
@@ -208,11 +208,11 @@ public class ExecutorServiceImpl implements ExecutorService {
                 : Uni.createFrom().voidItem();
     }
 
-    private Uni<Void> completeStreamTask(TaskResult result) {
+    private Uni<Void> completeStreamTask(TaskResult result, String executorId) {
         if (taskStreamBroker == null) {
             return Uni.createFrom().voidItem();
         }
-        return taskStreamBroker.complete(executorIdentity.requireExecutorId(), mapper.toTaskId(result));
+        return taskStreamBroker.complete(executorId, mapper.toTaskId(result));
     }
 
     private String executorType(RegisterExecutorRequest request) {
