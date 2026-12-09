@@ -507,7 +507,9 @@ public class TaskWorker {
             ExecutorInfo executor) {
         final Uni<Void> dispatch;
         try {
-            dispatch = taskDispatcher.dispatch(task, executor);
+            dispatch = taskDispatcher.dispatch(task, executor, new tech.kayys.gamelan.dispatcher.DispatchContext(
+                    queuedTask.leaseId(),
+                    queuedTask.fencingToken()));
             if (dispatch == null) {
                 return Uni.createFrom().failure(new IllegalStateException(
                         "Task dispatcher returned null dispatch result"));
