@@ -13,8 +13,6 @@ import java.util.UUID;
 import java.util.concurrent.CompletionStage;
 import java.util.function.Function;
 
-import jakarta.enterprise.context.ApplicationScoped;
-import jakarta.inject.Inject;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -42,7 +40,6 @@ import tech.kayys.gamelan.engine.workflow.WorkflowRunId;
 import tech.kayys.gamelan.engine.workflow.WorkflowInterceptor;
 import tech.kayys.gamelan.plugin.interceptor.ExecutionInterceptorPlugin;
 
-@ApplicationScoped
 public class DefaultWorkflowEngine implements WorkflowEngine {
 
     private static final Logger LOG = LoggerFactory.getLogger(DefaultWorkflowEngine.class);
@@ -51,8 +48,17 @@ public class DefaultWorkflowEngine implements WorkflowEngine {
 
     private EngineContext engineContext;
 
-    @Inject
-    ExtensionRegistry extensionRegistry;
+    private final ExtensionRegistry extensionRegistry;
+
+    /** Creates an engine without a host-specific extension registry. */
+    public DefaultWorkflowEngine() {
+        this(null);
+    }
+
+    /** Creates an engine using the supplied, host-owned extension registry. */
+    public DefaultWorkflowEngine(ExtensionRegistry extensionRegistry) {
+        this.extensionRegistry = extensionRegistry;
+    }
 
     @Override
     public void initialize(EngineContext context) {
