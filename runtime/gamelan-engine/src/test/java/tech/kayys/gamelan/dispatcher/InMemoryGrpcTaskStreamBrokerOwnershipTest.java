@@ -22,6 +22,8 @@ class InMemoryGrpcTaskStreamBrokerOwnershipTest {
         broker.assign("executor-a", task).await().indefinitely();
 
         assertThrows(SecurityException.class,
+                () -> broker.verifyOwnership("executor-b", task.taskId()).await().indefinitely());
+        assertThrows(SecurityException.class,
                 () -> broker.acknowledge("executor-b", task.taskId()).await().indefinitely());
         assertThrows(SecurityException.class,
                 () -> broker.complete("executor-b", task.taskId()).await().indefinitely());
