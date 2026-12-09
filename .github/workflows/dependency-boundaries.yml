@@ -22,5 +22,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.6.0'
-      - name: Report portable local SDK dependency boundary
-        run: gradle -I scripts/dependency-boundary.init.gradle gamelanDependencyBoundaryReport --no-daemon
+      - name: Report portable local SDK compile dependencies
+        run: gradle :gamelan-sdk-client-local:dependencies --configuration compileClasspath --no-daemon
+      - name: Report portable local SDK runtime dependencies
+        run: gradle :gamelan-sdk-client-local:dependencies --configuration runtimeClasspath --no-daemon
