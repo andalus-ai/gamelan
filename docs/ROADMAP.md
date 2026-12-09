@@ -68,8 +68,12 @@ Goal: stop the boundary from drifting while the rest is built.
   modules that currently fail, with the failures listed, then make it blocking module by module.
 - A CI job per matrix row of `runtime-modes.md`: framework only, embedded, standalone, distributed.
   Today CI runs `mvn test` and Gradle compile; none of the rows is a named job.
-- A binary-compatibility check (japicmp or similar) on the SPI and SDK modules, with a written policy:
-  what is public API, what a breaking change costs, how it is announced.
+- **R0.3 — API compatibility policy:** define supported API packages, SPI evolution rules,
+  deprecation, SemVer expectations, and compatibility evidence in
+  [api-compatibility.md](architecture/api-compatibility.md). The repository has no stable
+  release baseline yet, so japicmp (or equivalent) becomes a blocking check only after the
+  first release-candidate baseline and public-package inventory exist. Until then, public
+  contract changes require focused consumer fixtures and migration notes.
 
 Acceptance: the check runs on every PR, currently-failing modules are listed in the PR output, and
 adding `quarkus-arc` to a framework module turns the job red.
