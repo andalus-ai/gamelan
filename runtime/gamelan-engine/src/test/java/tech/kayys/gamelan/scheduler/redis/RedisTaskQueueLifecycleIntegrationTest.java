@@ -3,6 +3,7 @@ package tech.kayys.gamelan.scheduler.redis;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
 import java.util.Map;
@@ -50,7 +51,7 @@ class RedisTaskQueueLifecycleIntegrationTest {
         assertEquals(original.runId(), firstDelivery.task().runId());
         assertEquals(original.nodeId(), firstDelivery.task().nodeId());
         assertEquals("codec-round-trip", firstDelivery.task().context().get("business-value"));
-        assertEquals(true, firstDelivery.deliveryAttempt() >= 1,
+        assertTrue(firstDelivery.deliveryAttempt() >= 1,
                 "delivery attempt must be initialized before a task is exposed");
         assertEquals(0, firstDelivery.deferCount());
 
