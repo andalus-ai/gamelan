@@ -1,0 +1,230 @@
+# Gamelan roadmap
+
+> Status: proposal, 2026-12-09. Nothing here was run for this document; it comes from reading the
+> repository at `00eafce`. Each claim is tagged **[read]** (seen in code or docs, not executed) or
+> **[verify]** (believed, needs a test before anyone relies on it). Update the tags as work lands.
+
+This roadmap says what Gamelan should provide so the same engine and workflow semantics serve three
+kinds of consumer, as [runtime-modes.md](architecture/runtime-modes.md) already requires:
+
+| Consumer need | Mode | Typical host |
+|---|---|---|
+| Simple to run, one process, survives restart, no infrastructure | **Embedded** (plain JVM) or **standalone** single node | Demo, community, desktop, edge, tests |
+| Production workflows for one team or service | **Standalone** with PostgreSQL | One deployment, one replica set |
+| Enterprise, cloud native, many services and tenants | **Distributed** | Kubernetes, service mesh, shared HA state |
+
+Gamelan stays independent of any product that consumes it (AGENTS.md). Products such as the Wayang
+workflow factory are named below only as examples of an embedding host; nothing here asks Gamelan to
+import them.
+
+## Where Gamelan stands today
+
+- **[read]** The model is right: `framework/` (plain Java by intent), `runtime/` (Quarkus hosting and
+  adapters), `sdk/` (local and remote client and executor SDKs). The three modes and the dependency
+  rule are written down in `runtime-modes.md`.
+- **[read]** The framework is **not yet Quarkus-free**, as `framework-decoupling-audit.md` says.
+  `gamelan-engine-core` still depends on `quarkus-arc` and `quarkus-vertx`; `gamelan-engine-spi`
+  still pulls CDI, MicroProfile OpenAPI and Jackson annotations; `gamelan-sdk-executor-local` pulls
+  `quarkus-arc`, `quarkus-messaging-kafka` and `quarkus-grpc`; `gamelan-sdk-client-local` uses Lombok.
+  So "embedded library" is a target, not something a plain `java -jar` host can do today.
+- **[read]** Durable single-node pieces exist in `gamelan-runtime-core`: file-backed run, definition,
+  execution-history and recovery-lease repositories, next to in-memory ones, with repository tests.
+  Nothing I found proves crash safety (atomic replace, fsync, single-writer lock) or that a waiting
+  run is re-attached after restart.
+- **[read]** `gamelan-runtime-standalone` already has an H2 datasource, Flyway (with
+  `migrate-at-start=false`), reactive PostgreSQL, SmallRye JWT, SmallRye OpenAPI, Micrometer with a
+  Prometheus endpoint, and HTTP 3100 / gRPC 3101. `quarkus-opentelemetry` is declared in
+  `gamelan-engine` and `gamelan-runtime-distributed`.
+- **[read]** Distributed pieces exist: `gamelan-runtime-distributed`, a Redis task-queue fencing
+  protocol, a wake-up dead-letter resource, a recovery lease, and an executor gRPC authorization
+  design (`docs/security/`).
+- **[read]** The whole build targets **Java 25** (`maven.compiler.release=25`) on Quarkus 4.0.1.
+  Consumers that still target Java 21 cannot load Gamelan classes in their own JVM. This decides who
+  can embed Gamelan; see R1.
+- **[read]** Deployment assets are one `docker-compose.dev.yaml`. There is no Kubernetes manifest,
+  Helm chart, published container image, SBOM or signed artifact in the repository.
+- **[verify]** That `quarkus-run` standalone starts and serves with the H2 default and no other
+  infrastructure; that runs survive a restart there; which of JWT, OpenAPI, Prometheus and OTLP are
+  actually enabled by default.
+
+## Principles for everything below
+
+1. One engine and one set of semantics in all modes. A profile changes adapters and hosting, never
+   the workflow model.
+2. Durability is explicit and named. In-memory is ephemeral and says so; "simple" never means "silently
+   loses waiting runs".
+3. Secure by default: every non-embedded listener refuses unauthenticated calls unless a development
+   profile says otherwise, and the profile name is visible at startup.
+4. No claim without a test in the verification matrix of `runtime-modes.md`.
+5. No exactly-once claims for external side effects. Idempotency keys, fencing tokens, compensation.
+
+## R0 — Make the claims checkable (first, small)
+
+Goal: stop the boundary from drifting while the rest is built.
+
+- A dependency-boundary check that fails CI when a `framework/**` module (and the local SDKs once
+  cleaned) gets `io.quarkus:*`, `io.vertx:*` or a CDI implementation on its compile or runtime
+  classpath. Maven Enforcer `bannedDependencies` is enough. Start it in report-only mode for the
+  modules that currently fail, with the failures listed, then make it blocking module by module.
+- A CI job per matrix row of `runtime-modes.md`: framework only, embedded, standalone, distributed.
+  Today CI runs `mvn test` and Gradle compile; none of the rows is a named job.
+- A binary-compatibility check (japicmp or similar) on the SPI and SDK modules, with a written policy:
+  what is public API, what a breaking change costs, how it is announced.
+
+Acceptance: the check runs on every PR, currently-failing modules are listed in the PR output, and
+adding `quarkus-arc` to a framework module turns the job red.
+
+## R1 — Embedded library that really is one (plain JVM)
+
+Goal: `GamelanEngine.builder()…build()` in an ordinary JVM, no Quarkus, no listener.
+
+- Finish M2.1–M2.3 of the decoupling audit: move `MicroProfileConfiguration`, `WebClientProducer`,
+  CDI `Instance<T>` discovery and `EngineBootstrap` out of `gamelan-engine-core`; give the engine an
+  explicit lifecycle (`start`, `submit`, `close`) that closes only what it created.
+- Clean the local SDKs so they carry only SPI dependencies: no Lombok in new API, no Kafka, gRPC or
+  Arc in `gamelan-sdk-executor-local`. Transport-specific code moves to the remote SDKs or an adapter.
+- Publish an `embedded` bundle (a BOM or one aggregate artifact) so a host adds one coordinate, not
+  eight, and gets a compatible set.
+- **Java baseline decision.** Either keep Java 25 and say plainly that embedding hosts need JDK 25, or
+  compile the framework and local SDKs to a lower release (21) while the Quarkus runtimes stay on 25.
+  The second is the one that lets Java 21 products embed Gamelan, but it costs language features and a
+  second compiler configuration. Decide it explicitly; whichever is chosen, document it in
+  `runtime-modes.md` and make CI prove it.
+- An example, `examples/embedded-plain-jvm`, with a `main` of under 50 lines and no Quarkus on its
+  classpath.
+
+Acceptance (all in CI, none requires a network port): start, submit, run a task, fail a task, cancel,
+shut down in a plain JVM with a classpath scan proving no Quarkus or Vert.x classes; the process opens
+no listening socket unless an adapter is added.
+
+## R2 — Durable embedded and single-node store
+
+Goal: "simple release" still means a restart does not lose the run, including waiting ones.
+
+- Harden the file repositories: atomic write by temp file and rename, fsync of file and directory, a
+  single-writer lock file with a clear error when a second process opens the same directory, a
+  schema/version marker with a refusal (not a guess) on a newer version, bounded retention and
+  compaction of history, and a documented backup procedure.
+- Offer one embedded database adapter (H2 file mode or SQLite, whichever the team will maintain) behind
+  the same persistence SPI, so a host can choose files or SQL. Do not add both without a reason.
+- Make restart recovery a tested contract: runs waiting on a user task, a signal, a timer or an
+  external callback are re-attached; timers fire at-most-once per fire time after a restart (document
+  what "late" means); in-flight tasks are retried under their task idempotency key.
+- Expose the in-process wait/complete API a host needs: "list runs waiting for X", "complete task Y with
+  result Z", "signal run R", idempotent and tenant-scoped.
+- Conformance suite: one set of behavioural tests every persistence adapter (memory, file, embedded SQL,
+  PostgreSQL) must pass, including crash injection (kill between write and acknowledge) and stale-write
+  rejection.
+
+Acceptance: a test submits a run that waits, kills the JVM (separate process, `kill -9`), restarts on
+the same directory, completes the wait, and the run finishes exactly once. The same test passes for
+every adapter that claims durability.
+
+## R3 — Standalone runtime, "simple release simple run" with armour
+
+Goal: one Quarkus process, no external infrastructure, still safe and observable.
+
+- A named `standalone` profile whose defaults are: embedded store from R2 (or H2), HTTP on, gRPC off
+  unless enabled, authentication on with a generated per-install key printed once (not a blank
+  password), `/q/health`, `/metrics`, OpenAPI document and Swagger UI behind the same auth.
+- Resolve the open settings: `quarkus.datasource.password` is empty and `flyway.migrate-at-start=false`
+  in the shipped properties; the profile must migrate on start and refuse an empty database password
+  outside a `dev` profile. **[verify]** which of these is already guarded elsewhere.
+- Observability that works without a collector: structured JSON logs with run, task and tenant ids
+  (never payloads or secrets), Prometheus metrics with a documented catalogue (runs by state, task
+  latency, retries, lease losses, queue depth), and OTLP export when an endpoint is configured.
+- Graceful shutdown that stops admission, drains or cancels by policy, persists, then exits; tested.
+- A single published container image and a plain `java -jar`/`quarkus-run` distribution, both with an
+  honest "one writer, not highly available" statement and a Kubernetes example that uses
+  `replicas: 1` with a `Recreate` strategy and a volume claim.
+- A `doctor` or `/q/info` that reports the active profile, store, auth mode and any unsafe setting.
+
+Acceptance: from a clean container, start, authenticate with the printed key, deploy a definition,
+run it, restart the container, see the run state preserved, scrape `/metrics`, fetch the OpenAPI
+document. Run as a CI job.
+
+## R4 — Distributed runtime for enterprise and cloud native
+
+Goal: N stateless runtime and worker replicas over shared durable state, scaled independently.
+
+- PostgreSQL is the source of truth; brokers carry signals only (as `runtime-modes.md` says). Define the
+  schema, migrations (Flyway, versioned, backward compatible across one release for rolling upgrades)
+  and the indexes the claim queries need.
+- Leases and fencing tokens on every task claim and on run ownership, and the same for **timers and
+  wake-ups**, so two replicas never fire one timer. The Redis fencing protocol exists as a design; make
+  it a tested contract with a PostgreSQL implementation that needs no Redis for small clusters.
+- Failure tests as named CI cases: worker killed mid-task, replica killed mid-transition, duplicate
+  delivery, network partition between replica and database, clock skew, poison task (dead-letter with a
+  visible reason and a replay API).
+- Definition versioning: running instances keep the definition version they started on; a new version
+  never reinterprets an in-flight run; a documented path to migrate runs deliberately.
+- Backpressure and quotas: per-tenant admission limits, queue bounds, and a clear refusal code when full
+  (no unbounded queues).
+- Scale independently: API/coordinator replicas versus executor pools; executors may be remote over
+  gRPC with the authorization design already in `docs/security/`.
+
+Acceptance: a three-replica test under load where one replica is killed repeatedly, every run reaches a
+terminal state, no task commits twice, no timer fires twice, and the dead-letter list explains every
+exception.
+
+## R5 — Security and tenancy
+
+- Authentication on every non-embedded listener: OIDC/JWT validation against a configured issuer and
+  audience (SmallRye JWT is already a dependency), with scopes for deploy, run, signal, admin. The
+  identity provider is a deployment choice; Gamelan only validates.
+- Tenant isolation as a repository-level invariant, not a controller convention: every query takes a
+  tenant, a contract test per adapter proves tenant A cannot read, signal or cancel tenant B, and the
+  engine rejects a request without a tenant in multi-tenant profiles.
+- mTLS between runtime and executors (gRPC) with the authorization model already designed; certificate
+  rotation without restart documented.
+- Secrets: workflow definitions reference secrets by name only; resolved values never reach logs,
+  history, error responses or metrics labels. A test that greps log output for a planted secret.
+- Audit events for deploy, signal, cancel, admin actions, with actor and tenant, written to an
+  append-only sink the operator chooses.
+- Input bounds: maximum definition size, variable size, history size and request size, with stable
+  error codes (the repository already generates `error-codes.md`).
+
+## R6 — Cloud-native operations and supply chain
+
+- Kubernetes: a Helm chart or Kustomize base for standalone (one replica, volume) and distributed
+  (replicas, PodDisruptionBudget, HPA on queue depth, NetworkPolicy, non-root, read-only root
+  filesystem, resource limits, startup/readiness/liveness probes wired to the capability health
+  classifier that already exists).
+- Discovery and sidecars: service discovery stays an SPI (static, Kubernetes DNS, Consul). Nothing may
+  assume a directly reachable pod address: support a configurable advertised address, tolerate a mesh
+  sidecar terminating TLS, and propagate W3C `traceparent` through HTTP and gRPC.
+- Observability for operators: dashboards and alert rules as files (queue depth, lease loss, oldest
+  waiting run, error rate), a runbook for each alert.
+- Supply chain: an SBOM per artifact, signed container images with digests, a published BOM for the
+  embedded and SDK artifacts, reproducible-build notes, and a dependency-update policy. Artifacts are
+  currently published to GitHub Packages only; decide whether and when to publish to Maven Central.
+- A compatibility table: Gamelan version against Quarkus version, Java version, database versions, SDK
+  versions, and the supported upgrade path between releases.
+
+## Order of work and why
+
+1. **R0** first: cheap, and it keeps R1 honest.
+2. **R1 then R2** next: they unlock the simple, durable, embedded experience and every later mode
+   reuses them. R2's conformance suite is what later lets PostgreSQL and the embedded store be
+   compared fairly.
+3. **R3** follows because it is mostly assembly and hardening of what exists.
+4. **R4** is the largest item and the real enterprise story; start its failure tests (lease, fencing,
+   duplicate delivery) early, because they find design problems that are expensive late.
+5. **R5** runs alongside R3 and R4: authentication and tenant isolation are not a final polish step.
+6. **R6** closes with operations and supply chain; its Kubernetes assets can start as soon as R3's image
+   exists.
+
+## What a host that embeds Gamelan needs (summary)
+
+For a host that packages Gamelan inside its own deliverable (for example a generated, single-process
+release), the minimum set is: R1 (plain-JVM engine and a decision on the Java baseline), R2 (durable
+restart with waiting runs and a wait/complete API), the R3 observability and shutdown behaviour, and the
+R5 secret and bound rules. R4 and R6 matter when that host moves from "one process" to "many replicas".
+
+## Open questions for the maintainers
+
+1. Java baseline for framework and local SDKs: 25 everywhere, or 21 for the embeddable part?
+2. Embedded SQL adapter: H2 file mode or SQLite? Pick one.
+3. Should the PostgreSQL adapter alone provide leases for small clusters, leaving Redis optional?
+4. Is Maven Central publication planned, or only GitHub Packages?
+5. Who owns the conformance suite and the compatibility table?
