@@ -100,7 +100,7 @@ class GrpcStreamTaskDispatcherTest {
                 .subscribe().with(received::add);
 
         assertEquals(1, received.size());
-        broker.acknowledge(received.getFirst().taskId()).await().indefinitely();
+        broker.acknowledge("executor-1", received.getFirst().taskId()).await().indefinitely();
         subscription.cancel();
 
         List<GrpcTaskStreamBroker.StreamedTask> redelivery = broker.stream("executor-1", 1)
@@ -110,7 +110,7 @@ class GrpcStreamTaskDispatcherTest {
 
         assertTrue(redelivery.isEmpty());
 
-        broker.complete(received.getFirst().taskId()).await().indefinitely();
+        broker.complete("executor-1", received.getFirst().taskId()).await().indefinitely();
     }
 
     @Test
@@ -126,7 +126,7 @@ class GrpcStreamTaskDispatcherTest {
                 .subscribe().with(received::add);
 
         assertEquals(1, received.size());
-        broker.acknowledge(received.getFirst().taskId()).await().indefinitely();
+        broker.acknowledge("executor-1", received.getFirst().taskId()).await().indefinitely();
         subscription.cancel();
         clock.addAndGet(101);
 
@@ -154,9 +154,9 @@ class GrpcStreamTaskDispatcherTest {
 
         assertEquals(1, received.size());
         String taskId = received.getFirst().taskId();
-        broker.acknowledge(taskId).await().indefinitely();
+        broker.acknowledge("executor-1", taskId).await().indefinitely();
         subscription.cancel();
-        broker.complete(taskId).await().indefinitely();
+        broker.complete("executor-1", taskId).await().indefinitely();
         clock.addAndGet(101);
 
         List<GrpcTaskStreamBroker.StreamedTask> redelivery = broker.stream("executor-1", 1)
