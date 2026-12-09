@@ -228,3 +228,68 @@ R5 secret and bound rules. R4 and R6 matter when that host moves from "one proce
 3. Should the PostgreSQL adapter alone provide leases for small clusters, leaving Redis optional?
 4. Is Maven Central publication planned, or only GitHub Packages?
 5. Who owns the conformance suite and the compatibility table?
+
+
+## Cross-cutting gaps to make explicit before calling the roadmap complete
+
+The phase list above is a useful deployment roadmap, but a few security and correctness
+boundaries deserve their own acceptance criteria. They are not implied by a cluster-level
+role check or by having a durable queue.
+
+### Executor ownership is separate from executor-role authorization
+
+- The `gamelan-executor` role is a cluster-level admission gate. It does not prove that the
+  authenticated workload owns a particular executor registration.
+- Persist an immutable executor security binding separately from mutable `ExecutorInfo`
+  metadata. The binding should include tenant plus a stable authenticated workload identity
+  (issuer and subject, or issuer and client identity for service principals); a display name
+  or caller-supplied executor ID is not an identity.
+- Registration must atomically create or verify the binding. A conflicting owner must not
+  take over an existing executor ID, including after restart or on another replica.
+- Enforce the binding on every executor operation: heartbeat, task stream/poll, acknowledgement,
+  result/failure reporting, and unregister. Define an explicit administrative transfer/revoke
+  operation rather than allowing implicit takeover.
+- The store must be durable and shared by all replicas. An in-memory owner map or
+  `ExecutorInfo.metadata` is not an acceptable authorization source.
+- Tests must cover same-tenant spoofing, cross-tenant access, different JWT issuers with the
+  same subject, conflicting registration, restart, concurrent registration, and stale worker
+  attempts after ownership revocation.
+
+### Dispatch and event publication need crash-consistency criteria
+
+- Define how a committed run/task transition is coupled to its dispatch or wake-up event.
+  A process crash between database commit and broker publish must not strand work; a publish
+  followed by a crash before acknowledgement must not cause a second side effect.
+- Prefer a transactional outbox (or an equivalently durable journal protocol) with stable
+  event IDs, retryable publication, and consumer deduplication. Broker messages remain
+  delivery hints; persisted state remains authoritative.
+- Add crash-point tests around commit, publish, acknowledgement, redelivery, and replay.
+  Document the delivery guarantee for each event class rather than describing the system
+  globally as exactly-once.
+
+### Identity and authorization acceptance criteria
+
+- Validate JWT issuer, audience, expiry and not-before, and map authenticated identities to
+  tenant and actor context only from verified claims. Define service-principal identity
+  separately from human-user identity.
+- Keep role/scope authorization distinct from tenant isolation and executor ownership.
+  Every RPC/resource should have an explicit authorization matrix (principal type, required
+  scope/role, tenant rule, ownership rule).
+- Define gRPC mTLS trust, certificate identity mapping, rotation and revocation. JWT validation
+  alone does not authenticate the transport peer.
+- Prove request identity is cleared/restored across success, error, cancellation, timeout and
+  reused worker threads. Audit records must identify the verified actor and tenant without
+  persisting credentials or secret-bearing payloads.
+
+### Scheduling semantics that need a portable contract
+
+- Specify timer identity, due-time precision, clock source, late-fire policy, misfire handling,
+  cancellation races, and whether a timer can be rescheduled.
+- Fence timer claims and wake-up consumption across replicas, not only task claims. A stale
+  scheduler must not commit a timer transition after its lease has expired.
+- Make these semantics part of the persistence/scheduler adapter conformance suite, including
+  clock-skew and restart tests.
+
+These are cross-cutting acceptance criteria for R2, R4 and R5, not a new product layer.
+They should be tracked as implementation work and linked to tests; documentation alone does
+not satisfy them.
