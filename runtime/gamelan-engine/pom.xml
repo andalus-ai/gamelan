@@ -22,6 +22,12 @@
     </properties>
 
     <dependencies>
+        <!-- Explicit runtime adapter dependency for MicroProfile-backed configuration. -->
+        <dependency>
+            <groupId>org.eclipse.microprofile.config</groupId>
+            <artifactId>microprofile-config-api</artifactId>
+            <version>3.1</version>
+        </dependency>
         <dependency>
             <groupId>tech.kayys.gamelan</groupId>
             <artifactId>gamelan-engine-core</artifactId>
