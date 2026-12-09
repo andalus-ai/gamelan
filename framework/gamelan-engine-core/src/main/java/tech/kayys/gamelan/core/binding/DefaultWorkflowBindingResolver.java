@@ -4,12 +4,10 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 
-import jakarta.enterprise.context.ApplicationScoped;
 import tech.kayys.gamelan.engine.binding.WorkflowBinding;
 import tech.kayys.gamelan.engine.binding.WorkflowBindingContext;
 import tech.kayys.gamelan.engine.binding.WorkflowBindingResolver;
 
-@ApplicationScoped
 public class DefaultWorkflowBindingResolver implements WorkflowBindingResolver {
 
     @Override
