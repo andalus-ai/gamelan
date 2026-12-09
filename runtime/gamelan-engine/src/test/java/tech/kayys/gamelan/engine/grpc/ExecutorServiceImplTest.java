@@ -56,6 +56,12 @@ class ExecutorServiceImplTest {
         service.executorRegistry = registry.proxy();
         service.mapper = mapper();
         service.taskStreamBroker = new InMemoryGrpcTaskStreamBroker();
+        service.executorIdentity = new AuthenticatedExecutorIdentity() {
+            @Override
+            public String requireExecutorId() {
+                return "executor-1";
+            }
+        };
     }
 
     @Test
@@ -259,13 +265,18 @@ class ExecutorServiceImplTest {
         }
 
         @Override
-        public Uni<Void> acknowledge(String taskId) {
+        public Uni<Void> verifyOwnership(String executorId, String taskId) {
+            return Uni.createFrom().voidItem();
+        }
+
+        @Override
+        public Uni<Void> acknowledge(String executorId, String taskId) {
             acknowledgedTaskIds.add(taskId);
             return Uni.createFrom().voidItem();
         }
 
         @Override
-        public Uni<Void> complete(String taskId) {
+        public Uni<Void> complete(String executorId, String taskId) {
             return Uni.createFrom().voidItem();
         }
     }
