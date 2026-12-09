@@ -78,9 +78,9 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
     @ExecutorRoleRequired
     @Override
     public Uni<Empty> heartbeat(HeartbeatRequest request) {
-        executorIdentity.requireOwns(request.getExecutorId());
+        String executorId = executorIdentity.requireOwns(request.getExecutorId());
         LOG.trace("Received heartbeat from executor: {}", request.getExecutorId());
-        return executorRegistry.heartbeat(request.getExecutorId(), request.getCurrentTaskCount())
+        return heartbeat(request, executorId)
                 .map(v -> Empty.getDefaultInstance());
     }
     @ExecutorRoleRequired
@@ -101,31 +101,34 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
     @ExecutorRoleRequired
     @Override
     public Uni<Empty> acknowledgeTask(TaskAcknowledgement request) {
+        String executorId = executorIdentity.requireExecutorId();
         LOG.trace("Task acknowledged: {}", request.getTaskId());
-        return acknowledgeTask(request.getTaskId())
+        return acknowledgeTask(request.getTaskId(), executorId)
                 .replaceWith(Empty.getDefaultInstance());
     }
     @ExecutorRoleRequired
     @Override
     public Uni<Empty> reportResults(Multi<TaskResult> request) {
+        String executorId = executorIdentity.requireExecutorId();
         return request
-                .onItem().transformToUniAndConcatenate(this::handleTaskResult)
+                .onItem().transformToUniAndConcatenate(result -> handleTaskResult(result, executorId))
                 .collect().asList()
                 .replaceWith(Empty.getDefaultInstance());
     }
     @ExecutorRoleRequired
     @Override
     public Multi<EngineMessage> executeStream(Multi<ExecutorMessage> request) {
+        String executorId = executorIdentity.requireExecutorId();
         return request.onItem().transformToUniAndConcatenate(message -> {
             if (message.hasHeartbeat()) {
-                return heartbeat(message.getHeartbeat()).replaceWith(EngineMessage.getDefaultInstance());
+                return heartbeat(message.getHeartbeat(), executorId).replaceWith(EngineMessage.getDefaultInstance());
             }
             if (message.hasResult()) {
-                return handleTaskResult(message.getResult()).replaceWith(EngineMessage.getDefaultInstance());
+                return handleTaskResult(message.getResult(), executorId).replaceWith(EngineMessage.getDefaultInstance());
             }
             if (message.hasAck()) {
                 LOG.trace("Task acknowledged: {}", message.getAck().getTaskId());
-                return acknowledgeTask(message.getAck().getTaskId())
+                return acknowledgeTask(message.getAck().getTaskId(), executorId)
                         .replaceWith(EngineMessage.getDefaultInstance());
             }
             return Uni.createFrom().item(EngineMessage.getDefaultInstance());
@@ -139,8 +142,14 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
                 : communicationType;
     }
 
-    private Uni<Void> handleTaskResult(TaskResult result) {
-        String authenticatedExecutorId = executorIdentity.requireExecutorId();
+    private Uni<Void> heartbeat(HeartbeatRequest request, String executorId) {
+        if (request.getExecutorId() == null || !executorId.equals(request.getExecutorId())) {
+            throw new jakarta.ws.rs.ForbiddenException("The authenticated executor cannot heartbeat another executor");
+        }
+        return executorRegistry.heartbeat(executorId, request.getCurrentTaskCount());
+    }
+
+    private Uni<Void> handleTaskResult(TaskResult result, String authenticatedExecutorId) {
         NodeExecutionResult domainResult = mapper.toDomainNodeResult(result);
         Uni<Void> ownership = taskStreamBroker != null
                 ? taskStreamBroker.verifyOwnership(authenticatedExecutorId, mapper.toTaskId(result))
@@ -167,9 +176,9 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
                 .onFailure().invoke(error -> LOG.error("Failed to process result: {}", result.getTaskId(), error));
     }
 
-    private Uni<Void> acknowledgeTask(String taskId) {
+    private Uni<Void> acknowledgeTask(String taskId, String executorId) {
         return taskStreamBroker != null
-                ? taskStreamBroker.acknowledge(executorIdentity.requireExecutorId(), taskId)
+                ? taskStreamBroker.acknowledge(executorId, taskId)
                 : Uni.createFrom().voidItem();
     }
 
