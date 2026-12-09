@@ -83,6 +83,19 @@ public class InMemoryGrpcTaskStreamBroker implements GrpcTaskStreamBroker {
     }
 
     @Override
+    public Uni<Void> verifyOwnership(String executorId, String taskId) {
+        if (taskId == null || taskId.isBlank()) {
+            return Uni.createFrom().voidItem();
+        }
+        return Uni.createFrom().voidItem().invoke(() -> {
+            String owner = taskOwners.get(taskId);
+            if (owner != null) {
+                requireOwner(executorId, owner);
+            }
+        });
+    }
+
+    @Override
     public Uni<Void> acknowledge(String executorId, String taskId) {
         if (taskId == null || taskId.isBlank()) {
             return Uni.createFrom().voidItem();
