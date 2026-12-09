@@ -182,24 +182,29 @@ public class ExecutorServiceImpl implements ExecutorService {
     private Uni<Void> handleTaskResult(TaskResult result) {
         String authenticatedExecutorId = executorIdentity.requireExecutorId();
         NodeExecutionResult domainResult = mapper.toDomainNodeResult(result);
-        Uni<NodeResultHandlingOutcome> completion = mapper.toTenantId(result)
-                .map(tenantId -> runManager.onNodeExecutionCompletedWithOutcome(
-                        domainResult,
-                        tenantId,
-                        result.getExecutionToken()))
-                .orElseGet(() -> runManager.onNodeExecutionCompletedWithOutcome(
-                        domainResult,
-                        result.getExecutionToken()));
-        return completion
-                .call(outcome -> completeStreamTask(result, authenticatedExecutorId))
+        Uni<Void> ownership = taskStreamBroker != null
+                ? taskStreamBroker.verifyOwnership(authenticatedExecutorId, mapper.toTaskId(result))
+                : Uni.createFrom().voidItem();
+        return ownership.chain(() -> {
+            Uni<NodeResultHandlingOutcome> completion = mapper.toTenantId(result)
+                    .map(tenantId -> runManager.onNodeExecutionCompletedWithOutcome(
+                            domainResult,
+                            tenantId,
+                            result.getExecutionToken()))
+                    .orElseGet(() -> runManager.onNodeExecutionCompletedWithOutcome(
+                            domainResult,
+                            result.getExecutionToken()));
+            return completion.call(outcome -> completeStreamTask(result, authenticatedExecutorId))
+
                 .invoke(outcome -> LOG.debug(
                         "Result processed: task={}, acceptance={}, duplicate={}, runUpdated={}",
                         result.getTaskId(),
                         outcome.acceptance(),
                         outcome.duplicate(),
                         outcome.runUpdated()))
-                .replaceWithVoid()
-                .onFailure().invoke(error -> LOG.error("Failed to process result: {}", result.getTaskId(), error));
+                .replaceWithVoid();
+        })
+                .onFailure().invoke(error -> LOG.error("Failed to process result: {}, result.getTaskId(), error));
     }
 
     private Uni<Void> acknowledgeTask(String taskId) {
