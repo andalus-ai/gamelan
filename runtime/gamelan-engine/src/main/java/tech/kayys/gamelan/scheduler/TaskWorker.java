@@ -86,6 +86,9 @@ public class TaskWorker {
     @ConfigProperty(name = "gamelan.task-worker.max-delivery-attempts", defaultValue = "100")
     int maxDeliveryAttempts = DEFAULT_MAX_DELIVERY_ATTEMPTS;
 
+    @ConfigProperty(name = "gamelan.task-worker.enabled", defaultValue = "true")
+    boolean taskWorkerEnabled = true;
+
     @ConfigProperty(name = "gamelan.task-worker.lease-renewal.enabled", defaultValue = "true")
     boolean leaseRenewalEnabled = true;
 
@@ -126,6 +129,10 @@ public class TaskWorker {
 
     @PostConstruct
     void start() {
+        if (!taskWorkerEnabled) {
+            LOG.info("Task Worker background consumption is disabled by configuration");
+            return;
+        }
         int concurrency = effectiveMaxConcurrentTasks();
         LOG.info("Starting Task Worker using {} with maxConcurrentTasks={}...",
                 taskQueue.getClass().getSimpleName(),
@@ -530,8 +537,14 @@ public class TaskWorker {
             }
             Cancellable dispatchSubscription = withDispatchTimeout(dispatch, queuedTask, executor)
                     .subscribe().with(
-                            ignored -> emitter.complete(null),
-                            emitter::fail);
+                            ignored -> {
+                                leaseRenewal.stop();
+                                emitter.complete(null);
+                            },
+                            error -> {
+                                leaseRenewal.stop();
+                                emitter.fail(error);
+                            });
             leaseRenewal.setDispatchSubscription(dispatchSubscription);
         });
     }
