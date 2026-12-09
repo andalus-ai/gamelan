@@ -126,7 +126,7 @@ class GrpcStreamTaskDispatcherTest {
                 .subscribe().with(received::add);
 
         assertEquals(1, received.size());
-        broker.acknowledge(received.getFirst().taskId()).await().indefinitely();
+        broker.acknowledge("executor-1", received.getFirst().taskId()).await().indefinitely();
         subscription.cancel();
         clock.addAndGet(101);
 
