@@ -1,7 +1,7 @@
 package tech.kayys.gamelan.engine.grpc;
 
 import io.quarkus.grpc.GrpcService;
-
+import jakarta.annotation.security.RolesAllowed;
 import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
 import jakarta.inject.Inject;
@@ -49,6 +49,7 @@ public class ExecutorServiceImpl implements ExecutorService {
     // Quarkus gRPC detects methods by name matching proto service methods.
 
     @ExecutorRoleRequired
+    @RolesAllowed("gamelan-executor")
 
     public Uni<ExecutorRegistration> registerExecutor(
             RegisterExecutorRequest request) {
@@ -74,6 +75,7 @@ public class ExecutorServiceImpl implements ExecutorService {
     // ==================== UNREGISTER EXECUTOR ====================
 
     @ExecutorRoleRequired
+    @RolesAllowed("gamelan-executor")
 
     public Uni<Empty> unregisterExecutor(
             UnregisterExecutorRequest request) {
@@ -86,6 +88,7 @@ public class ExecutorServiceImpl implements ExecutorService {
     // ==================== HEARTBEAT ====================
 
     @ExecutorRoleRequired
+    @RolesAllowed("gamelan-executor")
 
     public Uni<Empty> heartbeat(HeartbeatRequest request) {
         // LOG.debug("gRPC: Heartbeat from: {}", request.getExecutorId());
@@ -96,6 +99,7 @@ public class ExecutorServiceImpl implements ExecutorService {
     // ==================== STREAM TASKS (SERVER STREAMING) ====================
 
     @ExecutorRoleRequired
+    @RolesAllowed("gamelan-executor")
 
     @Override
     public Multi<ExecutionTask> streamTasks(
@@ -116,6 +120,7 @@ public class ExecutorServiceImpl implements ExecutorService {
     // ==================== ACKNOWLEDGE TASK ====================
 
     @ExecutorRoleRequired
+    @RolesAllowed("gamelan-executor")
 
     @Override
     public Uni<Empty> acknowledgeTask(TaskAcknowledgement request) {
@@ -127,6 +132,7 @@ public class ExecutorServiceImpl implements ExecutorService {
     // ==================== REPORT RESULTS (CLIENT STREAMING) ====================
 
     @ExecutorRoleRequired
+    @RolesAllowed("gamelan-executor")
 
     @Override
     public Uni<Empty> reportResults(Multi<TaskResult> results) {
@@ -142,6 +148,7 @@ public class ExecutorServiceImpl implements ExecutorService {
     // ==================== EXECUTE STREAM (BIDIRECTIONAL) ====================
 
     @ExecutorRoleRequired
+    @RolesAllowed("gamelan-executor")
 
     @Override
     public Multi<EngineMessage> executeStream(

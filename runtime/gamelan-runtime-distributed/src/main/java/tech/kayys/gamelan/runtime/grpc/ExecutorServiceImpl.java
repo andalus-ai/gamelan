@@ -45,6 +45,8 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
     GrpcTaskStreamBroker taskStreamBroker;
     @ExecutorRoleRequired
 
+    @RolesAllowed("gamelan-executor")
+
     @Override
     public Uni<ExecutorRegistration> registerExecutor(RegisterExecutorRequest request) {
         LOG.info("Received registration request from executor: {}", request.getExecutorId());
@@ -67,6 +69,8 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
     }
     @ExecutorRoleRequired
 
+    @RolesAllowed("gamelan-executor")
+
     @Override
     public Uni<Empty> unregisterExecutor(UnregisterExecutorRequest request) {
         LOG.info("Received unregistration request from executor: {}", request.getExecutorId());
@@ -75,6 +79,8 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
     }
     @ExecutorRoleRequired
 
+    @RolesAllowed("gamelan-executor")
+
     @Override
     public Uni<Empty> heartbeat(HeartbeatRequest request) {
         LOG.trace("Received heartbeat from executor: {}", request.getExecutorId());
@@ -82,6 +88,8 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
                 .map(v -> Empty.getDefaultInstance());
     }
     @ExecutorRoleRequired
+
+    @RolesAllowed("gamelan-executor")
 
     @Override
     public Multi<ExecutionTask> streamTasks(StreamTasksRequest request) {
@@ -98,6 +106,8 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
     }
     @ExecutorRoleRequired
 
+    @RolesAllowed("gamelan-executor")
+
     @Override
     public Uni<Empty> acknowledgeTask(TaskAcknowledgement request) {
         LOG.trace("Task acknowledged: {}", request.getTaskId());
@@ -105,6 +115,8 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
                 .replaceWith(Empty.getDefaultInstance());
     }
     @ExecutorRoleRequired
+
+    @RolesAllowed("gamelan-executor")
 
     @Override
     public Uni<Empty> reportResults(Multi<TaskResult> request) {
@@ -114,6 +126,8 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
                 .replaceWith(Empty.getDefaultInstance());
     }
     @ExecutorRoleRequired
+
+    @RolesAllowed("gamelan-executor")
 
     @Override
     public Multi<EngineMessage> executeStream(Multi<ExecutorMessage> request) {

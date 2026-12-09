@@ -167,6 +167,40 @@ class RedisTaskQueueMetadataTest {
     }
 
     @Test
+    void unfencedAcknowledgementCommandUsesExpectedKeysAndArguments() {
+        List<String> command = RedisTaskQueueScripts.acknowledgeUnfencedCommand(" redis-message-1 ");
+
+        assertTrue(command.get(0).contains("XACK"));
+        assertEquals("2", command.get(1));
+        assertEquals(RedisTaskQueue.STREAM_KEY, command.get(2));
+        assertEquals(RedisTaskQueue.FENCING_KEY, command.get(3));
+        assertEquals(RedisTaskQueue.GROUP_NAME, command.get(4));
+        assertEquals("redis-message-1", command.get(5));
+    }
+
+    @Test
+    void fencedDeferCommandUsesExpectedKeysAndArguments() {
+        List<String> command = RedisTaskQueueScripts.deferFencedCommand(
+                " redis-message-1 ",
+                " consumer-1 ",
+                17L,
+                Duration.ofSeconds(30),
+                "{\\"task\\":\\"replacement\\"}");
+
+        assertTrue(command.get(0).contains("XADD"));
+        assertTrue(command.get(0).contains("XACK"));
+        assertEquals("2", command.get(1));
+        assertEquals(RedisTaskQueue.STREAM_KEY, command.get(2));
+        assertEquals(RedisTaskQueue.FENCING_KEY, command.get(3));
+        assertEquals(RedisTaskQueue.GROUP_NAME, command.get(4));
+        assertEquals("redis-message-1", command.get(5));
+        assertEquals("consumer-1", command.get(6));
+        assertEquals("17", command.get(7));
+        assertEquals("30000", command.get(8));
+        assertEquals("{\\"task\\":\\"replacement\\"}", command.get(9));
+    }
+
+    @Test
     void deferredPayloadUsesTheRegisteredRedisDatasourceCodec() {
         NodeExecutionTask task = taskWithQueueMetadata(3, 1, FIRST_SEEN, CAPACITY_SATURATED);
 
