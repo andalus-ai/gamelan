@@ -50,6 +50,7 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
     @ExecutorRoleRequired
     @Override
     public Uni<ExecutorRegistration> registerExecutor(RegisterExecutorRequest request) {
+        executorIdentity.requireOwns(request.getExecutorId());
         LOG.info("Received registration request from executor: {}", request.getExecutorId());
 
         ExecutorInfo executorInfo = new ExecutorInfo(
@@ -71,6 +72,7 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
     @ExecutorRoleRequired
     @Override
     public Uni<Empty> unregisterExecutor(UnregisterExecutorRequest request) {
+        executorIdentity.requireOwns(request.getExecutorId());
         LOG.info("Received unregistration request from executor: {}", request.getExecutorId());
         return executorRegistry.unregisterExecutor(request.getExecutorId())
                 .map(v -> Empty.getDefaultInstance());
