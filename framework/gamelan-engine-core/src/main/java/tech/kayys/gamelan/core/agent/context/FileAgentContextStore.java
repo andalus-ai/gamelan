@@ -24,12 +24,7 @@ import java.util.Objects;
 import java.util.Properties;
 import java.util.stream.Stream;
 
-import org.eclipse.microprofile.config.inject.ConfigProperty;
-
-import io.quarkus.arc.properties.IfBuildProperty;
 import io.smallrye.mutiny.Uni;
-import jakarta.enterprise.context.ApplicationScoped;
-import jakarta.inject.Inject;
 import tech.kayys.gamelan.engine.agent.context.AgentContextCursor;
 import tech.kayys.gamelan.engine.agent.context.AgentContextDocument;
 import tech.kayys.gamelan.engine.agent.context.AgentContextKey;
@@ -40,8 +35,6 @@ import tech.kayys.gamelan.engine.agent.context.AgentContextStore;
 /**
  * Local text-file store for coding-agent style context.
  */
-@ApplicationScoped
-@IfBuildProperty(name = "gamelan.agent.context.store", stringValue = "file", enableIfMissing = true)
 public class FileAgentContextStore implements AgentContextStore {
 
     private static final String METADATA_SUFFIX = ".meta.properties";
@@ -62,19 +55,6 @@ public class FileAgentContextStore implements AgentContextStore {
     private final long maxDocumentBytes;
     private final long maxMetadataBytes;
     private final int maxListResults;
-
-    @Inject
-    public FileAgentContextStore(
-            @ConfigProperty(name = "gamelan.agent.context.local.root", defaultValue = ".gamelan/agent-context")
-            String rootDirectory,
-            @ConfigProperty(name = "gamelan.agent.context.max-document-bytes", defaultValue = "8388608")
-            long maxDocumentBytes,
-            @ConfigProperty(name = "gamelan.agent.context.max-metadata-bytes", defaultValue = "262144")
-            long maxMetadataBytes,
-            @ConfigProperty(name = "gamelan.agent.context.max-list-results", defaultValue = "1000")
-            int maxListResults) {
-        this(Path.of(rootDirectory), maxDocumentBytes, maxMetadataBytes, maxListResults);
-    }
 
     public FileAgentContextStore(Path rootDirectory) {
         this(rootDirectory, DEFAULT_MAX_DOCUMENT_BYTES, DEFAULT_MAX_METADATA_BYTES);
