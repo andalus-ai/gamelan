@@ -63,8 +63,14 @@ public class GrpcTaskDispatcher implements TaskDispatcher {
 
     @Override
     public Uni<Void> dispatch(NodeExecutionTask task, ExecutorInfo executor) {
+        return dispatch(task, executor, DispatchContext.unfenced());
+    }
+
+    @Override
+    public Uni<Void> dispatch(NodeExecutionTask task, ExecutorInfo executor, DispatchContext context) {
 
         Objects.requireNonNull(task, "NodeExecutionTask cannot be null");
+        DispatchContext dispatchContext = context != null ? context : DispatchContext.unfenced();
         Objects.requireNonNull(executor, "ExecutorInfo cannot be null");
 
         if (executor.endpoint() == null || executor.endpoint().isBlank()) {
@@ -75,7 +81,7 @@ public class GrpcTaskDispatcher implements TaskDispatcher {
                             "Executor gRPC endpoint is missing"));
         }
 
-        return Uni.createFrom().item(() -> buildRequest(task, executor))
+        return Uni.createFrom().item(() -> buildRequest(task, executor, dispatchContext))
                 .onFailure().invoke(t -> {
                     incrementFailureCounter();
                     LOG.error("Failed to build gRPC dispatch request: run={}, node={}, executor={}",
@@ -164,7 +170,11 @@ public class GrpcTaskDispatcher implements TaskDispatcher {
     }
 
     ExecutionRequest buildRequest(NodeExecutionTask task, ExecutorInfo executor) {
+        return buildRequest(task, executor, DispatchContext.unfenced());
+    }
 
+    ExecutionRequest buildRequest(NodeExecutionTask task, ExecutorInfo executor, DispatchContext context) {
+        DispatchContext dispatchContext = context != null ? context : DispatchContext.unfenced();
         return ExecutionRequest.newBuilder()
                 .setRunId(task.runId().value())
                 .setNodeId(task.nodeId().value())
@@ -173,6 +183,8 @@ public class GrpcTaskDispatcher implements TaskDispatcher {
                 .putAllVariables(convertVariables(task.context()))
                 .setIdempotencyKey(task.idempotencyKey())
                 .setSignature(sign(task, executor))
+                .setQueueFencingToken(dispatchContext.fencingToken())
+                .setQueueLeaseId(dispatchContext.leaseId())
                 .build();
     }
 
