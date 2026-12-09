@@ -208,7 +208,7 @@ class TaskWorkerTest {
     }
 
     @Test
-    void processTaskCancelsInFlightLeaseRenewalWhenDispatchCompletes() {
+    void processTaskCancelsInFlightLeaseRenewalWhenDispatchCompletes() throws InterruptedException {
         RecordingTaskQueue queue = new RecordingTaskQueue();
         queue.holdLeaseRenewal = true;
         RecordingExecutorRegistry registry = new RecordingExecutorRegistry(Optional.of(executor()), Map.of());
@@ -224,7 +224,8 @@ class TaskWorkerTest {
                 .await().atMost(Duration.ofSeconds(2));
 
         assertEquals(1, queue.renewLeaseCount, "a pending renewal must not overlap with another renewal");
-        assertTrue(queue.renewLeaseTerminated.get(), "dispatch completion must cancel the active renewal");
+        assertTrue(queue.renewLeaseTerminatedLatch.await(1, TimeUnit.SECONDS),
+                "dispatch completion must cancel the active renewal subscription");
         assertEquals(1, queue.acknowledgeCount);
         assertEquals("lease-1", queue.acknowledgedLeaseId);
         assertEquals(0, deadLetters.publishCount);
@@ -958,6 +959,7 @@ class TaskWorkerTest {
         private volatile boolean renewLeaseResult = true;
         private volatile boolean holdLeaseRenewal;
         private final AtomicBoolean renewLeaseTerminated = new AtomicBoolean();
+        private final CountDownLatch renewLeaseTerminatedLatch = new CountDownLatch(1);
 
         @Override
         public Uni<Void> enqueue(NodeExecutionTask task) {
@@ -1000,7 +1002,10 @@ class TaskWorkerTest {
             renewedLeaseDuration = leaseDuration;
             if (holdLeaseRenewal) {
                 return Uni.createFrom().<Boolean>emitter(
-                        emitter -> emitter.onTermination(() -> renewLeaseTerminated.set(true)));
+                        emitter -> emitter.onTermination(() -> {
+                            renewLeaseTerminated.set(true);
+                            renewLeaseTerminatedLatch.countDown();
+                        }));
             }
             return Uni.createFrom().item(renewLeaseResult);
         }
