@@ -3,7 +3,8 @@ package tech.kayys.gamelan.runtime.grpc;
 import com.google.protobuf.Empty;
 import io.quarkus.grpc.GrpcService;
 import tech.kayys.gamelan.engine.grpc.AuthenticatedRequestContext;
-import jakarta.annotation.security.RolesAllowed;
+import tech.kayys.gamelan.engine.grpc.ExecutorRoleRequired;
+
 import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
 import jakarta.inject.Inject;
@@ -42,6 +43,7 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
 
     @Inject
     GrpcTaskStreamBroker taskStreamBroker;
+    @ExecutorRoleRequired
 
     @RolesAllowed("gamelan-executor")
 
@@ -65,6 +67,7 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
                         .setRegisteredAt(mapper.toProtoTimestamp(Instant.now()))
                         .build());
     }
+    @ExecutorRoleRequired
 
     @RolesAllowed("gamelan-executor")
 
@@ -74,6 +77,7 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
         return executorRegistry.unregisterExecutor(request.getExecutorId())
                 .map(v -> Empty.getDefaultInstance());
     }
+    @ExecutorRoleRequired
 
     @RolesAllowed("gamelan-executor")
 
@@ -83,6 +87,7 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
         return executorRegistry.heartbeat(request.getExecutorId(), request.getCurrentTaskCount())
                 .map(v -> Empty.getDefaultInstance());
     }
+    @ExecutorRoleRequired
 
     @RolesAllowed("gamelan-executor")
 
@@ -99,6 +104,7 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
         return taskStreamBroker.stream(request.getExecutorId(), request.getMaxConcurrent())
                 .onItem().transform(task -> mapper.toProtoExecutionTask(task.taskId(), task.task()));
     }
+    @ExecutorRoleRequired
 
     @RolesAllowed("gamelan-executor")
 
@@ -108,6 +114,7 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
         return acknowledgeTask(request.getTaskId())
                 .replaceWith(Empty.getDefaultInstance());
     }
+    @ExecutorRoleRequired
 
     @RolesAllowed("gamelan-executor")
 
@@ -118,6 +125,7 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
                 .collect().asList()
                 .replaceWith(Empty.getDefaultInstance());
     }
+    @ExecutorRoleRequired
 
     @RolesAllowed("gamelan-executor")
 
