@@ -1,0 +1,51 @@
+gradle.projectsEvaluated {
+    def root = gradle.rootProject
+    root.tasks.register("gamelanDependencyBoundaryReport") {
+        group = "verification"
+        description = "Reports forbidden runtime dependencies in portable local SDK modules."
+
+        doLast {
+            // Only the local client SDK is currently a portable local SDK.
+            // The local executor SDK intentionally remains out of this allowlist:
+            // its current implementation directly uses Quarkus Arc and belongs
+            // to the runtime/hosting adapter boundary until that coupling is split.
+            def portableProjects = [":gamelan-sdk-client-local"]
+            def forbiddenGroups = [
+                "io.quarkus",
+                "io.vertx",
+                "jakarta.enterprise",
+                "jakarta.inject",
+                "org.eclipse.microprofile.config",
+                "org.eclipse.microprofile.openapi",
+                "org.eclipse.microprofile.reactive.messaging"
+            ]
+            def violations = []
+
+            portableProjects.each { projectPath ->
+                def sdkProject = root.project(projectPath)
+                ["compileClasspath", "runtimeClasspath"].each { configurationName ->
+                    def configuration = sdkProject.configurations.findByName(configurationName)
+                    if (configuration == null || !configuration.canBeResolved) {
+                        throw new GradleException("Missing resolvable ${configurationName} for ${projectPath}")
+                    }
+                    configuration.incoming.resolutionResult.allComponents.each { component ->
+                        def module = component.moduleVersion
+                        if (module != null && forbiddenGroups.any { group ->
+                            module.group == group || module.group.startsWith(group + ".")
+                        }) {
+                            violations << "${projectPath} [${configurationName}]: ${module.group}:${module.name}:${module.version}"
+                        }
+                    }
+                }
+            }
+
+            if (violations.isEmpty()) {
+                logger.lifecycle("Portable local SDK dependency boundary: no forbidden dependencies found.")
+            } else {
+                logger.warn("Portable local SDK dependency boundary violations (report-only):")
+                violations.unique().sort().each { logger.warn("  - " + it) }
+                logger.warn("This report is intentionally non-blocking while the framework SPI baseline is removed.")
+            }
+        }
+    }
+}
