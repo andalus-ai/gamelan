@@ -3,6 +3,7 @@ package tech.kayys.gamelan.runtime.grpc;
 import com.google.protobuf.Empty;
 import io.quarkus.grpc.GrpcService;
 import tech.kayys.gamelan.engine.grpc.AuthenticatedRequestContext;
+import tech.kayys.gamelan.engine.grpc.AuthenticatedExecutorIdentity;
 import tech.kayys.gamelan.engine.grpc.ExecutorRoleRequired;
 
 import io.smallrye.mutiny.Multi;
@@ -31,6 +32,9 @@ import java.util.Map;
 public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServiceImplBase {
 
     private static final Logger LOG = LoggerFactory.getLogger(ExecutorServiceImpl.class);
+
+    @Inject
+    AuthenticatedExecutorIdentity executorIdentity;
 
     @Inject
     ExecutorRegistryService executorRegistry;
@@ -74,6 +78,7 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
     @ExecutorRoleRequired
     @Override
     public Uni<Empty> heartbeat(HeartbeatRequest request) {
+        executorIdentity.requireOwns(request.getExecutorId());
         LOG.trace("Received heartbeat from executor: {}", request.getExecutorId());
         return executorRegistry.heartbeat(request.getExecutorId(), request.getCurrentTaskCount())
                 .map(v -> Empty.getDefaultInstance());
@@ -81,6 +86,7 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
     @ExecutorRoleRequired
     @Override
     public Multi<ExecutionTask> streamTasks(StreamTasksRequest request) {
+        executorIdentity.requireOwns(request.getExecutorId());
         LOG.info("Executor {} requested task stream", request.getExecutorId());
 
         if (taskStreamBroker == null) {
@@ -157,7 +163,7 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
 
     private Uni<Void> acknowledgeTask(String taskId) {
         return taskStreamBroker != null
-                ? taskStreamBroker.acknowledge(taskId)
+                ? taskStreamBroker.acknowledge(executorIdentity.requireExecutorId(), taskId)
                 : Uni.createFrom().voidItem();
     }
 
@@ -165,7 +171,7 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
         if (taskStreamBroker == null) {
             return Uni.createFrom().voidItem();
         }
-        return taskStreamBroker.complete(mapper.toTaskId(result));
+        return taskStreamBroker.complete(executorIdentity.requireExecutorId(), mapper.toTaskId(result));
     }
 
     private String executorType(RegisterExecutorRequest request) {
