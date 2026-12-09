@@ -19,6 +19,20 @@ public class RedisTaskQueueTestResource implements QuarkusTestResourceLifecycleM
         redis = new GenericContainer<>(DockerImageName.parse("redis:7.4-alpine"))
                 .withExposedPorts(6379);
         redis.start();
+        // Keep the fixture deterministic even if the container runtime reuses a
+        // previously created container or Redis volume between test executions.
+        try {
+            var flush = redis.execInContainer("redis-cli", "FLUSHDB");
+            if (flush.getExitCode() != 0 || !"OK".equals(flush.getStdout().trim())) {
+                throw new IllegalStateException(
+                        "Unable to reset isolated Redis test database: " + flush.getStderr());
+            }
+        } catch (java.io.IOException | InterruptedException error) {
+            if (error instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            throw new IllegalStateException("Unable to initialize isolated Redis test database", error);
+        }
         return Map.of(
                 "quarkus.redis.devservices.enabled", "false",
                 "quarkus.redis.hosts",
