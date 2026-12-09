@@ -32,6 +32,9 @@ public class ExecutorServiceImpl implements ExecutorService {
     private static final Logger LOG = LoggerFactory.getLogger(ExecutorServiceImpl.class);
 
     @Inject
+    AuthenticatedExecutorIdentity executorIdentity;
+
+    @Inject
     ExecutorRegistryService executorRegistry;
 
     @Inject
@@ -54,6 +57,7 @@ public class ExecutorServiceImpl implements ExecutorService {
     public Uni<ExecutorRegistration> registerExecutor(
             RegisterExecutorRequest request) {
 
+        executorIdentity.requireOwns(request.getExecutorId());
         LOG.info("gRPC: Registering executor: {}", request.getExecutorId());
 
         ExecutorInfo executor = new ExecutorInfo(
@@ -80,6 +84,7 @@ public class ExecutorServiceImpl implements ExecutorService {
     public Uni<Empty> unregisterExecutor(
             UnregisterExecutorRequest request) {
 
+        executorIdentity.requireOwns(request.getExecutorId());
         LOG.info("gRPC: Unregistering executor: {}", request.getExecutorId());
         return executorRegistry.unregisterExecutor(request.getExecutorId())
                 .replaceWith(Empty.getDefaultInstance());
@@ -91,6 +96,7 @@ public class ExecutorServiceImpl implements ExecutorService {
     @RolesAllowed("gamelan-executor")
 
     public Uni<Empty> heartbeat(HeartbeatRequest request) {
+        executorIdentity.requireOwns(request.getExecutorId());
         // LOG.debug("gRPC: Heartbeat from: {}", request.getExecutorId());
         return executorRegistry.heartbeat(request.getExecutorId(), request.getCurrentTaskCount())
                 .replaceWith(Empty.getDefaultInstance());
@@ -105,6 +111,7 @@ public class ExecutorServiceImpl implements ExecutorService {
     public Multi<ExecutionTask> streamTasks(
             StreamTasksRequest request) {
 
+        executorIdentity.requireOwns(request.getExecutorId());
         LOG.info("gRPC: Starting task stream for executor: {}",
                 request.getExecutorId());
 
@@ -196,7 +203,7 @@ public class ExecutorServiceImpl implements ExecutorService {
 
     private Uni<Void> acknowledgeTask(String taskId) {
         return taskStreamBroker != null
-                ? taskStreamBroker.acknowledge(taskId)
+                ? taskStreamBroker.acknowledge(executorIdentity.requireExecutorId(), taskId)
                 : Uni.createFrom().voidItem();
     }
 
@@ -204,7 +211,7 @@ public class ExecutorServiceImpl implements ExecutorService {
         if (taskStreamBroker == null) {
             return Uni.createFrom().voidItem();
         }
-        return taskStreamBroker.complete(mapper.toTaskId(result));
+        return taskStreamBroker.complete(executorIdentity.requireExecutorId(), mapper.toTaskId(result));
     }
 
     private String executorType(RegisterExecutorRequest request) {
