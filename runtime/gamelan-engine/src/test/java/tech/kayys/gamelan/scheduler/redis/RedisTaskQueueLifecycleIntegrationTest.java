@@ -47,7 +47,7 @@ class RedisTaskQueueLifecycleIntegrationTest {
     void resetConnectedRedisDatabase() {
         // Reset the exact Redis connection used by the application, rather than
         // relying only on the Testcontainers-side endpoint being the configured one.
-        redisApi.send(List.of("FLUSHDB")).await().atMost(Duration.ofSeconds(10));
+        redisApi.flushdb(List.of()).await().atMost(Duration.ofSeconds(10));
         redis.stream(String.class, String.class, NodeExecutionTask.class)
                 .xgroupCreate(
                         RedisTaskQueue.STREAM_KEY,
