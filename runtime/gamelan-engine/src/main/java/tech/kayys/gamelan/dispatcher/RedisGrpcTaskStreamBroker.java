@@ -104,6 +104,21 @@ public class RedisGrpcTaskStreamBroker implements GrpcTaskStreamBroker {
     }
 
     @Override
+    public Uni<Void> verifyOwnership(String executorId, String taskId) {
+        if (taskId == null || taskId.isBlank()) {
+            return Uni.createFrom().voidItem();
+        }
+        return redis.value(String.class, String.class).get(taskOwnerKey(taskId))
+                .flatMap(owner -> {
+                    if (owner == null || owner.isBlank() || owner.equals(executorId)) {
+                        return Uni.createFrom().voidItem();
+                    }
+                    return Uni.createFrom().failure(new SecurityException(
+                            "Executor does not own the streamed task"));
+                });
+    }
+
+    @Override
     public Uni<Void> acknowledge(String executorId, String taskId) {
         if (taskId == null || taskId.isBlank()) {
             return Uni.createFrom().voidItem();
