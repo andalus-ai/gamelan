@@ -36,7 +36,7 @@ The repository dependency declarations show at least these known violations:
 
 | Module | Dependency family | Intended follow-up |
 |---|---|---|
-| `gamelan-engine-core` | Quarkus Arc and Quarkus Vert.x | Remaining execution and integration classes still require extraction; CDI startup, engine-context assembly, plugin configuration/registry producers, and the Vert.x WebClient producer have been relocated to `runtime/gamelan-engine` |
+| `gamelan-engine-core` | Quarkus Arc and Quarkus Vert.x | Remaining execution and integration classes still require extraction; CDI startup, engine-context assembly, plugin configuration/registry producers, filesystem plugin loading, and the Vert.x WebClient producer have been relocated to `runtime/gamelan-engine` |
 | `gamelan-engine-core` | MicroProfile Config | The MicroProfile-backed `Configuration` adapter and CDI-bound `PluginConfig` have been relocated to `runtime/gamelan-engine`; the portable `Configuration` contract remains in the framework |
 | `gamelan-engine-spi` | CDI API and Jakarta Inject | Remove container annotations from portable SPI or isolate optional integration API |
 | `gamelan-engine-spi` | MicroProfile OpenAPI | Move API documentation annotations to runtime/resource adapters |
@@ -56,6 +56,7 @@ R1 extraction has started moving hosting-only classes out of `framework/gamelan-
 - `DefaultEngineContext` (CDI-backed engine dependency assembly and plugin startup)
 - `PluginRegistryProducer` (CDI registry producer)
 - `PluginConfig` (MicroProfile Config injection adapter)
+- `FilePluginLoader` (filesystem/JAR discovery adapter)
 - `WebClientProducer` (Vert.x WebClient production)
 - `MicroProfileConfiguration` (MicroProfile Config adapter)
 
