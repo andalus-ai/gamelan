@@ -10,7 +10,6 @@ import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 
 import io.smallrye.mutiny.Uni;
-import io.vertx.core.json.JsonObject;
 import tech.kayys.gamelan.engine.callback.CallbackRegistration;
 import tech.kayys.gamelan.engine.event.WorkflowRunUpdateEvent;
 import tech.kayys.gamelan.engine.execution.ExecutionToken;
@@ -41,12 +40,7 @@ class WorkflowOrchestratorTest {
         WorkflowOrchestrator orchestrator = new WorkflowOrchestrator();
         orchestrator.runRepository = repository;
         WorkflowRunUpdateEvent update = WorkflowRunUpdateEvent.of(run.getId(), TENANT, "test");
-        JsonObject payload = new JsonObject()
-                .put("runId", update.runId())
-                .put("tenantId", update.tenantId())
-                .put("reason", update.reason());
-
-        orchestrator.onWorkflowRunUpdated(payload).await().indefinitely();
+        orchestrator.onWorkflowRunUpdated(update).await().indefinitely();
 
         assertEquals(0, repository.findCount.get());
         assertEquals(1, repository.tenantFindCount.get());
