@@ -204,7 +204,7 @@ public class ExecutorServiceImpl implements ExecutorService {
                         outcome.runUpdated()))
                 .replaceWithVoid();
         })
-                .onFailure().invoke(error -> LOG.error("Failed to process result: {}, result.getTaskId(), error));
+                .onFailure().invoke(error -> LOG.error("Failed to process result: {}", result.getTaskId(), error));
     }
 
     private Uni<Void> acknowledgeTask(String taskId) {
