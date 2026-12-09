@@ -25,6 +25,8 @@ public interface GrpcTaskStreamBroker {
      * result. In-memory brokers use ACK to avoid immediate redelivery on normal
      * stream reconnects; durable brokers can use it as lease/activity metadata.
      */
+    Uni<Void> verifyOwnership(String executorId, String taskId);
+
     Uni<Void> acknowledge(String executorId, String taskId);
 
     Uni<Void> complete(String executorId, String taskId);
