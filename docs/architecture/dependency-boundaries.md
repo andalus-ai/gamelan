@@ -60,8 +60,9 @@ R1 extraction has started moving hosting-only classes out of `framework/gamelan-
 - `WebClientProducer` (Vert.x WebClient production)
 - `MicroProfileConfiguration` (MicroProfile Config adapter)
 - `WorkflowEngineProducer` (CDI factory for the portable workflow engine)
+- `WorkflowBindingResolverProducer` (CDI registration for the portable default binding resolver)
 
-Their package names are preserved for source compatibility, but their implementation now ships from the Quarkus runtime module. `DefaultWorkflowEngine` now uses explicit constructor injection for its optional `ExtensionRegistry` and contains no CDI annotations. The Quarkus runtime owns its CDI-scoped construction through `WorkflowEngineProducer`. This remains incremental: `gamelan-engine-core` still declares Quarkus Arc, Quarkus Vert.x, Mutiny, and other runtime dependencies, and additional framework classes still need extraction before those module dependencies can be removed.
+The runtime module owns CDI construction for container-neutral components. `DefaultWorkflowBindingResolver` remains in framework core as an ordinary Java implementation; `WorkflowBindingResolverProducer` registers it as a CDI bean from the Quarkus runtime module. The relocated hosting adapters retain their package names for source compatibility, but their implementation now ships from the Quarkus runtime module. `DefaultWorkflowEngine` now uses explicit constructor injection for its optional `ExtensionRegistry` and contains no CDI annotations. The Quarkus runtime owns its CDI-scoped construction through `WorkflowEngineProducer`. This remains incremental: `gamelan-engine-core` still declares Quarkus Arc, Quarkus Vert.x, Mutiny, and other runtime dependencies, and additional framework classes still need extraction before those module dependencies can be removed.
 
 ## Graduation to blocking enforcement
 
