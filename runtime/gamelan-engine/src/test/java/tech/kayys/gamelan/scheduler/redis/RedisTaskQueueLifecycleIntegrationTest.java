@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 
 import jakarta.inject.Inject;
@@ -16,8 +17,6 @@ import org.junit.jupiter.api.Test;
 import io.quarkus.redis.datasource.ReactiveRedisDataSource;
 import io.quarkus.redis.datasource.stream.XGroupCreateArgs;
 import io.vertx.mutiny.redis.client.RedisAPI;
-import io.vertx.redis.client.Command;
-import io.vertx.redis.client.Request;
 import io.quarkus.test.common.QuarkusTestResource;
 import io.quarkus.test.junit.QuarkusTest;
 
@@ -48,7 +47,7 @@ class RedisTaskQueueLifecycleIntegrationTest {
     void resetConnectedRedisDatabase() {
         // Reset the exact Redis connection used by the application, rather than
         // relying only on the Testcontainers-side endpoint being the configured one.
-        redisApi.send(Request.cmd(Command.FLUSHDB)).await().atMost(Duration.ofSeconds(10));
+        redisApi.flushdb(List.of()).await().atMost(Duration.ofSeconds(10));
         redis.stream(String.class, String.class, NodeExecutionTask.class)
                 .xgroupCreate(
                         RedisTaskQueue.STREAM_KEY,
