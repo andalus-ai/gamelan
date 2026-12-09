@@ -1,9 +1,8 @@
 package tech.kayys.gamelan.core.executor;
 
+import java.util.Objects;
 import java.util.concurrent.CompletionStage;
 
-import jakarta.enterprise.context.ApplicationScoped;
-import jakarta.inject.Inject;
 import tech.kayys.gamelan.engine.executor.ExecutorClient;
 import tech.kayys.gamelan.engine.executor.ExecutorClientFactory;
 import tech.kayys.gamelan.engine.executor.ExecutorDispatcher;
@@ -11,17 +10,23 @@ import tech.kayys.gamelan.engine.node.NodeContext;
 import tech.kayys.gamelan.engine.node.NodeExecutionContext;
 import tech.kayys.gamelan.engine.node.NodeResult;
 
-@ApplicationScoped
-public class RpcExecutorDispatcher implements ExecutorDispatcher {
+/**
+ * Portable RPC-backed executor dispatcher.
+ *
+ * <p>Runtime hosts are responsible for constructing and registering this
+ * dispatcher. Keeping dependency injection out of this class allows it to be
+ * used by embedded and non-CDI hosts.</p>
+ */
+public final class RpcExecutorDispatcher implements ExecutorDispatcher {
 
-    @Inject
-    ExecutorClientFactory clientFactory;
+    private final ExecutorClientFactory clientFactory;
+
+    public RpcExecutorDispatcher(ExecutorClientFactory clientFactory) {
+        this.clientFactory = Objects.requireNonNull(clientFactory, "clientFactory cannot be null");
+    }
 
     @Override
-    public CompletionStage<NodeResult> dispatch(
-            NodeContext node,
-            NodeExecutionContext ctx) {
-
+    public CompletionStage<NodeResult> dispatch(NodeContext node, NodeExecutionContext ctx) {
         ExecutorClient client = clientFactory.forNodeType(node.nodeType());
         return ctx.requestContextSnapshot()
                 .map(snapshot -> client.execute(node, ctx.workflow().variables(), snapshot))
