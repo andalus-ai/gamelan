@@ -32,6 +32,9 @@ public class ExecutorServiceImpl implements ExecutorService {
     private static final Logger LOG = LoggerFactory.getLogger(ExecutorServiceImpl.class);
 
     @Inject
+    AuthenticatedExecutorIdentity executorIdentity;
+
+    @Inject
     ExecutorRegistryService executorRegistry;
 
     @Inject
@@ -54,6 +57,7 @@ public class ExecutorServiceImpl implements ExecutorService {
     public Uni<ExecutorRegistration> registerExecutor(
             RegisterExecutorRequest request) {
 
+        executorIdentity.requireOwns(request.getExecutorId());
         LOG.info("gRPC: Registering executor: {}", request.getExecutorId());
 
         ExecutorInfo executor = new ExecutorInfo(
@@ -80,6 +84,7 @@ public class ExecutorServiceImpl implements ExecutorService {
     public Uni<Empty> unregisterExecutor(
             UnregisterExecutorRequest request) {
 
+        executorIdentity.requireOwns(request.getExecutorId());
         LOG.info("gRPC: Unregistering executor: {}", request.getExecutorId());
         return executorRegistry.unregisterExecutor(request.getExecutorId())
                 .replaceWith(Empty.getDefaultInstance());
@@ -91,8 +96,9 @@ public class ExecutorServiceImpl implements ExecutorService {
     @RolesAllowed("gamelan-executor")
 
     public Uni<Empty> heartbeat(HeartbeatRequest request) {
+        String executorId = executorIdentity.requireOwns(request.getExecutorId());
         // LOG.debug("gRPC: Heartbeat from: {}", request.getExecutorId());
-        return executorRegistry.heartbeat(request.getExecutorId(), request.getCurrentTaskCount())
+        return heartbeat(request, executorId)
                 .replaceWith(Empty.getDefaultInstance());
     }
 
@@ -105,6 +111,7 @@ public class ExecutorServiceImpl implements ExecutorService {
     public Multi<ExecutionTask> streamTasks(
             StreamTasksRequest request) {
 
+        executorIdentity.requireOwns(request.getExecutorId());
         LOG.info("gRPC: Starting task stream for executor: {}",
                 request.getExecutorId());
 
@@ -124,8 +131,9 @@ public class ExecutorServiceImpl implements ExecutorService {
 
     @Override
     public Uni<Empty> acknowledgeTask(TaskAcknowledgement request) {
+        String executorId = executorIdentity.requireExecutorId();
         LOG.trace("gRPC: Task acknowledged: {}", request.getTaskId());
-        return acknowledgeTask(request.getTaskId())
+        return acknowledgeTask(request.getTaskId(), executorId)
                 .replaceWith(Empty.getDefaultInstance());
     }
 
@@ -137,10 +145,11 @@ public class ExecutorServiceImpl implements ExecutorService {
     @Override
     public Uni<Empty> reportResults(Multi<TaskResult> results) {
 
+        String executorId = executorIdentity.requireExecutorId();
         LOG.info("gRPC: Receiving task results stream");
 
         return results
-                .onItem().transformToUniAndConcatenate(this::handleTaskResult)
+                .onItem().transformToUniAndConcatenate(result -> handleTaskResult(result, executorId))
                 .collect().asList()
                 .replaceWith(Empty.getDefaultInstance());
     }
@@ -154,57 +163,70 @@ public class ExecutorServiceImpl implements ExecutorService {
     public Multi<EngineMessage> executeStream(
             Multi<ExecutorMessage> request) {
 
+        String executorId = executorIdentity.requireExecutorId();
         LOG.info("gRPC: Starting bidirectional stream");
 
         return request.onItem().transformToUniAndConcatenate(message -> {
             if (message.hasHeartbeat()) {
                 LOG.trace("Heartbeat from executor: {}", message.getHeartbeat().getExecutorId());
-                return heartbeat(message.getHeartbeat()).replaceWith(EngineMessage.getDefaultInstance());
+                return heartbeat(message.getHeartbeat(), executorId).replaceWith(EngineMessage.getDefaultInstance());
             } else if (message.hasResult()) {
                 LOG.debug("Result from executor: {}", message.getResult().getTaskId());
-                return handleTaskResult(message.getResult()).replaceWith(EngineMessage.getDefaultInstance());
+                return handleTaskResult(message.getResult(), executorId).replaceWith(EngineMessage.getDefaultInstance());
             } else if (message.hasAck()) {
                 LOG.trace("Task acknowledged: {}", message.getAck().getTaskId());
-                return acknowledgeTask(message.getAck().getTaskId())
+                return acknowledgeTask(message.getAck().getTaskId(), executorId)
                         .replaceWith(EngineMessage.getDefaultInstance());
             }
             return Uni.createFrom().item(EngineMessage.getDefaultInstance());
         });
     }
 
-    private Uni<Void> handleTaskResult(TaskResult result) {
+    private Uni<Void> heartbeat(HeartbeatRequest request, String executorId) {
+        if (request.getExecutorId() == null || !executorId.equals(request.getExecutorId())) {
+            throw new jakarta.ws.rs.ForbiddenException("The authenticated executor cannot heartbeat another executor");
+        }
+        return executorRegistry.heartbeat(executorId, request.getCurrentTaskCount());
+    }
+
+    private Uni<Void> handleTaskResult(TaskResult result, String authenticatedExecutorId) {
         NodeExecutionResult domainResult = mapper.toDomainNodeResult(result);
-        Uni<NodeResultHandlingOutcome> completion = mapper.toTenantId(result)
-                .map(tenantId -> runManager.onNodeExecutionCompletedWithOutcome(
-                        domainResult,
-                        tenantId,
-                        result.getExecutionToken()))
-                .orElseGet(() -> runManager.onNodeExecutionCompletedWithOutcome(
-                        domainResult,
-                        result.getExecutionToken()));
-        return completion
-                .call(outcome -> completeStreamTask(result))
+        Uni<Void> ownership = taskStreamBroker != null
+                ? taskStreamBroker.verifyOwnership(authenticatedExecutorId, mapper.toTaskId(result))
+                : Uni.createFrom().voidItem();
+        return ownership.chain(() -> {
+            Uni<NodeResultHandlingOutcome> completion = mapper.toTenantId(result)
+                    .map(tenantId -> runManager.onNodeExecutionCompletedWithOutcome(
+                            domainResult,
+                            tenantId,
+                            result.getExecutionToken()))
+                    .orElseGet(() -> runManager.onNodeExecutionCompletedWithOutcome(
+                            domainResult,
+                            result.getExecutionToken()));
+            return completion.call(outcome -> completeStreamTask(result, authenticatedExecutorId))
+
                 .invoke(outcome -> LOG.debug(
                         "Result processed: task={}, acceptance={}, duplicate={}, runUpdated={}",
                         result.getTaskId(),
                         outcome.acceptance(),
                         outcome.duplicate(),
                         outcome.runUpdated()))
-                .replaceWithVoid()
+                .replaceWithVoid();
+        })
                 .onFailure().invoke(error -> LOG.error("Failed to process result: {}", result.getTaskId(), error));
     }
 
-    private Uni<Void> acknowledgeTask(String taskId) {
+    private Uni<Void> acknowledgeTask(String taskId, String executorId) {
         return taskStreamBroker != null
-                ? taskStreamBroker.acknowledge(taskId)
+                ? taskStreamBroker.acknowledge(executorId, taskId)
                 : Uni.createFrom().voidItem();
     }
 
-    private Uni<Void> completeStreamTask(TaskResult result) {
+    private Uni<Void> completeStreamTask(TaskResult result, String executorId) {
         if (taskStreamBroker == null) {
             return Uni.createFrom().voidItem();
         }
-        return taskStreamBroker.complete(mapper.toTaskId(result));
+        return taskStreamBroker.complete(executorId, mapper.toTaskId(result));
     }
 
     private String executorType(RegisterExecutorRequest request) {

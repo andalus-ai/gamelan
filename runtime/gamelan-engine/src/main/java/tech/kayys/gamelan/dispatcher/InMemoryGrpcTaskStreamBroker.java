@@ -83,13 +83,30 @@ public class InMemoryGrpcTaskStreamBroker implements GrpcTaskStreamBroker {
     }
 
     @Override
-    public Uni<Void> acknowledge(String taskId) {
+    public Uni<Void> verifyOwnership(String executorId, String taskId) {
         if (taskId == null || taskId.isBlank()) {
             return Uni.createFrom().voidItem();
         }
         return Uni.createFrom().voidItem().invoke(() -> {
-            String executorId = taskOwners.get(taskId);
-            ExecutorInbox inbox = executorId != null ? inboxes.get(executorId) : null;
+            String owner = taskOwners.get(taskId);
+            if (owner != null) {
+                requireOwner(executorId, owner);
+            }
+        });
+    }
+
+    @Override
+    public Uni<Void> acknowledge(String executorId, String taskId) {
+        if (taskId == null || taskId.isBlank()) {
+            return Uni.createFrom().voidItem();
+        }
+        return Uni.createFrom().voidItem().invoke(() -> {
+            String owner = taskOwners.get(taskId);
+            if (owner == null) {
+                return;
+            }
+            requireOwner(executorId, owner);
+            ExecutorInbox inbox = inboxes.get(owner);
             if (inbox != null) {
                 inbox.acknowledge(taskId);
             }
@@ -97,20 +114,28 @@ public class InMemoryGrpcTaskStreamBroker implements GrpcTaskStreamBroker {
     }
 
     @Override
-    public Uni<Void> complete(String taskId) {
+    public Uni<Void> complete(String executorId, String taskId) {
         if (taskId == null || taskId.isBlank()) {
             return Uni.createFrom().voidItem();
         }
         return Uni.createFrom().voidItem().invoke(() -> {
-            String executorId = taskOwners.get(taskId);
-            ExecutorInbox inbox = executorId != null ? inboxes.get(executorId) : null;
+            String owner = taskOwners.get(taskId);
+            if (owner == null) {
+                return;
+            }
+            requireOwner(executorId, owner);
+            ExecutorInbox inbox = inboxes.get(owner);
             if (inbox != null) {
                 inbox.complete(taskId);
             }
-            if (executorId != null) {
-                taskOwners.remove(taskId, executorId);
-            }
+            taskOwners.remove(taskId, owner);
         });
+    }
+
+    private void requireOwner(String executorId, String owner) {
+        if (executorId == null || executorId.isBlank() || !owner.equals(executorId)) {
+            throw new SecurityException("Executor does not own the streamed task");
+        }
     }
 
     private ExecutorInbox inbox(String executorId) {
