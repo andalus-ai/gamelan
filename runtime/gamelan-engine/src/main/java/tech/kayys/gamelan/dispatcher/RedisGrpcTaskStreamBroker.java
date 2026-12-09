@@ -104,7 +104,7 @@ public class RedisGrpcTaskStreamBroker implements GrpcTaskStreamBroker {
     }
 
     @Override
-    public Uni<Void> acknowledge(String taskId) {
+    public Uni<Void> acknowledge(String executorId, String taskId) {
         if (taskId == null || taskId.isBlank()) {
             return Uni.createFrom().voidItem();
         }
@@ -112,37 +112,45 @@ public class RedisGrpcTaskStreamBroker implements GrpcTaskStreamBroker {
         // Executor ACK means "accepted from stream"; Redis stream ACK is only done
         // after result processing so a crashed executor remains recoverable.
         return redis.value(String.class, String.class).get(taskOwnerKey(taskId))
-                .flatMap(executorId -> {
-                    if (executorId == null || executorId.isBlank()) {
+                .flatMap(owner -> {
+                    if (owner == null || owner.isBlank()) {
                         return Uni.createFrom().voidItem();
                     }
+                    if (!owner.equals(executorId)) {
+                        return Uni.createFrom().failure(new SecurityException(
+                                "Executor does not own the streamed task"));
+                    }
                     return redis.sortedSet(String.class, String.class)
-                            .zadd(inFlightKey(executorId), nowMillis(), taskId)
+                            .zadd(inFlightKey(owner), nowMillis(), taskId)
                             .replaceWithVoid();
                 });
     }
 
     @Override
-    public Uni<Void> complete(String taskId) {
+    public Uni<Void> complete(String executorId, String taskId) {
         if (taskId == null || taskId.isBlank()) {
             return Uni.createFrom().voidItem();
         }
 
         return redis.value(String.class, String.class).get(taskOwnerKey(taskId))
-                .flatMap(executorId -> {
-                    if (executorId == null || executorId.isBlank()) {
+                .flatMap(owner -> {
+                    if (owner == null || owner.isBlank()) {
                         return Uni.createFrom().voidItem();
+                    }
+                    if (!owner.equals(executorId)) {
+                        return Uni.createFrom().failure(new SecurityException(
+                                "Executor does not own the streamed task"));
                     }
 
                     return redis.value(String.class, String.class).get(taskMessageKey(taskId))
                             .flatMap(messageId -> {
                                 if (messageId == null || messageId.isBlank()) {
-                                    return cleanupTaskIndexes(executorId, taskId);
+                                    return cleanupTaskIndexes(owner, taskId);
                                 }
                                 return redis.stream(String.class, String.class, NodeExecutionTask.class)
-                                        .xack(streamKey(executorId), GROUP_NAME, messageId)
+                                        .xack(streamKey(owner), GROUP_NAME, messageId)
                                         .replaceWithVoid()
-                                        .chain(() -> cleanupTaskIndexes(executorId, taskId));
+                                        .chain(() -> cleanupTaskIndexes(owner, taskId));
                             });
                 });
     }
