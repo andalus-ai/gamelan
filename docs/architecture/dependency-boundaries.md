@@ -36,8 +36,8 @@ The repository dependency declarations show at least these known violations:
 
 | Module | Dependency family | Intended follow-up |
 |---|---|---|
-| `gamelan-engine-core` | Quarkus Arc and Quarkus Vert.x | Extract container discovery and Vert.x hosting adapters |
-| `gamelan-engine-core` | MicroProfile Config | Replace with portable configuration contract |
+| `gamelan-engine-core` | Quarkus Arc and Quarkus Vert.x | Remaining framework-core integrations still require extraction; the CDI bootstrap and Vert.x WebClient producer have been relocated to `runtime/gamelan-engine` |
+| `gamelan-engine-core` | MicroProfile Config | The MicroProfile-backed `Configuration` adapter has been relocated to `runtime/gamelan-engine`; the portable `Configuration` contract remains in the framework |
 | `gamelan-engine-spi` | CDI API and Jakarta Inject | Remove container annotations from portable SPI or isolate optional integration API |
 | `gamelan-engine-spi` | MicroProfile OpenAPI | Move API documentation annotations to runtime/resource adapters |
 
@@ -47,6 +47,16 @@ dependency behind another framework module.
 The local executor SDK is outside the framework Maven parent and is therefore **not yet covered**.
 R0.2 must extend equivalent checks to portable local SDK modules without banning transports from
 remote SDKs.
+
+## R1 extraction progress
+
+The first R1 extraction moves three hosting-only classes out of `framework/gamelan-engine-core`:
+
+- `EngineBootstrap` (CDI lifecycle startup)
+- `WebClientProducer` (Vert.x WebClient production)
+- `MicroProfileConfiguration` (MicroProfile Config adapter)
+
+Their package names are preserved for source compatibility, but their implementation now ships from the Quarkus runtime module. This is an incremental relocation only: `gamelan-engine-core` still has other Quarkus/CDI/Vert.x dependencies and is not yet plain-JVM portable. The next slices must inventory and extract the remaining container-bound types before removing those dependencies.
 
 ## Graduation to blocking enforcement
 
