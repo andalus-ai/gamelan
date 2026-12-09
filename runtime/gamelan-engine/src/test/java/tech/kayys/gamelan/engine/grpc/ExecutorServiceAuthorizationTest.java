@@ -1,6 +1,5 @@
 package tech.kayys.gamelan.engine.grpc;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import java.lang.reflect.Method;
@@ -9,7 +8,9 @@ import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
-import jakarta.annotation.security.RolesAllowed;
+import tech.kayys.gamelan.engine.grpc.ExecutorRoleRequired;
+
+
 
 class ExecutorServiceAuthorizationTest {
 
@@ -26,9 +27,8 @@ class ExecutorServiceAuthorizationTest {
 
         for (Method method : ExecutorServiceImpl.class.getDeclaredMethods()) {
             if (Modifier.isPublic(method.getModifiers()) && protectedMethods.contains(method.getName())) {
-                RolesAllowed roles = method.getAnnotation(RolesAllowed.class);
-                assertNotNull(roles, () -> method.getName() + " must require an executor role");
-                assertArrayEquals(new String[] { "gamelan-executor" }, roles.value());
+                ExecutorRoleRequired role = method.getAnnotation(ExecutorRoleRequired.class);
+                assertNotNull(role, () -> method.getName() + " must require an executor role");
             }
         }
     }

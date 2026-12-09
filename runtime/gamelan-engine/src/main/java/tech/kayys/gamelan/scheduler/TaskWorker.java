@@ -505,19 +505,35 @@ public class TaskWorker {
             TaskQueue.QueuedTask queuedTask,
             NodeExecutionTask task,
             ExecutorInfo executor) {
-        LeaseRenewal leaseRenewal = startLeaseRenewal(queuedTask);
+        final Uni<Void> dispatch;
         try {
-            Uni<Void> dispatch = taskDispatcher.dispatch(task, executor);
+            dispatch = taskDispatcher.dispatch(task, executor);
             if (dispatch == null) {
                 return Uni.createFrom().failure(new IllegalStateException(
                         "Task dispatcher returned null dispatch result"));
             }
-            return withDispatchTimeout(dispatch, queuedTask, executor)
-                    .onTermination().invoke(leaseRenewal::stop);
         } catch (RuntimeException error) {
-            leaseRenewal.stop();
             return Uni.createFrom().failure(error);
         }
+
+        return Uni.createFrom().emitter(emitter -> {
+            LeaseRenewal leaseRenewal = new LeaseRenewal();
+            leaseRenewal.setLeaseLostHandler(emitter::fail);
+            emitter.onTermination(leaseRenewal::stop);
+
+            if (leaseRenewalEnabled && queuedTask.hasLeaseExpiry()) {
+                startLeaseRenewal(queuedTask, leaseRenewalDuration(), leaseRenewal);
+            }
+
+            if (leaseRenewal.isStopped()) {
+                return;
+            }
+            Cancellable dispatchSubscription = withDispatchTimeout(dispatch, queuedTask, executor)
+                    .subscribe().with(
+                            ignored -> emitter.complete(null),
+                            emitter::fail);
+            leaseRenewal.setDispatchSubscription(dispatchSubscription);
+        });
     }
 
     private Uni<Void> withDispatchTimeout(
@@ -534,13 +550,15 @@ public class TaskWorker {
                         + " executor=" + (executor != null ? executor.executorId() : "<null>")));
     }
 
-    private LeaseRenewal startLeaseRenewal(TaskQueue.QueuedTask queuedTask) {
-        if (!leaseRenewalEnabled || queuedTask == null || !queuedTask.hasLeaseExpiry()) {
-            return LeaseRenewal.noop();
-        }
+    private Duration leaseRenewalDuration() {
+        return positiveDuration(leaseRenewalDuration, DEFAULT_LEASE_RENEWAL_DURATION);
+    }
+
+    private void startLeaseRenewal(
+            TaskQueue.QueuedTask queuedTask,
+            Duration duration,
+            LeaseRenewal renewal) {
         Duration interval = positiveDuration(leaseRenewalInterval, DEFAULT_LEASE_RENEWAL_INTERVAL);
-        Duration duration = positiveDuration(leaseRenewalDuration, DEFAULT_LEASE_RENEWAL_DURATION);
-        LeaseRenewal renewal = new LeaseRenewal();
         long intervalMillis = Math.max(1L, interval.toMillis());
         ScheduledFuture<?> future = leaseRenewalScheduler().scheduleAtFixedRate(
                 () -> renewLease(queuedTask, duration, renewal),
@@ -548,7 +566,6 @@ public class TaskWorker {
                 intervalMillis,
                 TimeUnit.MILLISECONDS);
         renewal.setFuture(future);
-        return renewal;
     }
 
     private void renewLease(
@@ -566,8 +583,8 @@ public class TaskWorker {
             }
         } catch (RuntimeException error) {
             renewal.endRenewal();
-            if (renewal.stop()) {
-                LOG.warn("Task queue lease renewal failed for message {} leaseId={}: {}",
+            if (renewal.loseLease(error)) {
+                LOG.warn("Task queue lease renewal failed for message {} leaseId={}: {}; cancelling dispatch",
                         queuedTask.messageId(), queuedTask.leaseId(), errorSummary(error));
                 LOG.debug("Task queue lease renewal failure", error);
             }
@@ -577,15 +594,17 @@ public class TaskWorker {
         Cancellable cancellable = renewalRequest.subscribe().with(
                 renewed -> {
                     renewal.endRenewal();
-                    if (!Boolean.TRUE.equals(renewed) && renewal.stop()) {
-                        LOG.warn("Task queue lease renewal was rejected for message {} leaseId={}; task may be redelivered before this worker finishes",
+                    if (!Boolean.TRUE.equals(renewed)
+                            && renewal.loseLease(new IllegalStateException(
+                                    "Task queue lease renewal was rejected for message " + queuedTask.messageId()))) {
+                        LOG.warn("Task queue lease renewal was rejected for message {} leaseId={}; cancelling dispatch to prevent stale work from continuing",
                                 queuedTask.messageId(), queuedTask.leaseId());
                     }
                 },
                 error -> {
                     renewal.endRenewal();
-                    if (renewal.stop()) {
-                        LOG.warn("Task queue lease renewal failed for message {} leaseId={}: {}",
+                    if (renewal.loseLease(error)) {
+                        LOG.warn("Task queue lease renewal failed for message {} leaseId={}: {}; cancelling dispatch",
                                 queuedTask.messageId(), queuedTask.leaseId(), errorSummary(error));
                         LOG.debug("Task queue lease renewal failure", error);
                     }
@@ -812,12 +831,9 @@ public class TaskWorker {
         private final AtomicBoolean renewalInProgress = new AtomicBoolean();
         private final AtomicReference<ScheduledFuture<?>> future = new AtomicReference<>();
         private final AtomicReference<Cancellable> activeRenewal = new AtomicReference<>();
-
-        private static LeaseRenewal noop() {
-            LeaseRenewal renewal = new LeaseRenewal();
-            renewal.stop();
-            return renewal;
-        }
+        private final AtomicReference<Cancellable> dispatchSubscription = new AtomicReference<>();
+        private final AtomicReference<java.util.function.Consumer<Throwable>> leaseLostHandler =
+                new AtomicReference<>();
 
         private boolean isStopped() { return stopped.get(); }
         private boolean beginRenewal() {
@@ -835,13 +851,48 @@ public class TaskWorker {
             activeRenewal.set(cancellable);
             if (stopped.get()) cancellable.cancel();
         }
-        private boolean stop() {
-            if (!stopped.compareAndSet(false, true)) return false;
-            ScheduledFuture<?> scheduledFuture = future.getAndSet(null);
-            if (scheduledFuture != null) scheduledFuture.cancel(false);
-            Cancellable cancellable = activeRenewal.getAndSet(null);
-            if (cancellable != null) cancellable.cancel();
+        private void setDispatchSubscription(Cancellable cancellable) {
+            dispatchSubscription.set(cancellable);
+            if (stopped.get()) cancellable.cancel();
+        }
+        private void setLeaseLostHandler(java.util.function.Consumer<Throwable> handler) {
+            leaseLostHandler.set(handler);
+        }
+        private boolean loseLease(Throwable failure) {
+            if (!stopped.compareAndSet(false, true)) {
+                return false;
+            }
+            cancelRenewalWork();
+            Cancellable dispatch = dispatchSubscription.getAndSet(null);
+            if (dispatch != null) {
+                dispatch.cancel();
+            }
+            java.util.function.Consumer<Throwable> handler = leaseLostHandler.get();
+            if (handler != null) {
+                handler.accept(failure);
+            }
             return true;
+        }
+        private boolean stop() {
+            if (!stopped.compareAndSet(false, true)) {
+                return false;
+            }
+            cancelRenewalWork();
+            Cancellable dispatch = dispatchSubscription.getAndSet(null);
+            if (dispatch != null) {
+                dispatch.cancel();
+            }
+            return true;
+        }
+        private void cancelRenewalWork() {
+            ScheduledFuture<?> scheduledFuture = future.getAndSet(null);
+            if (scheduledFuture != null) {
+                scheduledFuture.cancel(false);
+            }
+            Cancellable cancellable = activeRenewal.getAndSet(null);
+            if (cancellable != null) {
+                cancellable.cancel();
+            }
         }
     }
 
