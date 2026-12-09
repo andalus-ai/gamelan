@@ -243,7 +243,7 @@ public class DefaultWorkflowEngineTest {
         NodeExecutionContext nodeExecutionContext = new FakeNodeExecutionContext(engineContext);
         NodeResult handled = NodeResult.success(Map.of("handled", true));
 
-        engine.extensionRegistry = new SingleHandlerRegistry(new NodeTypeHandler() {
+        engine = new DefaultWorkflowEngine(new SingleHandlerRegistry(new NodeTypeHandler() {
             @Override
             public String nodeType() {
                 return "INLINE";
@@ -254,7 +254,7 @@ public class DefaultWorkflowEngineTest {
                 executionOrder.add("HANDLER");
                 return handled;
             }
-        });
+        }));
 
         NodeResult result = engine.executeNode(nodeContext, nodeExecutionContext)
                 .subscribe().withSubscriber(UniAssertSubscriber.create())
