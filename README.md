@@ -59,6 +59,8 @@ flowchart TB
 
 See [Runtime modes and framework boundary](docs/architecture/runtime-modes.md) and [AGENTS.md](AGENTS.md).
 
+See the [roadmap](docs/ROADMAP.md) for what is planned for the embedded, standalone and distributed modes.
+
 ## Build
 
 The project targets Java 25. Quarkus 4 requires Java 21 or newer; Java 25 is the selected compiler target.
