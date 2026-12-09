@@ -185,7 +185,7 @@ class RedisTaskQueueMetadataTest {
                 " consumer-1 ",
                 17L,
                 Duration.ofSeconds(30),
-                "{\\"task\\":\\"replacement\\"}");
+                "{\"task\":\"replacement\"}");
 
         assertTrue(command.get(0).contains("XADD"));
         assertTrue(command.get(0).contains("XACK"));
@@ -197,7 +197,7 @@ class RedisTaskQueueMetadataTest {
         assertEquals("consumer-1", command.get(6));
         assertEquals("17", command.get(7));
         assertEquals("30000", command.get(8));
-        assertEquals("{\\"task\\":\\"replacement\\"}", command.get(9));
+        assertEquals("{\"task\":\"replacement\"}", command.get(9));
     }
 
     @Test

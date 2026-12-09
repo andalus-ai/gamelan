@@ -11,8 +11,7 @@ import tech.kayys.gamelan.engine.config.Configuration;
 /**
  * MicroProfile Config-backed implementation of the engine configuration SPI.
  *
- * <p>The engine core depends only on the portable configuration contract;
- * this adapter supplies the MicroProfile Config integration for CDI runtimes.</p>
+ * <p>This adapter belongs to the hosted runtime, not the portable engine core.</p>
  */
 @ApplicationScoped
 public class MicroProfileConfiguration implements Configuration {

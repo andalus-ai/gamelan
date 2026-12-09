@@ -12,6 +12,7 @@ plugins {
 }
 
 dependencies {
+    api("org.eclipse.microprofile.config:microprofile-config-api:3.1")
     api(project(":gamelan-engine-core"))
     api(project(":gamelan-engine-spi"))
     api(project(":gamelan-protocol-grpc"))

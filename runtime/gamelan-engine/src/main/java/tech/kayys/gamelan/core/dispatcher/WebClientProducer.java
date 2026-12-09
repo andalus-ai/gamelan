@@ -6,6 +6,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Produces;
 import jakarta.inject.Inject;
 
+/** Produces the Vert.x WebClient used by hosted runtime integrations. */
 @ApplicationScoped
 public class WebClientProducer {
 
