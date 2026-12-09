@@ -41,8 +41,9 @@
                             <rules>
                                 <bannedDependencies>
                                     <searchTransitive>true</searchTransitive>
-                                    <ignoredScopes><ignoredScope>test</ignoredScope></ignoredScopes>
+                                    <!-- BannedDependencies has no ignoredScopes option. -->
                                     <excludes>
+                                        <exclude>*:*:*:*:test</exclude>
                                         <exclude>io.quarkus:*</exclude>
                                         <exclude>io.vertx:*</exclude>
                                         <exclude>jakarta.enterprise:*</exclude>
