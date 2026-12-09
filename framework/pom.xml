@@ -24,6 +24,47 @@
         </dependencies>
     </dependencyManagement>
 
+    <build>
+        <plugins>
+            <!-- Transitional guard: report current violations without breaking builds. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <version>3.5.0</version>
+                <executions>
+                    <execution>
+                        <id>report-portable-framework-dependency-boundary</id>
+                        <phase>validate</phase>
+                        <goals><goal>enforce</goal></goals>
+                        <configuration>
+                            <fail>false</fail>
+                            <rules>
+                                <bannedDependencies>
+                                    <searchTransitive>true</searchTransitive>
+                                    <ignoredScopes><ignoredScope>test</ignoredScope></ignoredScopes>
+                                    <excludes>
+                                        <exclude>io.quarkus:*</exclude>
+                                        <exclude>io.vertx:*</exclude>
+                                        <exclude>jakarta.enterprise:*</exclude>
+                                        <exclude>jakarta.inject:*</exclude>
+                                        <exclude>org.eclipse.microprofile.config:*</exclude>
+                                        <exclude>org.eclipse.microprofile.openapi:*</exclude>
+                                        <exclude>org.eclipse.microprofile.reactive.messaging:*</exclude>
+                                    </excludes>
+                                    <message>
+                                        Portable framework modules must not depend on Quarkus,
+                                        Vert.x, CDI, or MicroProfile runtime APIs. See
+                                        docs/architecture/dependency-boundaries.md.
+                                    </message>
+                                </bannedDependencies>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
     <modules>
         <module>gamelan-engine-spi</module>
         <module>gamelan-plugin-spi</module>
