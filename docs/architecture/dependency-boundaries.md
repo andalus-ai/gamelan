@@ -36,8 +36,8 @@ The repository dependency declarations show at least these known violations:
 
 | Module | Dependency family | Intended follow-up |
 |---|---|---|
-| `gamelan-engine-core` | Quarkus Arc and Quarkus Vert.x | Remaining framework-core integrations still require extraction; the CDI bootstrap and Vert.x WebClient producer have been relocated to `runtime/gamelan-engine` |
-| `gamelan-engine-core` | MicroProfile Config | The MicroProfile-backed `Configuration` adapter has been relocated to `runtime/gamelan-engine`; the portable `Configuration` contract remains in the framework |
+| `gamelan-engine-core` | Quarkus Arc and Quarkus Vert.x | Remaining execution and integration classes still require extraction; CDI startup, engine-context assembly, plugin configuration/registry producers, filesystem plugin loading, and the Vert.x WebClient producer have been relocated to `runtime/gamelan-engine` |
+| `gamelan-engine-core` | MicroProfile Config | The MicroProfile-backed `Configuration` adapter and CDI-bound `PluginConfig` have been relocated to `runtime/gamelan-engine`; the portable `Configuration` contract remains in the framework |
 | `gamelan-engine-spi` | CDI API and Jakarta Inject | Remove container annotations from portable SPI or isolate optional integration API |
 | `gamelan-engine-spi` | MicroProfile OpenAPI | Move API documentation annotations to runtime/resource adapters |
 
@@ -50,13 +50,17 @@ remote SDKs.
 
 ## R1 extraction progress
 
-The first R1 extraction moves three hosting-only classes out of `framework/gamelan-engine-core`:
+R1 extraction has started moving hosting-only classes out of `framework/gamelan-engine-core`:
 
 - `EngineBootstrap` (CDI lifecycle startup)
+- `DefaultEngineContext` (CDI-backed engine dependency assembly and plugin startup)
+- `PluginRegistryProducer` (CDI registry producer)
+- `PluginConfig` (MicroProfile Config injection adapter)
+- `FilePluginLoader` (filesystem/JAR discovery adapter)
 - `WebClientProducer` (Vert.x WebClient production)
 - `MicroProfileConfiguration` (MicroProfile Config adapter)
 
-Their package names are preserved for source compatibility, but their implementation now ships from the Quarkus runtime module. This is an incremental relocation only: `gamelan-engine-core` still has other Quarkus/CDI/Vert.x dependencies and is not yet plain-JVM portable. The next slices must inventory and extract the remaining container-bound types before removing those dependencies.
+Their package names are preserved for source compatibility, but their implementation now ships from the Quarkus runtime module. This remains an incremental relocation: `gamelan-engine-core` still declares Quarkus Arc, Quarkus Vert.x, and other runtime dependencies; classes such as `DefaultWorkflowEngine` still contain CDI annotations. The next slices must remove container annotations from framework implementations and introduce explicit portable construction before the framework dependency declarations can be removed.
 
 ## Graduation to blocking enforcement
 
