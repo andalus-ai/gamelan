@@ -19,7 +19,7 @@ final class RedisTaskQueueScripts {
     private static final String RENEW_LEASE = load("/redis/task-queue-renew.lua");
     private static final String ACKNOWLEDGE_UNFENCED = load("/redis/task-queue-acknowledge-unfenced.lua");
     private static final String ALLOCATE_FENCING_TOKEN = load("/redis/task-queue-allocate-fencing-token.lua");
-    private static final String ACKNOWLEDGE_FENCED = load("/redis/task-queue-acknowledge-fenced.lua");
+    private static final String DEFER_FENCED = load("/redis/task-queue-defer-fenced.lua");
     private static final String RENEW_FENCED = load("/redis/task-queue-renew-fenced.lua");
     private static final String DEFER_FENCED = load("/redis/task-queue-defer-fenced.lua");
 
@@ -132,6 +132,14 @@ final class RedisTaskQueueScripts {
                 requireText(consumerName, "consumerName"),
                 requireToken(fencingToken),
                 Long.toString(maxIdle.toMillis()));
+    }
+
+    static String deferFencedScript() {
+        return DEFER_FENCED;
+    }
+
+    static String acknowledgeUnfencedScript() {
+        return ACKNOWLEDGE_UNFENCED;
     }
 
     static String acknowledgeFencedScript() {
