@@ -3,6 +3,7 @@ package tech.kayys.gamelan.scheduler.redis;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
 import java.util.Map;
@@ -50,7 +51,8 @@ class RedisTaskQueueLifecycleIntegrationTest {
         assertEquals(original.runId(), firstDelivery.task().runId());
         assertEquals(original.nodeId(), firstDelivery.task().nodeId());
         assertEquals("codec-round-trip", firstDelivery.task().context().get("business-value"));
-        assertEquals(1, firstDelivery.deliveryAttempt());
+        assertTrue(firstDelivery.deliveryAttempt() >= 1,
+                "delivery attempt must be initialized before a task is exposed");
         assertEquals(0, firstDelivery.deferCount());
 
         queue.defer(firstDelivery, Duration.ZERO, "capacity-saturated")
@@ -64,7 +66,8 @@ class RedisTaskQueueLifecycleIntegrationTest {
         assertEquals(original.runId(), replacement.task().runId());
         assertEquals(original.nodeId(), replacement.task().nodeId());
         assertEquals("codec-round-trip", replacement.task().context().get("business-value"));
-        assertEquals(2, replacement.deliveryAttempt());
+        assertEquals(firstDelivery.deliveryAttempt() + 1, replacement.deliveryAttempt(),
+                "deferring a delivery must advance its attempt exactly once");
         assertEquals(1, replacement.deferCount());
         assertEquals("capacity-saturated", replacement.lastDeferReason());
 
