@@ -6,12 +6,17 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 
 import jakarta.inject.Inject;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import io.quarkus.redis.datasource.ReactiveRedisDataSource;
+import io.quarkus.redis.datasource.stream.XGroupCreateArgs;
+import io.vertx.mutiny.redis.client.RedisAPI;
 import io.quarkus.test.common.QuarkusTestResource;
 import io.quarkus.test.junit.QuarkusTest;
 
@@ -31,6 +36,26 @@ class RedisTaskQueueLifecycleIntegrationTest {
 
     @Inject
     RedisTaskQueue queue;
+
+    @Inject
+    RedisAPI redisApi;
+
+    @Inject
+    ReactiveRedisDataSource redis;
+
+    @BeforeEach
+    void resetConnectedRedisDatabase() {
+        // Reset the exact Redis connection used by the application, rather than
+        // relying only on the Testcontainers-side endpoint being the configured one.
+        redisApi.send(List.of("FLUSHDB")).await().atMost(Duration.ofSeconds(10));
+        redis.stream(String.class, String.class, NodeExecutionTask.class)
+                .xgroupCreate(
+                        RedisTaskQueue.STREAM_KEY,
+                        RedisTaskQueue.GROUP_NAME,
+                        "0",
+                        new XGroupCreateArgs().mkstream())
+                .await().atMost(Duration.ofSeconds(10));
+    }
 
     @Test
     void enqueueConsumeDeferAndConsumeReplacementUsesConfiguredRedisCodec() {
