@@ -60,7 +60,7 @@ R1 extraction has started moving hosting-only classes out of `framework/gamelan-
 - `WebClientProducer` (Vert.x WebClient production)
 - `MicroProfileConfiguration` (MicroProfile Config adapter)
 
-Their package names are preserved for source compatibility, but their implementation now ships from the Quarkus runtime module. This remains an incremental relocation: `gamelan-engine-core` still declares Quarkus Arc, Quarkus Vert.x, and other runtime dependencies; classes such as `DefaultWorkflowEngine` still contain CDI annotations. The next slices must remove container annotations from framework implementations and introduce explicit portable construction before the framework dependency declarations can be removed.
+Their package names are preserved for source compatibility, but their implementation now ships from the Quarkus runtime module. This remains an incremental relocation: `gamelan-engine-core` still declares Quarkus Arc, Quarkus Vert.x, and other runtime dependencies; classes such as `DefaultWorkflowEngine` still contain CDI annotations. The next slices must remove the remaining container annotations from framework implementations and introduce explicit portable construction before the framework dependency declarations can be removed.
 
 ## Graduation to blocking enforcement
 
