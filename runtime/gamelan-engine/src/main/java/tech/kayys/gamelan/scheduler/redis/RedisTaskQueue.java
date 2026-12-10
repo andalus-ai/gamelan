@@ -38,6 +38,9 @@ import tech.kayys.gamelan.scheduler.TaskQueueMetadata;
 @ApplicationScoped
 @jakarta.enterprise.inject.Alternative
 @jakarta.annotation.Priority(1)
+// An enabled alternative beats every other TaskQueue, so without this guard a standalone runtime (scheduler mode "local", file or in-memory
+// queue) still wired Redis and tried to reach it at startup. The mode is a build-time property: the distributed runtime sets it to "redis".
+@io.quarkus.arc.properties.IfBuildProperty(name = "gamelan.scheduler.mode", stringValue = "redis")
 public class RedisTaskQueue implements TaskQueue {
 
     private static final Logger LOG = LoggerFactory.getLogger(RedisTaskQueue.class);
