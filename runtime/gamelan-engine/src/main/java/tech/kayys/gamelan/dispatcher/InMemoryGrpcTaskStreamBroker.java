@@ -64,15 +64,14 @@ public class InMemoryGrpcTaskStreamBroker implements GrpcTaskStreamBroker {
                 return;
             }
 
+            taskContexts.put(taskId, effectiveContext);
             ExecutorInbox inbox = inbox(executorId);
             boolean accepted = inbox.enqueue(new StreamedTask(taskId, task, effectiveContext));
-            if (accepted) {
-                taskContexts.put(taskId, effectiveContext);
-            }
             if (accepted) {
                 LOG.debug("Assigned gRPC stream task {} to executor {}", taskId, executorId);
             } else {
                 taskOwners.remove(taskId, executorId);
+                taskContexts.remove(taskId, effectiveContext);
                 LOG.debug("Skipped duplicate gRPC stream task {} for executor {}", taskId, executorId);
             }
         });
@@ -94,15 +93,7 @@ public class InMemoryGrpcTaskStreamBroker implements GrpcTaskStreamBroker {
 
     @Override
     public Uni<Void> verifyOwnership(String executorId, String taskId) {
-        if (taskId == null || taskId.isBlank()) {
-            return Uni.createFrom().voidItem();
-        }
-        return Uni.createFrom().voidItem().invoke(() -> {
-            String owner = taskOwners.get(taskId);
-            if (owner != null) {
-                requireOwner(executorId, owner);
-            }
-        });
+        return verifyOwnership(executorId, taskId, DispatchContext.unfenced());
     }
 
     @Override
