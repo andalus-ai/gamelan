@@ -241,7 +241,7 @@ class RedisTaskQueueMetadataTest {
         assertEquals(keyspace.delayedIndexKey(), defer.get(4));
         assertEquals(keyspace.delayedPayloadKey(), defer.get(5));
         assertEquals(keyspace.consumerGroup(), defer.get(6));
-        assertEquals("exact-payload", defer.get(13));
+        assertEquals("  exact-payload  ", defer.get(13));
 
         List<String> promote = RedisTaskQueueScripts.promoteDelayedCommand(
                 keyspace, 1_900_000_000_000L, 25);
