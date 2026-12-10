@@ -35,6 +35,7 @@ public class InMemoryGrpcTaskStreamBroker implements GrpcTaskStreamBroker {
 
     private final ConcurrentMap<String, ExecutorInbox> inboxes = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, String> taskOwners = new ConcurrentHashMap<>();
+    private final ConcurrentMap<String, DispatchContext> taskContexts = new ConcurrentHashMap<>();
 
     @ConfigProperty(name = "gamelan.grpc.task-stream.in-memory.ack-timeout", defaultValue = "5m")
     Duration ackTimeout = DEFAULT_ACK_TIMEOUT;
@@ -43,7 +44,13 @@ public class InMemoryGrpcTaskStreamBroker implements GrpcTaskStreamBroker {
 
     @Override
     public Uni<Void> assign(String executorId, NodeExecutionTask task) {
+        return assign(executorId, task, DispatchContext.unfenced());
+    }
+
+    @Override
+    public Uni<Void> assign(String executorId, NodeExecutionTask task, DispatchContext context) {
         Objects.requireNonNull(task, "task cannot be null");
+        DispatchContext effectiveContext = context != null ? context : DispatchContext.unfenced();
         if (executorId == null || executorId.isBlank()) {
             return Uni.createFrom().failure(new IllegalArgumentException("executorId cannot be blank"));
         }
@@ -58,7 +65,10 @@ public class InMemoryGrpcTaskStreamBroker implements GrpcTaskStreamBroker {
             }
 
             ExecutorInbox inbox = inbox(executorId);
-            boolean accepted = inbox.enqueue(new StreamedTask(taskId, task));
+            boolean accepted = inbox.enqueue(new StreamedTask(taskId, task, effectiveContext));
+            if (accepted) {
+                taskContexts.put(taskId, effectiveContext);
+            }
             if (accepted) {
                 LOG.debug("Assigned gRPC stream task {} to executor {}", taskId, executorId);
             } else {
@@ -96,7 +106,23 @@ public class InMemoryGrpcTaskStreamBroker implements GrpcTaskStreamBroker {
     }
 
     @Override
+    public Uni<Void> verifyOwnership(String executorId, String taskId, DispatchContext context) {
+        return Uni.createFrom().voidItem().invoke(() -> {
+            String owner = taskOwners.get(taskId);
+            if (owner != null) {
+                requireOwner(executorId, owner);
+                requireContext(taskId, context);
+            }
+        });
+    }
+
+    @Override
     public Uni<Void> acknowledge(String executorId, String taskId) {
+        return acknowledge(executorId, taskId, DispatchContext.unfenced());
+    }
+
+    @Override
+    public Uni<Void> acknowledge(String executorId, String taskId, DispatchContext context) {
         if (taskId == null || taskId.isBlank()) {
             return Uni.createFrom().voidItem();
         }
@@ -106,6 +132,7 @@ public class InMemoryGrpcTaskStreamBroker implements GrpcTaskStreamBroker {
                 return;
             }
             requireOwner(executorId, owner);
+            requireContext(taskId, context);
             ExecutorInbox inbox = inboxes.get(owner);
             if (inbox != null) {
                 inbox.acknowledge(taskId);
@@ -115,6 +142,11 @@ public class InMemoryGrpcTaskStreamBroker implements GrpcTaskStreamBroker {
 
     @Override
     public Uni<Void> complete(String executorId, String taskId) {
+        return complete(executorId, taskId, DispatchContext.unfenced());
+    }
+
+    @Override
+    public Uni<Void> complete(String executorId, String taskId, DispatchContext context) {
         if (taskId == null || taskId.isBlank()) {
             return Uni.createFrom().voidItem();
         }
@@ -124,17 +156,27 @@ public class InMemoryGrpcTaskStreamBroker implements GrpcTaskStreamBroker {
                 return;
             }
             requireOwner(executorId, owner);
+            requireContext(taskId, context);
             ExecutorInbox inbox = inboxes.get(owner);
             if (inbox != null) {
                 inbox.complete(taskId);
             }
             taskOwners.remove(taskId, owner);
+            taskContexts.remove(taskId);
         });
     }
 
     private void requireOwner(String executorId, String owner) {
         if (executorId == null || executorId.isBlank() || !owner.equals(executorId)) {
             throw new SecurityException("Executor does not own the streamed task");
+        }
+    }
+
+    private void requireContext(String taskId, DispatchContext supplied) {
+        DispatchContext expected = taskContexts.getOrDefault(taskId, DispatchContext.unfenced());
+        DispatchContext actual = supplied != null ? supplied : DispatchContext.unfenced();
+        if (!expected.equals(actual)) {
+            throw new SecurityException("Streamed task queue ownership metadata is missing or stale");
         }
     }
 
