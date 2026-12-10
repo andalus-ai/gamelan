@@ -23,6 +23,11 @@ jobs:
       - name: Lint protocol definitions
         run: buf lint --config buf.yaml
 
+      - name: Fetch base branch for compatibility check
+        env:
+          BASE_BRANCH: ${{ github.base_ref }}
+        run: git fetch origin "${BASE_BRANCH}:refs/heads/${BASE_BRANCH}"
+
       - name: Check protobuf wire compatibility
         env:
           BASE_BRANCH: ${{ github.base_ref }}
