@@ -234,7 +234,7 @@ class RedisTaskQueueMetadataTest {
                 Duration.ofSeconds(30),
                 1_900_000_000_000L,
                 "delayed-1",
-                "exact-payload");
+                "  exact-payload  ");
         assertEquals("4", defer.get(1));
         assertEquals(keyspace.streamKey(), defer.get(2));
         assertEquals(keyspace.fencingKey(), defer.get(3));
