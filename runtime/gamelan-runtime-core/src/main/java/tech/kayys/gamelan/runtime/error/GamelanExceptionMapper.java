@@ -2,6 +2,9 @@ package tech.kayys.gamelan.runtime.error;
 
 import java.time.Instant;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.ext.ExceptionMapper;
@@ -11,6 +14,8 @@ import tech.kayys.gamelan.engine.error.ErrorResponse;
 
 @Provider
 public class GamelanExceptionMapper implements ExceptionMapper<Throwable> {
+
+    private static final Logger LOG = LoggerFactory.getLogger(GamelanExceptionMapper.class);
 
     @Override
     public Response toResponse(Throwable exception) {
@@ -30,6 +35,10 @@ public class GamelanExceptionMapper implements ExceptionMapper<Throwable> {
 
         ErrorResponse response = ErrorResponse.fromException(exception);
         int status = response.getHttpStatus();
+        if (status >= 500) {
+            // The response body stays generic on purpose; without this line a 500 leaves no trace of its cause.
+            LOG.error("Unhandled exception mapped to HTTP {} ({})", status, response.getErrorCode(), exception);
+        }
         return Response.status(status).entity(response).build();
     }
 }
