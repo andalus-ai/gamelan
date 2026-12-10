@@ -25,7 +25,7 @@ public interface TaskDispatcher {
      */
     default Uni<Void> dispatch(NodeExecutionTask task, ExecutorInfo executor, DispatchContext context) {
         DispatchContext effectiveContext = context != null ? context : DispatchContext.unfenced();
-        if (effectiveContext.hasFencingToken()) {
+        if (effectiveContext.fenced()) {
             return Uni.createFrom().failure(new UnsupportedOperationException(
                     "Dispatcher " + getClass().getName()
                             + " does not support queue fencing metadata; refusing fenced task dispatch"));
