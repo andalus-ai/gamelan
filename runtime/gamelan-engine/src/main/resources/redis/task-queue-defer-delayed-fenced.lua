@@ -6,6 +6,36 @@
 -- ARGV[5] = maximum permitted PEL idle time in milliseconds
 -- ARGV[6] = due-at epoch milliseconds; ARGV[7] = unique delayed record ID
 -- ARGV[8] = exact serialized task payload
+local function keyType(key)
+    local result = redis.call('TYPE', key)
+    if type(result) == 'table' then return result.ok end
+    return result
+end
+local function hasType(key, expected)
+    local actual = keyType(key)
+    return actual == 'none' or actual == expected
+end
+local function validInteger(value, minimum)
+    local number = tonumber(value)
+    return number and number == number and number < math.huge
+        and number >= minimum and number == math.floor(number)
+end
+
+-- Validate every key before the first write. Redis scripts are atomic with respect
+-- to interleaving, but Redis does not roll back earlier writes after a runtime error.
+if keyType(KEYS[1]) ~= 'stream' then return 0 end
+if not hasType(KEYS[2], 'hash') then return redis.error_reply('fencing key must be a hash') end
+if not hasType(KEYS[3], 'zset') then return redis.error_reply('delayed index key must be a sorted set') end
+if not hasType(KEYS[4], 'hash') then return redis.error_reply('delayed payload key must be a hash') end
+if not validInteger(ARGV[5], 1) then return redis.error_reply('maximum PEL idle time must be a positive integer') end
+if not validInteger(ARGV[6], 0) then return redis.error_reply('due-at time must be a non-negative integer') end
+if ARGV[3] == '' or ARGV[4] == '' or ARGV[2] == '' then
+    return redis.error_reply('entry ID, consumer, and fencing token must be non-empty')
+end
+if ARGV[7] == '' or ARGV[8] == '' then
+    return redis.error_reply('delayed record ID and payload must be non-empty')
+end
+
 local pending = redis.call('XPENDING', KEYS[1], ARGV[1], ARGV[2], ARGV[2], 1)
 if not pending or #pending == 0 then return 0 end
 local entry = pending[1]
@@ -18,8 +48,7 @@ if not currentToken or currentToken ~= ARGV[4] then return 0 end
 local idle = tonumber(entry[3])
 local maxIdle = tonumber(ARGV[5])
 local dueAt = tonumber(ARGV[6])
-if not idle or not maxIdle or idle >= maxIdle or not dueAt then return 0 end
-if ARGV[7] == '' or ARGV[8] == '' then return redis.error_reply('delayed record ID and payload must be non-empty') end
+if not idle or idle ~= idle or idle >= math.huge or idle >= maxIdle then return 0 end
 if redis.call('ZSCORE', KEYS[3], ARGV[7]) or redis.call('HEXISTS', KEYS[4], ARGV[7]) == 1 then
     return redis.error_reply('delayed record ID collision')
 end
