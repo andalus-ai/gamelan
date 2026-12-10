@@ -3,6 +3,7 @@ package tech.kayys.gamelan.runtime.resource;
 import java.util.List;
 import java.util.Map;
 
+import io.smallrye.common.annotation.Blocking;
 import io.smallrye.mutiny.Uni;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.Consumes;
@@ -32,6 +33,9 @@ import tech.kayys.gamelan.engine.workflow.WorkflowRunSnapshot;
 @Path("/api/v1/workflow-runs")
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
+// The file and in-memory run repositories lock and then await() inside the lock, which Mutiny refuses on an event-loop thread
+// ("The current thread cannot be blocked"). Run these endpoints on worker threads.
+@Blocking
 public class WorkflowRunResource {
 
     @Inject

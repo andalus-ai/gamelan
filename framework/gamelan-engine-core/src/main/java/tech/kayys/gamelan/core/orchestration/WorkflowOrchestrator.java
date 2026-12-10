@@ -11,9 +11,7 @@ import jakarta.inject.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import io.quarkus.vertx.ConsumeEvent;
 import io.smallrye.mutiny.Uni;
-import io.vertx.core.json.JsonObject;
 import tech.kayys.gamelan.core.engine.WorkflowEngine;
 import tech.kayys.gamelan.core.node.DefaultNodeExecutionContext;
 import tech.kayys.gamelan.engine.context.EngineContext;
@@ -76,7 +74,6 @@ public class WorkflowOrchestrator {
         /**
          * Listens to workflow run updates and triggers node execution
          */
-        @ConsumeEvent(WorkflowRunUpdateEvent.ADDRESS)
         public Uni<Void> onWorkflowRunUpdated(Object payload) {
                 Optional<RunUpdateSignal> signal = decodeRunUpdate(payload);
                 if (signal.isEmpty()) {
@@ -183,9 +180,6 @@ public class WorkflowOrchestrator {
                 if (payload instanceof WorkflowRunUpdateEvent event) {
                         return Optional.of(new RunUpdateSignal(event.workflowRunId(), event.tenant()));
                 }
-                if (payload instanceof JsonObject json) {
-                        return decodeRunUpdate(json);
-                }
                 if (payload instanceof String runIdValue) {
                         return decodeLegacyRunId(runIdValue);
                 }
@@ -196,27 +190,6 @@ public class WorkflowOrchestrator {
                                         payload.getClass().getName());
                 }
                 return Optional.empty();
-        }
-
-        private Optional<RunUpdateSignal> decodeRunUpdate(JsonObject payload) {
-                if (payload == null || payload.isEmpty()) {
-                        LOG.warn("Ignoring empty workflow run update");
-                        return Optional.empty();
-                }
-                try {
-                        // Read the event's wire fields explicitly. JsonObject.mapTo(record)
-                        // depends on the process-wide Vert.x Jackson codec configuration,
-                        // which is not guaranteed in plain unit tests or embedded hosts.
-                        WorkflowRunUpdateEvent event = new WorkflowRunUpdateEvent(
-                                        payload.getString("runId"),
-                                        payload.getString("tenantId"),
-                                        payload.getString("reason"));
-                        return Optional.of(new RunUpdateSignal(event.workflowRunId(), event.tenant()));
-                } catch (RuntimeException error) {
-                        LOG.warn("Ignoring malformed workflow run update: {}", error.getMessage());
-                        LOG.debug("Malformed workflow run update payload={}", payload.encode(), error);
-                        return Optional.empty();
-                }
         }
 
         private Optional<RunUpdateSignal> decodeLegacyRunId(String runIdValue) {
