@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 
 import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
+import tech.kayys.gamelan.dispatcher.DispatchContext;
 import tech.kayys.gamelan.dispatcher.TaskDispatcherAggregator;
 import tech.kayys.gamelan.engine.executor.ExecutorInfo;
 import tech.kayys.gamelan.engine.node.NodeExecutionTask;
@@ -541,7 +542,10 @@ class TaskWorkerTest {
         CountDownLatch dispatchTerminated = new CountDownLatch(1);
         TaskDispatcherAggregator dispatcher = new TaskDispatcherAggregator() {
             @Override
-            public Uni<Void> dispatch(NodeExecutionTask task, ExecutorInfo executor) {
+            public Uni<Void> dispatch(
+                    NodeExecutionTask task,
+                    ExecutorInfo executor,
+                    DispatchContext context) {
                 return Uni.createFrom().emitter(emitter -> {
                     dispatchStarted.countDown();
                     emitter.onTermination(dispatchTerminated::countDown);
