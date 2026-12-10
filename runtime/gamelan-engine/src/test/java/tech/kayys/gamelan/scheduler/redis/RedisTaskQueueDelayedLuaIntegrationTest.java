@@ -102,6 +102,43 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
         assertEquals("0", redis("HLEN", DELAYED_PAYLOAD).trim());
     }
 
+
+    @Test
+    void deferPreflightsKeyTypesBeforeWritingAnyDelayedState() throws Exception {
+        String id = addAndDeliver("consumer-a");
+        redis("HSET", FENCING, id, "31");
+        redis("SET", DELAYED_PAYLOAD, "wrong-type");
+
+        assertTrue(redisError(() -> defer(id, "consumer-a", "31", "record-type", "payload", "5000", "9000")));
+        assertEquals("0", redis("ZCARD", DELAYED_INDEX).trim());
+        assertEquals("1", pendingCount());
+        assertEquals("wrong-type", redis("GET", DELAYED_PAYLOAD).trim());
+    }
+
+    @Test
+    void promotionPreflightsAllKeyTypesBeforePromotingAnyRecord() throws Exception {
+        redis("HSET", DELAYED_PAYLOAD, "record-1", "payload-1", "record-2", "payload-2");
+        redis("ZADD", DELAYED_INDEX, "100", "record-1", "100", "record-2");
+        redis("SET", STREAM, "wrong-type");
+
+        assertTrue(redisError(() -> promote("100", "10")));
+        assertEquals("2", redis("ZCARD", DELAYED_INDEX).trim());
+        assertEquals("2", redis("HLEN", DELAYED_PAYLOAD).trim());
+        assertEquals("wrong-type", redis("GET", STREAM).trim());
+    }
+
+    @Test
+    void promotionRejectsInvalidOrUnboundedArgumentsWithoutMutation() throws Exception {
+        redis("HSET", DELAYED_PAYLOAD, "record-1", "payload-1");
+        redis("ZADD", DELAYED_INDEX, "100", "record-1");
+
+        assertTrue(redisError(() -> promote("-1", "10")));
+        assertTrue(redisError(() -> promote("100", "10001")));
+        assertEquals("1", redis("ZCARD", DELAYED_INDEX).trim());
+        assertEquals("1", redis("HLEN", DELAYED_PAYLOAD).trim());
+        assertEquals("0", redis("XLEN", STREAM).trim());
+    }
+
     private String defer(
             String id, String consumer, String token, String recordId,
             String payload, String maxIdle, String dueAt) throws Exception {
@@ -121,6 +158,20 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
         String id = redis("XADD", STREAM, "*", "payload", "original-payload").trim();
         redis("XREADGROUP", "GROUP", GROUP, consumer, "COUNT", "1", "STREAMS", STREAM, ">");
         return id;
+    }
+
+    private boolean redisError(ThrowingRedisCall call) throws Exception {
+        try {
+            call.run();
+            return false;
+        } catch (AssertionError error) {
+            return error.getMessage() != null && error.getMessage().contains("ERR");
+        }
+    }
+
+    @FunctionalInterface
+    private interface ThrowingRedisCall {
+        String run() throws Exception;
     }
 
     private String pendingCount() throws Exception {
