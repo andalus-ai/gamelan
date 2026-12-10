@@ -3,6 +3,7 @@ package tech.kayys.gamelan.core.orchestration;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Produces;
 
+import tech.kayys.gamelan.core.engine.WorkflowEngine;
 import tech.kayys.gamelan.engine.context.EngineContext;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRepository;
 import tech.kayys.gamelan.engine.saga.CompensationService;
