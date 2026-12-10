@@ -19,6 +19,7 @@ jobs:
         uses: bufbuild/buf-setup-action@v1
         with:
           version: 1.50.0
+          github_token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Lint protocol definitions
         run: buf lint --config buf.yaml
@@ -31,6 +32,4 @@ jobs:
       - name: Check protobuf wire compatibility
         env:
           BASE_BRANCH: ${{ github.base_ref }}
-        run: |
-          git branch "${BASE_BRANCH}" "origin/${BASE_BRANCH}"
-          buf breaking --against ".git#branch=${BASE_BRANCH}"
+        run: buf breaking --against ".git#branch=${BASE_BRANCH}"
