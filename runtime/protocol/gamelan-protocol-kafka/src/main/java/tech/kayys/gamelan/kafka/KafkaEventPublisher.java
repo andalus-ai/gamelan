@@ -1,6 +1,5 @@
 package tech.kayys.gamelan.kafka;
 
-import static jakarta.interceptor.Interceptor.Priority.APPLICATION;
 
 import java.time.Instant;
 import java.util.HashMap;
@@ -9,8 +8,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
-import jakarta.annotation.Priority;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.inject.Alternative;
 import jakarta.inject.Inject;
 
 import org.eclipse.microprofile.reactive.messaging.Channel;
@@ -34,7 +33,10 @@ import tech.kayys.gamelan.engine.workflow.WorkflowRunId;
 /**
  * Publishes workflow domain events to Kafka for distributed runtime profiles.
  */
-@Priority(APPLICATION + 10)
+// An alternative WITHOUT a @Priority: it is enabled only where a runtime selects it with quarkus.arc.selected-alternatives (the distributed and
+// production configs already do). As a plain bean with a priority it was always present, because gamelan-engine depends on this module, and it
+// made EventPublisher ambiguous against DefaultEventPublisher in every runtime, standalone included.
+@Alternative
 @ApplicationScoped
 public class KafkaEventPublisher implements EventPublisher {
 

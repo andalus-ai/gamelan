@@ -366,7 +366,11 @@ final class RuntimeCapabilityHealthClassifier {
                     firstEventPublisherImplementation(availablePublishers),
                     "Runtime capability contract " + contract.name()
                             + " requires an event publisher using a " + expectedToken
-                            + " implementation."));
+                            + " implementation; available: "
+                            + availablePublishers.stream()
+                                    .map(EventPublisherDiagnostics::implementation)
+                                    .toList()
+                            + "."));
         }
     }
 
