@@ -38,6 +38,7 @@ import tech.kayys.gamelan.engine.executor.ExecutorPlacementRequirements;
 import tech.kayys.gamelan.registry.ExecutorRegistryService;
 import tech.kayys.gamelan.registry.ExecutorSelectionRequest;
 import tech.kayys.gamelan.registry.ExecutorSelectionReport;
+import tech.kayys.gamelan.dispatcher.DispatchContext;
 import tech.kayys.gamelan.dispatcher.TaskDispatcherAggregator;
 
 /**
@@ -507,7 +508,9 @@ public class TaskWorker {
             ExecutorInfo executor) {
         final Uni<Void> dispatch;
         try {
-            dispatch = taskDispatcher.dispatch(task, executor);
+            dispatch = taskDispatcher.dispatch(task, executor, new DispatchContext(
+                    queuedTask.leaseId(),
+                    queuedTask.fencingToken()));
             if (dispatch == null) {
                 return Uni.createFrom().failure(new IllegalStateException(
                         "Task dispatcher returned null dispatch result"));

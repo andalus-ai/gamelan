@@ -19,6 +19,15 @@ public interface TaskDispatcher {
     Uni<Void> dispatch(NodeExecutionTask task, ExecutorInfo executor);
 
     /**
+     * Dispatch with queue ownership metadata. Legacy dispatchers remain source and
+     * binary compatible; transports that can carry fencing metadata should override
+     * this method and forward the context to the executor.
+     */
+    default Uni<Void> dispatch(NodeExecutionTask task, ExecutorInfo executor, DispatchContext context) {
+        return dispatch(task, executor);
+    }
+
+    /**
      * Check if this dispatcher supports the given executor
      *
      * @param executor the executor information

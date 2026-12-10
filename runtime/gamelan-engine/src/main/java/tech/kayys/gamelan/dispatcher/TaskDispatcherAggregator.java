@@ -51,6 +51,11 @@ public class TaskDispatcherAggregator implements TaskDispatcher {
 
     @Override
     public Uni<Void> dispatch(NodeExecutionTask task, ExecutorInfo executor) {
+        return dispatch(task, executor, DispatchContext.unfenced());
+    }
+
+    @Override
+    public Uni<Void> dispatch(NodeExecutionTask task, ExecutorInfo executor, DispatchContext context) {
         if (task == null) {
             return dispatchFailure(ErrorCode.DISPATCHER_INVALID_REQUEST, "NodeExecutionTask cannot be null");
         }
@@ -85,7 +90,7 @@ public class TaskDispatcherAggregator implements TaskDispatcher {
 
         // Apply circuit breaker to the dispatch operation
         try {
-            Uni<Void> dispatch = selectedDispatcher.get().dispatch(task, executor);
+            Uni<Void> dispatch = selectedDispatcher.get().dispatch(task, executor, context != null ? context : DispatchContext.unfenced());
             if (dispatch == null) {
                 return dispatchFailure(
                         ErrorCode.DISPATCHER_BAD_RESPONSE,
