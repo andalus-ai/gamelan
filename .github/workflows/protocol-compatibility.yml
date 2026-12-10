@@ -21,7 +21,7 @@ jobs:
           version: 1.50.0
 
       - name: Lint protocol definitions
-        run: buf lint
+        run: buf lint --config buf.yaml
 
       - name: Check protobuf wire compatibility
         env:
