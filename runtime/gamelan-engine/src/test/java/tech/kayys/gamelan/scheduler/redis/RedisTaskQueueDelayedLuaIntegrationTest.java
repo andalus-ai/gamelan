@@ -162,10 +162,11 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
 
     private boolean redisError(ThrowingRedisCall call) throws Exception {
         try {
-            call.run();
-            return false;
+            String response = call.run();
+            return response.startsWith("ERR ") || response.contains("WRONGTYPE");
         } catch (AssertionError error) {
-            return error.getMessage() != null && error.getMessage().contains("ERR");
+            return error.getMessage() != null
+                    && (error.getMessage().contains("ERR") || error.getMessage().contains("WRONGTYPE"));
         }
     }
 
