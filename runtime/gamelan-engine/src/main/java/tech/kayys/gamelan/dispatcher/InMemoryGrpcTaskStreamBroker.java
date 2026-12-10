@@ -103,6 +103,8 @@ public class InMemoryGrpcTaskStreamBroker implements GrpcTaskStreamBroker {
             if (owner != null) {
                 requireOwner(executorId, owner);
                 requireContext(taskId, context);
+            } else if (context != null && context.fenced()) {
+                throw new SecurityException("Fenced streamed task assignment no longer exists");
             }
         });
     }
@@ -120,6 +122,9 @@ public class InMemoryGrpcTaskStreamBroker implements GrpcTaskStreamBroker {
         return Uni.createFrom().voidItem().invoke(() -> {
             String owner = taskOwners.get(taskId);
             if (owner == null) {
+                if (context != null && context.fenced()) {
+                    throw new SecurityException("Fenced streamed task assignment no longer exists");
+                }
                 return;
             }
             requireOwner(executorId, owner);
@@ -144,6 +149,9 @@ public class InMemoryGrpcTaskStreamBroker implements GrpcTaskStreamBroker {
         return Uni.createFrom().voidItem().invoke(() -> {
             String owner = taskOwners.get(taskId);
             if (owner == null) {
+                if (context != null && context.fenced()) {
+                    throw new SecurityException("Fenced streamed task assignment no longer exists");
+                }
                 return;
             }
             requireOwner(executorId, owner);
