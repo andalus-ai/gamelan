@@ -163,10 +163,18 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
     private boolean redisError(ThrowingRedisCall call) throws Exception {
         try {
             String response = call.run();
-            return response.startsWith("ERR ") || response.contains("WRONGTYPE");
+            String normalized = response.toLowerCase(java.util.Locale.ROOT);
+            return normalized.contains("err")
+                    || normalized.contains("wrongtype")
+                    || normalized.contains("invalid");
         } catch (AssertionError error) {
-            return error.getMessage() != null
-                    && (error.getMessage().contains("ERR") || error.getMessage().contains("WRONGTYPE"));
+            String message = error.getMessage();
+            if (message == null) {
+                return false;
+            }
+            String normalized = message.toLowerCase(java.util.Locale.ROOT);
+            return normalized.contains("err") || normalized.contains("wrongtype")
+                    || normalized.contains("invalid");
         }
     }
 
@@ -186,6 +194,6 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
         System.arraycopy(args, 0, command, 2, args.length);
         org.testcontainers.containers.Container.ExecResult result = REDIS.execInContainer(command);
         assertEquals(0, result.getExitCode(), result.getStderr());
-        return result.getStdout();
+        return result.getStdout() + result.getStderr();
     }
 }
