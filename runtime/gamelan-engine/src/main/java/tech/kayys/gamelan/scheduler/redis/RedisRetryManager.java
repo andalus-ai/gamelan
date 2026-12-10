@@ -29,6 +29,8 @@ import tech.kayys.gamelan.scheduler.RetryManager;
 @ApplicationScoped
 @jakarta.enterprise.inject.Alternative
 @jakarta.annotation.Priority(1)
+// Same reason as RedisTaskQueue: an enabled alternative beats InMemoryRetryManager everywhere, so only build it for scheduler mode "redis".
+@io.quarkus.arc.properties.IfBuildProperty(name = "gamelan.scheduler.mode", stringValue = "redis")
 public class RedisRetryManager implements RetryManager {
 
     private static final Logger LOG = LoggerFactory.getLogger(RedisRetryManager.class);
