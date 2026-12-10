@@ -34,7 +34,9 @@ public class RedisTaskQueueTestResource implements QuarkusTestResourceLifecycleM
             throw new IllegalStateException("Unable to initialize isolated Redis test database", error);
         }
         return Map.of(
-                // RedisTaskQueue is enabled only when its build-time mode is redis.
+                // RedisTaskQueue is an enabled CDI alternative only in Redis mode.
+                // Without this build-time property @IfBuildProperty vetoes the bean
+                // and the integration test cannot inject the adapter.
                 "gamelan.scheduler.mode", "redis",
                 "gamelan.task-worker.enabled", "false",
                 "quarkus.redis.devservices.enabled", "false",

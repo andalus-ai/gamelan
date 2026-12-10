@@ -163,12 +163,18 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
     private boolean redisError(ThrowingRedisCall call) throws Exception {
         try {
             String response = call.run();
-            return response.toLowerCase(java.util.Locale.ROOT).contains("err")
-                    || response.toLowerCase(java.util.Locale.ROOT).contains("wrongtype")
-                    || response.toLowerCase(java.util.Locale.ROOT).contains("invalid");
+            String normalized = response.toLowerCase(java.util.Locale.ROOT);
+            return normalized.contains("err")
+                    || normalized.contains("wrongtype")
+                    || normalized.contains("invalid");
         } catch (AssertionError error) {
-            return error.getMessage() != null
-                    && (error.getMessage().contains("ERR") || error.getMessage().contains("WRONGTYPE"));
+            String message = error.getMessage();
+            if (message == null) {
+                return false;
+            }
+            String normalized = message.toLowerCase(java.util.Locale.ROOT);
+            return normalized.contains("err") || normalized.contains("wrongtype")
+                    || normalized.contains("invalid");
         }
     }
 
