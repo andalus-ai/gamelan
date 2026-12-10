@@ -18,6 +18,9 @@ message ExecutionRequest {
   map<string, string> variables = 5;
   string idempotency_key = 6;
   string signature = 7;
+  // Queue lease ownership; zero denotes an unfenced/legacy delivery.
+  int64 queue_fencing_token = 8;
+  string queue_lease_id = 9;
 }
 
 message ExecutionAck {

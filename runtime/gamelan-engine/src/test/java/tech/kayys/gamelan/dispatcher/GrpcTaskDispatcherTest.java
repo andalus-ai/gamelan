@@ -69,6 +69,25 @@ class GrpcTaskDispatcherTest {
     }
 
     @Test
+    void buildRequestCarriesQueueFencingContext() {
+        ExecutionRequest request = dispatcher.buildRequest(
+                task(Map.of()),
+                executor(),
+                new DispatchContext("redis-lease-17", 42L));
+
+        assertEquals("redis-lease-17", request.getQueueLeaseId());
+        assertEquals(42L, request.getQueueFencingToken());
+    }
+
+    @Test
+    void legacyBuildRequestUsesUnfencedDefaults() {
+        ExecutionRequest request = dispatcher.buildRequest(task(Map.of()), executor());
+
+        assertEquals("", request.getQueueLeaseId());
+        assertEquals(0L, request.getQueueFencingToken());
+    }
+
+    @Test
     void ackObserverCompletesOnlyAfterAcceptedAck() {
         assertDoesNotThrow(() -> ackUni(observer -> {
             observer.onNext(ExecutionAck.newBuilder()
