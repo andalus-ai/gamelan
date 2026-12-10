@@ -26,4 +26,6 @@ jobs:
       - name: Check protobuf wire compatibility
         env:
           BASE_BRANCH: ${{ github.base_ref }}
-        run: buf breaking --against ".git#branch=${BASE_BRANCH}"
+        run: |
+          git branch "${BASE_BRANCH}" "origin/${BASE_BRANCH}"
+          buf breaking --against ".git#branch=${BASE_BRANCH}"
