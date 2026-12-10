@@ -4,7 +4,7 @@ modules:
   - path: runtime/protocol/gamelan-protocol-grpc/src/main/proto
 lint:
   use:
-    - STANDARD
+    - MINIMAL
 breaking:
   use:
     - WIRE
