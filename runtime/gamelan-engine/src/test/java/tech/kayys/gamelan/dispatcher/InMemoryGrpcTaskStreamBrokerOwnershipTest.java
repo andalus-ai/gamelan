@@ -62,6 +62,26 @@ class InMemoryGrpcTaskStreamBrokerOwnershipTest {
                 broker.complete("executor-a", task.taskId(), current).await().indefinitely());
     }
 
+    @Test
+    void fencedOperationsRejectUnknownOrAlreadyCompletedAssignments() {
+        InMemoryGrpcTaskStreamBroker broker = new InMemoryGrpcTaskStreamBroker();
+        DispatchContext context = new DispatchContext("lease-replay", 5L);
+
+        assertThrows(SecurityException.class,
+                () -> broker.verifyOwnership("executor-a", "missing-task", context).await().indefinitely());
+        assertThrows(SecurityException.class,
+                () -> broker.acknowledge("executor-a", "missing-task", context).await().indefinitely());
+        assertThrows(SecurityException.class,
+                () -> broker.complete("executor-a", "missing-task", context).await().indefinitely());
+
+        NodeExecutionTask task = task();
+        broker.assign("executor-a", task, context).await().indefinitely();
+        broker.complete("executor-a", task.taskId(), context).await().indefinitely();
+
+        assertThrows(SecurityException.class,
+                () -> broker.verifyOwnership("executor-a", task.taskId(), context).await().indefinitely());
+    }
+
     private NodeExecutionTask task() {
         WorkflowRunId runId = WorkflowRunId.of("run-ownership");
         NodeId nodeId = NodeId.of("node-ownership");
