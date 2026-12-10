@@ -215,7 +215,7 @@ final class RedisTaskQueueScripts {
                 Long.toString(maxIdle.toMillis()),
                 Long.toString(dueAtEpochMillis),
                 requireText(delayedRecordId, "delayedRecordId"),
-                requireText(serializedPayload, "serializedPayload"));
+                requirePayload(serializedPayload));
     }
 
     static List<String> promoteDelayedCommand(
@@ -237,6 +237,14 @@ final class RedisTaskQueueScripts {
                 keyspace.delayedPayloadKey(),
                 Long.toString(nowEpochMillis),
                 Integer.toString(batchSize));
+    }
+
+    private static String requirePayload(String payload) {
+        if (payload == null || payload.isEmpty()) {
+            throw new IllegalArgumentException("serializedPayload cannot be empty");
+        }
+        // Do not trim or normalize codec output: Lua must receive the exact serialized bytes.
+        return payload;
     }
 
     private static void requireDelayedKeyspace(RedisTaskQueueKeyspace keyspace) {
