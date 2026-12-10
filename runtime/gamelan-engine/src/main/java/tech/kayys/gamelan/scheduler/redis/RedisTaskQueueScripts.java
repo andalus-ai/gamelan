@@ -181,6 +181,73 @@ final class RedisTaskQueueScripts {
                 Long.toString(maxIdle.toMillis()));
     }
 
+    static List<String> deferDelayedFencedCommand(
+            RedisTaskQueueKeyspace keyspace,
+            String messageId,
+            String consumerName,
+            long fencingToken,
+            Duration maxIdle,
+            long dueAtEpochMillis,
+            String delayedRecordId,
+            String serializedPayload) {
+        requireDelayedKeyspace(keyspace);
+        Objects.requireNonNull(maxIdle, "maxIdle cannot be null");
+        if (maxIdle.isNegative() || maxIdle.isZero() || maxIdle.toMillis() <= 0) {
+            throw new IllegalArgumentException("maxIdle must be at least one millisecond");
+        }
+        if (dueAtEpochMillis < 0) {
+            throw new IllegalArgumentException("dueAtEpochMillis cannot be negative");
+        }
+        if (fencingToken <= 0) {
+            throw new IllegalArgumentException("fencingToken must be positive");
+        }
+        return List.of(
+                DEFER_DELAYED_FENCED,
+                "4",
+                keyspace.streamKey(),
+                keyspace.fencingKey(),
+                keyspace.delayedIndexKey(),
+                keyspace.delayedPayloadKey(),
+                keyspace.consumerGroup(),
+                requireText(messageId, "messageId"),
+                requireText(consumerName, "consumerName"),
+                Long.toString(fencingToken),
+                Long.toString(maxIdle.toMillis()),
+                Long.toString(dueAtEpochMillis),
+                requireText(delayedRecordId, "delayedRecordId"),
+                requireText(serializedPayload, "serializedPayload"));
+    }
+
+    static List<String> promoteDelayedCommand(
+            RedisTaskQueueKeyspace keyspace,
+            long nowEpochMillis,
+            int batchSize) {
+        requireDelayedKeyspace(keyspace);
+        if (nowEpochMillis < 0) {
+            throw new IllegalArgumentException("nowEpochMillis cannot be negative");
+        }
+        if (batchSize <= 0 || batchSize > 10_000) {
+            throw new IllegalArgumentException("batchSize must be between 1 and 10000");
+        }
+        return List.of(
+                PROMOTE_DELAYED,
+                "3",
+                keyspace.streamKey(),
+                keyspace.delayedIndexKey(),
+                keyspace.delayedPayloadKey(),
+                Long.toString(nowEpochMillis),
+                Integer.toString(batchSize));
+    }
+
+    private static void requireDelayedKeyspace(RedisTaskQueueKeyspace keyspace) {
+        Objects.requireNonNull(keyspace, "keyspace cannot be null");
+        if (keyspace.version() != RedisTaskQueueKeyspace.Version.V2
+                || keyspace.delayedIndexKey() == null
+                || keyspace.delayedPayloadKey() == null) {
+            throw new IllegalArgumentException("Durable delayed queue requires a V2 Redis keyspace");
+        }
+    }
+
     static String deferDelayedFencedScript() {
         return DEFER_DELAYED_FENCED;
     }
