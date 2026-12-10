@@ -19,6 +19,7 @@ import io.quarkus.redis.datasource.stream.XGroupCreateArgs;
 import io.vertx.mutiny.redis.client.RedisAPI;
 import io.quarkus.test.common.QuarkusTestResource;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.junit.TestProfile;
 
 import tech.kayys.gamelan.engine.node.NodeExecutionTask;
 import tech.kayys.gamelan.engine.node.NodeId;
@@ -31,6 +32,7 @@ import tech.kayys.gamelan.scheduler.TaskQueueMetadata;
  * through the production RedisTaskQueue adapter and its configured Redis codec.
  */
 @QuarkusTest
+@TestProfile(RedisTaskQueueTestProfile.class)
 @QuarkusTestResource(value = RedisTaskQueueTestResource.class, restrictToAnnotatedClass = true)
 class RedisTaskQueueLifecycleIntegrationTest {
 
