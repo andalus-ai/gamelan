@@ -32,5 +32,4 @@ jobs:
         env:
           BASE_BRANCH: ${{ github.base_ref }}
         run: |
-          git branch "${BASE_BRANCH}" "origin/${BASE_BRANCH}"
           buf breaking --against ".git#branch=${BASE_BRANCH}"
