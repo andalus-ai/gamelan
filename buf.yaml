@@ -1,0 +1,10 @@
+version: v2
+modules:
+  - path: runtime/gamelan-engine/src/main/proto
+  - path: runtime/protocol/gamelan-protocol-grpc/src/main/proto
+lint:
+  use:
+    - STANDARD
+breaking:
+  use:
+    - WIRE
