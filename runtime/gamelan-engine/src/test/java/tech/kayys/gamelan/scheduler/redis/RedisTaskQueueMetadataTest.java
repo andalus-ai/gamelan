@@ -201,6 +201,28 @@ class RedisTaskQueueMetadataTest {
     }
 
     @Test
+    void v2LuaCommandsUseOnlyKeysFromTheResolvedKeyspace() {
+        RedisTaskQueueKeyspace keyspace = RedisTaskQueueKeyspace.resolve("v2", "billing", null);
+
+        List<List<String>> commands = List.of(
+                RedisTaskQueueScripts.allocateFencingTokenCommand(keyspace, "message-1", "consumer-1"),
+                RedisTaskQueueScripts.acknowledgeUnfencedCommand(keyspace, "message-1"),
+                RedisTaskQueueScripts.acknowledgeFencedCommand(keyspace, "message-1", "consumer-1", 9L),
+                RedisTaskQueueScripts.renewFencedCommand(
+                        keyspace, "message-1", "consumer-1", 9L, Duration.ofMinutes(2)),
+                RedisTaskQueueScripts.deferFencedCommand(
+                        keyspace, "message-1", "consumer-1", 9L, Duration.ofMinutes(2), "exact-payload"));
+
+        for (List<String> command : commands) {
+            assertEquals(keyspace.streamKey(), command.get(2));
+            assertEquals(keyspace.fencingKey(), command.get(3));
+            assertEquals(keyspace.consumerGroup(), command.get(4));
+        }
+        assertTrue(commands.stream().allMatch(command -> command.get(2).contains("{billing}")));
+        assertTrue(commands.stream().allMatch(command -> command.get(3).contains("{billing}")));
+    }
+
+    @Test
     void deferredPayloadUsesTheRegisteredRedisDatasourceCodec() {
         NodeExecutionTask task = taskWithQueueMetadata(3, 1, FIRST_SEEN, CAPACITY_SATURATED);
 
