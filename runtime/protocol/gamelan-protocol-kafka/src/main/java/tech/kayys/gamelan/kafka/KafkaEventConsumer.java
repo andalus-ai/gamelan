@@ -4,13 +4,18 @@ import org.eclipse.microprofile.reactive.messaging.Incoming;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import io.quarkus.arc.properties.IfBuildProperty;
 import io.smallrye.reactive.messaging.annotations.Blocking;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
 /**
- * Consumes domain events to build read models
+ * Consumes domain events to build read models.
+ *
+ * <p>Only built when the event publisher family is kafka. Its channel, "workflow-events", is fed by KafkaEventPublisher's emitter; with that
+ * publisher not selected the channel has no producer and no connector, and Quarkus fails startup ("the connector attribute must be set").
  */
+@IfBuildProperty(name = "gamelan.event.publisher.family", stringValue = "kafka")
 @ApplicationScoped
 public class KafkaEventConsumer {
 

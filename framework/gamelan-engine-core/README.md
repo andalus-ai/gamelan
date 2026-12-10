@@ -15,7 +15,7 @@ The Engine Core module implements the contracts defined in `gamelan-engine-spi` 
 
 ## Key Features
 
-- **Reactive Execution**: Built on Quarkus and Mutiny for non-blocking workflow orchestration
+- **Reactive Execution**: Built on Mutiny for non-blocking workflow orchestration; Quarkus hosting is supplied by the runtime integration, not this module
 - **Event Sourcing**: Complete audit trail with event replay capability
 - **CQRS Pattern**: Optimized command and query paths
 - **State Machine**: Robust workflow state management with validated transitions

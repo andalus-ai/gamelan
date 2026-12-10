@@ -45,6 +45,12 @@
             <artifactId>gamelan-engine</artifactId>
             <version>${project.version}</version>
             <exclusions>
+                <!-- Standalone has no broker: the Kafka protocol module's consumers and producers would be wired to channels with no connector and
+                     fail startup ("the connector attribute must be set for channel workflow-events"). Nothing outside that module references it. -->
+                <exclusion>
+                    <groupId>tech.kayys.gamelan</groupId>
+                    <artifactId>gamelan-protocol-kafka</artifactId>
+                </exclusion>
                 <!-- Standalone uses JDBC/H2; drop reactive Hibernate to avoid reactive datasource requirement -->
                 <exclusion>
                     <groupId>io.quarkus</groupId>

@@ -284,3 +284,23 @@ The replacement `QuarkusRequestContextTaskDecorator` is located in `runtime/game
 The adapter also provides `withContext(snapshot, pipeline)` for Mutiny `Uni` pipelines. The runtime engine includes `quarkus-smallrye-context-propagation` so Arc/CDI context is propagated through Mutiny operator callbacks while the request scope remains alive until terminal cleanup. Tests cover thread hops, success, failure, and cancellation in addition to nested scope restoration, worker-thread reuse, and concurrent tenant isolation. The task wrappers remain available for executor callbacks outside a Mutiny subscription.
 
 See [request-context-propagation.md](request-context-propagation.md) for the runtime contract and usage.
+
+
+## Implementation progress — remove Quarkus runtime dependencies from engine core
+
+The engine-core source inventory no longer imports Quarkus or Vert.x implementation
+types. The module now keeps the Jakarta CDI and MicroProfile Config APIs it uses
+for its existing managed-bean integration, but no longer declares Quarkus Arc or
+Quarkus Vert.x as compile/runtime dependencies.
+
+- Removed `quarkus-arc` and `quarkus-vertx` from the Maven dependency graph.
+- Removed the matching Gradle API dependencies so consumers do not inherit either
+  runtime implementation from engine-core.
+- Kept Quarkus JUnit test dependencies because the existing integration tests
+  intentionally run under Quarkus. This is a test-host dependency, not a runtime
+  dependency of the published core artifact.
+
+This is a dependency-boundary increment only. It does not yet make the entire
+framework Quarkus-free: other framework modules and SDKs still need their own
+source and dependency audits, and the plain-JVM end-to-end acceptance example
+remains outstanding.

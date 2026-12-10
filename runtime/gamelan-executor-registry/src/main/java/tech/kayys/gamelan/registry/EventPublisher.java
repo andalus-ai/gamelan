@@ -10,10 +10,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import io.smallrye.mutiny.Uni;
-import jakarta.annotation.Priority;
+import io.quarkus.arc.DefaultBean;
 import jakarta.enterprise.context.ApplicationScoped;
-import jakarta.enterprise.inject.Alternative;
-import static jakarta.interceptor.Interceptor.Priority.APPLICATION;
 
 import tech.kayys.gamelan.engine.event.EventPublisherDiagnostics;
 import tech.kayys.gamelan.engine.event.ExecutionEvent;
@@ -25,8 +23,10 @@ import tech.kayys.gamelan.engine.workflow.WorkflowRunId;
 /**
  * Default Event Publisher - Publishes domain events (stub implementation)
  */
-@Alternative
-@Priority(APPLICATION)
+// A @DefaultBean, not an enabled alternative: as an alternative this logging-only stub shadowed DefaultEventPublisher (and was the only
+// publisher the capability check saw) in every runtime that includes this module, so the standalone runtime never ran the real one and
+// failed its offline-agent contract. A default bean yields to DefaultEventPublisher and to a selected KafkaEventPublisher.
+@DefaultBean
 @ApplicationScoped
 public class EventPublisher implements tech.kayys.gamelan.engine.event.EventPublisher {
 

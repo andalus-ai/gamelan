@@ -49,6 +49,32 @@ class TaskDispatcherAggregatorTest {
     }
 
     @Test
+    void dispatch_fencedContextFailsClosedForLegacyDispatcher() {
+        RecordingDispatcher legacyDispatcher = new RecordingDispatcher(CommunicationType.LOCAL, 1);
+        TaskDispatcherAggregator aggregator = aggregator(legacyDispatcher);
+
+        assertThrows(UnsupportedOperationException.class,
+                () -> aggregator.dispatch(
+                        task(),
+                        executor(CommunicationType.LOCAL),
+                        new DispatchContext("lease-1", 7L)).await().indefinitely());
+
+        assertEquals(0, legacyDispatcher.dispatchCount,
+                "a legacy dispatcher must not receive a fenced task without forwarding its ownership token");
+    }
+
+    @Test
+    void dispatch_unfencedContextRemainsCompatibleWithLegacyDispatcher() {
+        RecordingDispatcher legacyDispatcher = new RecordingDispatcher(CommunicationType.LOCAL, 1);
+        TaskDispatcherAggregator aggregator = aggregator(legacyDispatcher);
+
+        aggregator.dispatch(task(), executor(CommunicationType.LOCAL), DispatchContext.unfenced())
+                .await().indefinitely();
+
+        assertEquals(1, legacyDispatcher.dispatchCount);
+    }
+
+    @Test
     void dispatch_skipsDispatcherWhenSupportCheckFails() {
         RecordingDispatcher broken = new RecordingDispatcher(CommunicationType.LOCAL, 10);
         broken.supportsFailure = new IllegalStateException("plugin metadata failed");
