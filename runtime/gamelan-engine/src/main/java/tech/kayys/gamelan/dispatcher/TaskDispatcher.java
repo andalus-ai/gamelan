@@ -24,6 +24,12 @@ public interface TaskDispatcher {
      * this method and forward the context to the executor.
      */
     default Uni<Void> dispatch(NodeExecutionTask task, ExecutorInfo executor, DispatchContext context) {
+        DispatchContext effectiveContext = context != null ? context : DispatchContext.unfenced();
+        if (effectiveContext.hasFencingToken()) {
+            return Uni.createFrom().failure(new UnsupportedOperationException(
+                    "Dispatcher " + getClass().getName()
+                            + " does not support queue fencing metadata; refusing fenced task dispatch"));
+        }
         return dispatch(task, executor);
     }
 
