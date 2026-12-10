@@ -22,6 +22,8 @@ final class RedisTaskQueueScripts {
     private static final String ALLOCATE_FENCING_TOKEN = load("/redis/task-queue-allocate-fencing-token.lua");
     private static final String DEFER_FENCED = load("/redis/task-queue-defer-fenced.lua");
     private static final String RENEW_FENCED = load("/redis/task-queue-renew-fenced.lua");
+    private static final String DEFER_DELAYED_FENCED = load("/redis/task-queue-defer-delayed-fenced.lua");
+    private static final String PROMOTE_DELAYED = load("/redis/task-queue-promote-delayed.lua");
 
     private RedisTaskQueueScripts() {
     }
@@ -132,6 +134,14 @@ final class RedisTaskQueueScripts {
                 requireText(consumerName, "consumerName"),
                 requireToken(fencingToken),
                 Long.toString(maxIdle.toMillis()));
+    }
+
+    static String deferDelayedFencedScript() {
+        return DEFER_DELAYED_FENCED;
+    }
+
+    static String promoteDelayedScript() {
+        return PROMOTE_DELAYED;
     }
 
     static String deferFencedScript() {
