@@ -1,0 +1,29 @@
+name: Protocol Compatibility
+
+on:
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  protobuf-wire-compatibility:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Buf
+        uses: bufbuild/buf-setup-action@v1
+        with:
+          version: 1.50.0
+
+      - name: Lint protocol definitions
+        run: buf lint
+
+      - name: Check protobuf wire compatibility
+        env:
+          BASE_BRANCH: ${{ github.base_ref }}
+        run: buf breaking --against ".git#branch=${BASE_BRANCH}"
