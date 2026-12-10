@@ -74,9 +74,9 @@ final class RedisTaskQueueScripts {
         return List.of(
                 ALLOCATE_FENCING_TOKEN,
                 "2",
-                RedisTaskQueue.STREAM_KEY,
-                RedisTaskQueue.FENCING_KEY,
-                RedisTaskQueue.GROUP_NAME,
+                keyspace.streamKey(),
+                keyspace.fencingKey(),
+                keyspace.consumerGroup(),
                 requireText(messageId, "messageId"),
                 requireText(consumerName, "consumerName"));
     }
@@ -89,9 +89,9 @@ final class RedisTaskQueueScripts {
         return List.of(
                 ACKNOWLEDGE_UNFENCED,
                 "2",
-                RedisTaskQueue.STREAM_KEY,
-                RedisTaskQueue.FENCING_KEY,
-                RedisTaskQueue.GROUP_NAME,
+                keyspace.streamKey(),
+                keyspace.fencingKey(),
+                keyspace.consumerGroup(),
                 requireText(messageId, "messageId"));
     }
 
@@ -118,9 +118,9 @@ final class RedisTaskQueueScripts {
         return List.of(
                 DEFER_FENCED,
                 "2",
-                RedisTaskQueue.STREAM_KEY,
-                RedisTaskQueue.FENCING_KEY,
-                RedisTaskQueue.GROUP_NAME,
+                keyspace.streamKey(),
+                keyspace.fencingKey(),
+                keyspace.consumerGroup(),
                 requireText(messageId, "messageId"),
                 requireText(consumerName, "consumerName"),
                 requireToken(fencingToken),
@@ -143,9 +143,9 @@ final class RedisTaskQueueScripts {
         return List.of(
                 ACKNOWLEDGE_FENCED,
                 "2",
-                RedisTaskQueue.STREAM_KEY,
-                RedisTaskQueue.FENCING_KEY,
-                RedisTaskQueue.GROUP_NAME,
+                keyspace.streamKey(),
+                keyspace.fencingKey(),
+                keyspace.consumerGroup(),
                 requireText(messageId, "messageId"),
                 requireText(consumerName, "consumerName"),
                 requireToken(fencingToken));
@@ -172,9 +172,9 @@ final class RedisTaskQueueScripts {
         return List.of(
                 RENEW_FENCED,
                 "2",
-                RedisTaskQueue.STREAM_KEY,
-                RedisTaskQueue.FENCING_KEY,
-                RedisTaskQueue.GROUP_NAME,
+                keyspace.streamKey(),
+                keyspace.fencingKey(),
+                keyspace.consumerGroup(),
                 requireText(messageId, "messageId"),
                 requireText(consumerName, "consumerName"),
                 requireToken(fencingToken),
