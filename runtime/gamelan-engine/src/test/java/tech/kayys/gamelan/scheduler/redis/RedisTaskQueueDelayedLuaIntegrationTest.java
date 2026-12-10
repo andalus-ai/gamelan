@@ -193,7 +193,8 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
         command[1] = "--raw";
         System.arraycopy(args, 0, command, 2, args.length);
         org.testcontainers.containers.Container.ExecResult result = REDIS.execInContainer(command);
-        assertEquals(0, result.getExitCode(), result.getStderr());
-        return result.getStdout() + result.getStderr();
+        String output = result.getStdout() + result.getStderr();
+        assertEquals(0, result.getExitCode(), output);
+        return output;
     }
 }
