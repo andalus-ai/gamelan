@@ -49,3 +49,21 @@ enable streaming fencing: broker persistence, dispatch-context propagation,
 and server-side validation must be implemented before a streaming dispatcher
 advertises fencing support or accepts fenced deliveries. Executors should still
 use the token at the side-effect commit boundary for protection outside Gamelan.
+
+
+## Broker contract and in-memory reference implementation
+
+The gRPC stream broker API accepts a `DispatchContext` for assignment,
+ownership verification, acknowledgement, and completion. Its compatibility
+defaults permit unfenced work but reject fenced work unless a broker explicitly
+implements ownership persistence and validation.
+
+The in-memory broker stores the exact lease ID/token with each assignment and
+includes it in `StreamedTask`. It rejects missing, stale, or mismatched context
+for verification, acknowledgement, and completion. Legacy methods route through
+the unfenced context, so they cannot acknowledge a fenced assignment.
+
+The Redis broker has not yet implemented this ownership contract. It therefore
+continues to fail closed for fenced stream assignments through the interface
+default; do not enable Redis-backed streaming for fenced tasks until its metadata
+persistence and atomic ownership checks are implemented.
