@@ -26,11 +26,11 @@ jobs:
       - name: Fetch base branch for compatibility check
         env:
           BASE_BRANCH: ${{ github.base_ref }}
-        run: git fetch origin "${BASE_BRANCH}:refs/heads/${BASE_BRANCH}"
+        run: git fetch origin "${BASE_BRANCH}:refs/remotes/origin/${BASE_BRANCH}"
 
       - name: Check protobuf wire compatibility
         env:
           BASE_BRANCH: ${{ github.base_ref }}
         run: |
-          git branch "${BASE_BRANCH}" "origin/${BASE_BRANCH}"
+          git branch -f "${BASE_BRANCH}" "origin/${BASE_BRANCH}"
           buf breaking --against ".git#branch=${BASE_BRANCH}"
