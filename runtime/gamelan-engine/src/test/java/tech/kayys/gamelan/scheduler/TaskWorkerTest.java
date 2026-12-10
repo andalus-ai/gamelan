@@ -1099,6 +1099,13 @@ class TaskWorkerTest {
         private CountDownLatch dispatchTerminatedLatch;
 
         @Override
+        public Uni<Void> dispatch(NodeExecutionTask task, ExecutorInfo executor, tech.kayys.gamelan.dispatcher.DispatchContext context) {
+            // This fixture models a leaf dispatcher. Preserve its recording behavior
+            // when TaskWorker supplies queue-fencing metadata through the new overload.
+            return dispatch(task, executor);
+        }
+
+        @Override
         public Uni<Void> dispatch(NodeExecutionTask task, ExecutorInfo executor) {
             beginDispatch(task, executor);
             Uni<Void> dispatch = dispatchResult(task);
