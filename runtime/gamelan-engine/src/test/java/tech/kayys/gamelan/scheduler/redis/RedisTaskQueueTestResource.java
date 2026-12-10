@@ -39,8 +39,6 @@ public class RedisTaskQueueTestResource implements QuarkusTestResourceLifecycleM
                 // and the integration test cannot inject the adapter.
                 "gamelan.scheduler.mode", "redis",
                 "gamelan.task-worker.enabled", "false",
-                // The production Redis adapter is conditionally enabled; this test explicitly exercises it.
-                "gamelan.scheduler.mode", "redis",
                 "quarkus.redis.devservices.enabled", "false",
                 "quarkus.redis.hosts",
                 "redis://" + redis.getHost() + ":" + redis.getMappedPort(6379));
