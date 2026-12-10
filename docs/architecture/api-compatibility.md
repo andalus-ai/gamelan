@@ -106,3 +106,43 @@ For a change to a public SPI or SDK contract, reviewers should be able to answer
 - Does the compatibility matrix need an update?
 
 A change that cannot answer these questions is not ready to merge as a public contract change.
+
+
+## Protobuf wire compatibility
+
+All protobuf modules are checked in CI with Buf's `WIRE` breaking-change rules
+against the pull request's target branch. This is a wire-compatibility check;
+it does not establish semantic compatibility for authorization, tenancy,
+idempotency, task ownership, or workflow execution behavior.
+
+Protocol evolution rules:
+
+- Never reuse a removed field number or enum numeric value.
+- Reserve both the number and name of removed fields and enum values.
+- Add fields with new numbers; do not renumber existing fields.
+- Do not change field types, cardinality, oneof membership, or message/service
+  identity when doing so would break existing wire clients.
+- Preserve enum numeric assignments and existing RPC method contracts.
+- Treat package and service renames as breaking changes.
+- Keep old fields readable for a migration window when a protocol migration
+  requires introducing a replacement field.
+
+## Versioning before and after 1.0
+
+Before 1.0.0, minor releases may contain intentional breaking changes, but they
+must be called out in release notes and accompanied by migration guidance.
+Patch releases must not knowingly break supported API or persisted-data
+compatibility.
+
+Starting with 1.0.0, supported Java APIs and protobuf wire contracts follow
+Semantic Versioning: patch releases are compatible fixes, minor releases are
+backward-compatible additions/deprecations, and major releases may remove or
+incompatibly change supported contracts. Prefer at least one minor release of
+deprecation before removal, except for security or data-integrity emergencies.
+
+A PR changing a public Java or protobuf contract must identify the affected
+artifact/protocol, classify the change as additive/deprecated/breaking, explain
+impact on embedded hosts and remote executors, and include migration steps.
+
+See also [dependency boundaries](dependency-boundaries.md) and the
+[executor queue fencing contract](executor-queue-fencing.md).
