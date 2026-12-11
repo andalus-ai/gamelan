@@ -156,6 +156,21 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
                 STREAM, DELAYED_INDEX, DELAYED_PAYLOAD, now, batchSize).trim();
     }
 
+    private String promoteAllowError(String now, String batchSize) throws Exception {
+        return redisAllowError(
+                "EVAL", RedisTaskQueueScripts.promoteDelayedScript(), "3",
+                STREAM, DELAYED_INDEX, DELAYED_PAYLOAD, now, batchSize);
+    }
+
+    private String deferAllowError(
+            String id, String consumer, String token, String recordId,
+            String payload, String maxIdle, String dueAt) throws Exception {
+        return redisAllowError(
+                "EVAL", RedisTaskQueueScripts.deferDelayedFencedScript(), "4",
+                STREAM, FENCING, DELAYED_INDEX, DELAYED_PAYLOAD,
+                GROUP, id, consumer, token, maxIdle, dueAt, recordId, payload);
+    }
+
     private String addAndDeliver(String consumer) throws Exception {
         String id = redis("XADD", STREAM, "*", "payload", "original-payload").trim();
         redis("XREADGROUP", "GROUP", GROUP, consumer, "COUNT", "1", "STREAMS", STREAM, ">");
@@ -205,6 +220,19 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
     }
 
     private static String redis(String... args) throws IOException, InterruptedException {
+        org.testcontainers.containers.Container.ExecResult result = redisResult(args);
+        String output = result.getStdout() + result.getStderr();
+        assertEquals(0, result.getExitCode(), output);
+        return output;
+    }
+
+    private static String redisAllowError(String... args) throws IOException, InterruptedException {
+        org.testcontainers.containers.Container.ExecResult result = redisResult(args);
+        return result.getStdout() + result.getStderr() + "\\nexitCode=" + result.getExitCode();
+    }
+
+    private static org.testcontainers.containers.Container.ExecResult redisResult(String... args)
+            throws IOException, InterruptedException {
         String[] command = new String[args.length + 2];
         command[0] = "redis-cli";
         command[1] = "--raw";
