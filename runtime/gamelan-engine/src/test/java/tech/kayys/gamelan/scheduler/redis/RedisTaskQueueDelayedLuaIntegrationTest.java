@@ -163,10 +163,12 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
     private boolean redisError(ThrowingRedisCall call) throws Exception {
         try {
             String response = call.run();
-            String normalized = response.toLowerCase(java.util.Locale.ROOT);
-            return normalized.contains("err")
-                    || normalized.contains("wrongtype")
-                    || normalized.contains("invalid");
+            // redis-cli --raw emits the text of a Lua error_reply without a
+            // guaranteed ERR prefix. These scripts have deliberately small success
+            // response contracts: defer returns one integer; promote returns two.
+            // Treat any non-contract response as an error instead of matching English
+            // wording that Redis may omit or change.
+            return !response.matches("(?:0|1|[0-9]+\\n[0-9]+)");
         } catch (AssertionError error) {
             String message = error.getMessage();
             if (message == null) {
