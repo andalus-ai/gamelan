@@ -1,6 +1,7 @@
 package tech.kayys.gamelan.scheduler.redis;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import java.io.IOException;
 
