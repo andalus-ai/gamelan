@@ -25,3 +25,45 @@ override that method to propagate ownership metadata.
 A queue fencing token is scoped to one queue entry, not globally unique across
 all tasks. Consumers must pair it with `queue_lease_id` (and, where relevant,
 the workflow/run and node identity) when storing their highest-seen token.
+
+
+## Streaming protocol ownership envelope
+
+The gRPC streaming protocol carries queue ownership as dedicated protobuf fields,
+not inside the user-controlled task context:
+
+- `ExecutionTask.queue_lease_id` and `ExecutionTask.queue_fencing_token`
+  identify the delivery sent to an executor.
+- `TaskAcknowledgement` echoes both values when accepting the delivery.
+- `TaskResult` echoes both values when returning the outcome.
+
+A fenced acknowledgement or result must match the exact lease ID and fencing
+token associated with the current broker assignment. Missing, stale, or
+mismatched ownership metadata must be rejected before the broker acknowledges
+or the workflow run manager accepts the result. A legacy client may omit these
+fields only for an unfenced assignment. Empty lease ID and token zero represent
+the legacy/unfenced wire form; they must never downgrade a fenced assignment.
+
+These fields are an additive wire-contract foundation. They do not by themselves
+enable streaming fencing: broker persistence, dispatch-context propagation,
+and server-side validation must be implemented before a streaming dispatcher
+advertises fencing support or accepts fenced deliveries. Executors should still
+use the token at the side-effect commit boundary for protection outside Gamelan.
+
+
+## Broker contract and in-memory reference implementation
+
+The gRPC stream broker API accepts a `DispatchContext` for assignment,
+ownership verification, acknowledgement, and completion. Its compatibility
+defaults permit unfenced work but reject fenced work unless a broker explicitly
+implements ownership persistence and validation.
+
+The in-memory broker stores the exact lease ID/token with each assignment and
+includes it in `StreamedTask`. It rejects missing, stale, or mismatched context
+for verification, acknowledgement, and completion. Legacy methods route through
+the unfenced context, so they cannot acknowledge a fenced assignment.
+
+The Redis broker has not yet implemented this ownership contract. It therefore
+continues to fail closed for fenced stream assignments through the interface
+default; do not enable Redis-backed streaming for fenced tasks until its metadata
+persistence and atomic ownership checks are implemented.

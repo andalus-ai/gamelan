@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tech.kayys.gamelan.engine.workflow.WorkflowRunManager;
 import tech.kayys.gamelan.dispatcher.GrpcTaskStreamBroker;
+import tech.kayys.gamelan.dispatcher.DispatchContext;
 import tech.kayys.gamelan.registry.ExecutorRegistryService;
 import tech.kayys.gamelan.engine.executor.ExecutorInfo;
 import tech.kayys.gamelan.engine.node.NodeExecutionResult;
@@ -121,7 +122,11 @@ public class ExecutorServiceImpl implements ExecutorService {
         }
 
         return taskStreamBroker.stream(request.getExecutorId(), request.getMaxConcurrent())
-                .onItem().transform(task -> mapper.toProtoExecutionTask(task.taskId(), task.task()));
+                .onItem().transform(task -> mapper.toProtoExecutionTask(
+                        task.taskId(),
+                        task.task(),
+                        task.context().leaseId(),
+                        task.context().fencingToken()));
     }
 
     // ==================== ACKNOWLEDGE TASK ====================
@@ -133,7 +138,9 @@ public class ExecutorServiceImpl implements ExecutorService {
     public Uni<Empty> acknowledgeTask(TaskAcknowledgement request) {
         String executorId = executorIdentity.requireExecutorId();
         LOG.trace("gRPC: Task acknowledged: {}", request.getTaskId());
-        return acknowledgeTask(request.getTaskId(), executorId)
+        DispatchContext context = new DispatchContext(
+                request.getQueueLeaseId(), request.getQueueFencingToken());
+        return acknowledgeTask(request.getTaskId(), executorId, context)
                 .replaceWith(Empty.getDefaultInstance());
     }
 
@@ -192,8 +199,9 @@ public class ExecutorServiceImpl implements ExecutorService {
     private Uni<Void> handleTaskResult(TaskResult result, String authenticatedExecutorId) {
         NodeExecutionResult domainResult = mapper.toDomainNodeResult(result);
         Uni<Void> ownership = taskStreamBroker != null
-                ? taskStreamBroker.verifyOwnership(authenticatedExecutorId, mapper.toTaskId(result))
-                : Uni.createFrom().voidItem();
+                ? taskStreamBroker.verifyOwnership(
+                        authenticatedExecutorId, mapper.toTaskId(result), dispatchContext(result))
+                : requireBrokerForFencedResult(result);
         return ownership.chain(() -> {
             Uni<NodeResultHandlingOutcome> completion = mapper.toTenantId(result)
                     .map(tenantId -> runManager.onNodeExecutionCompletedWithOutcome(
@@ -216,9 +224,24 @@ public class ExecutorServiceImpl implements ExecutorService {
                 .onFailure().invoke(error -> LOG.error("Failed to process result: {}", result.getTaskId(), error));
     }
 
-    private Uni<Void> acknowledgeTask(String taskId, String executorId) {
-        return taskStreamBroker != null
-                ? taskStreamBroker.acknowledge(executorId, taskId)
+    private Uni<Void> acknowledgeTask(String taskId, String executorId, DispatchContext context) {
+        if (taskStreamBroker != null) {
+            return taskStreamBroker.acknowledge(executorId, taskId, context);
+        }
+        return context.fenced()
+                ? Uni.createFrom().failure(new SecurityException(
+                        "Cannot acknowledge a fenced streamed task without its broker"))
+                : Uni.createFrom().voidItem();
+    }
+
+    private DispatchContext dispatchContext(TaskResult result) {
+        return new DispatchContext(result.getQueueLeaseId(), result.getQueueFencingToken());
+    }
+
+    private Uni<Void> requireBrokerForFencedResult(TaskResult result) {
+        return dispatchContext(result).fenced()
+                ? Uni.createFrom().failure(new SecurityException(
+                        "Cannot accept a fenced streamed result without its broker"))
                 : Uni.createFrom().voidItem();
     }
 
@@ -226,7 +249,8 @@ public class ExecutorServiceImpl implements ExecutorService {
         if (taskStreamBroker == null) {
             return Uni.createFrom().voidItem();
         }
-        return taskStreamBroker.complete(executorId, mapper.toTaskId(result));
+        return taskStreamBroker.complete(
+                executorId, mapper.toTaskId(result), dispatchContext(result));
     }
 
     private String executorType(RegisterExecutorRequest request) {
