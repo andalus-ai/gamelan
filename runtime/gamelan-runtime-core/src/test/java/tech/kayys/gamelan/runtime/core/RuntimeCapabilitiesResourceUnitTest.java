@@ -527,12 +527,13 @@ class RuntimeCapabilitiesResourceUnitTest {
             return Multi.createFrom().empty();
         }
 
-        @Override
+        // Keep these adapter hooks on the test double without requiring the
+        // runtime-core test classpath to resolve a newer broker API than the
+        // engine artifact selected by this Maven reactor.
         public Uni<Void> verifyOwnership(String executorId, String taskId) {
             return Uni.createFrom().voidItem();
         }
 
-        @Override
         public Uni<Void> acknowledge(String executorId, String taskId) {
             return Uni.createFrom().voidItem();
         }
