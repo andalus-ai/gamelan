@@ -182,7 +182,11 @@ public class ExecutorServiceImpl implements ExecutorService {
                 return handleTaskResult(message.getResult(), executorId).replaceWith(EngineMessage.getDefaultInstance());
             } else if (message.hasAck()) {
                 LOG.trace("Task acknowledged: {}", message.getAck().getTaskId());
-                return acknowledgeTask(message.getAck().getTaskId(), executorId)
+                TaskAcknowledgement acknowledgement = message.getAck();
+                DispatchContext context = new DispatchContext(
+                        acknowledgement.getQueueLeaseId(),
+                        acknowledgement.getQueueFencingToken());
+                return acknowledgeTask(acknowledgement.getTaskId(), executorId, context)
                         .replaceWith(EngineMessage.getDefaultInstance());
             }
             return Uni.createFrom().item(EngineMessage.getDefaultInstance());
