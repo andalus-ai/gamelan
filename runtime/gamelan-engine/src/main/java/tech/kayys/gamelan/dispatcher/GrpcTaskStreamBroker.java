@@ -15,6 +15,19 @@ public interface GrpcTaskStreamBroker {
 
     Uni<Void> assign(String executorId, NodeExecutionTask task);
 
+    /**
+     * Assign with queue ownership. Legacy brokers may handle unfenced work but
+     * must reject fenced work unless they persist and validate the ownership.
+     */
+    default Uni<Void> assign(String executorId, NodeExecutionTask task, DispatchContext context) {
+        DispatchContext effective = context != null ? context : DispatchContext.unfenced();
+        if (effective.fenced()) {
+            return Uni.createFrom().failure(new UnsupportedOperationException(
+                    "gRPC task stream broker does not support queue fencing metadata"));
+        }
+        return assign(executorId, task);
+    }
+
     Multi<StreamedTask> stream(String executorId, int maxConcurrent);
 
     /**
@@ -27,14 +40,44 @@ public interface GrpcTaskStreamBroker {
      */
     Uni<Void> verifyOwnership(String executorId, String taskId);
 
+    default Uni<Void> verifyOwnership(String executorId, String taskId, DispatchContext context) {
+        return requireUnfenced(context, "verify ownership")
+                .chain(() -> verifyOwnership(executorId, taskId));
+    }
+
     Uni<Void> acknowledge(String executorId, String taskId);
 
+    default Uni<Void> acknowledge(String executorId, String taskId, DispatchContext context) {
+        return requireUnfenced(context, "acknowledgement")
+                .chain(() -> acknowledge(executorId, taskId));
+    }
+
     Uni<Void> complete(String executorId, String taskId);
+
+    default Uni<Void> complete(String executorId, String taskId, DispatchContext context) {
+        return requireUnfenced(context, "completion")
+                .chain(() -> complete(executorId, taskId));
+    }
+
+    private static Uni<Void> requireUnfenced(DispatchContext context, String operation) {
+        if (context != null && context.fenced()) {
+            return Uni.createFrom().failure(new UnsupportedOperationException(
+                    "gRPC task stream broker does not support fenced " + operation));
+        }
+        return Uni.createFrom().voidItem();
+    }
 
     static String taskId(NodeExecutionTask task) {
         return task.taskId();
     }
 
-    record StreamedTask(String taskId, NodeExecutionTask task) {
+    record StreamedTask(String taskId, NodeExecutionTask task, DispatchContext context) {
+        public StreamedTask(String taskId, NodeExecutionTask task) {
+            this(taskId, task, DispatchContext.unfenced());
+        }
+
+        public StreamedTask {
+            context = context != null ? context : DispatchContext.unfenced();
+        }
     }
 }

@@ -4,9 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-
-import jakarta.enterprise.context.ApplicationScoped;
-import jakarta.inject.Inject;
+import java.util.Objects;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -48,28 +46,36 @@ import tech.kayys.gamelan.engine.saga.CompensationService;
  * 3. Invoking WorkflowEngine.executeNode() for each node
  * 4. Handling node results and updating workflow state
  */
-@ApplicationScoped
 public class WorkflowOrchestrator {
 
         private static final Logger LOG = LoggerFactory.getLogger(WorkflowOrchestrator.class);
 
-        @Inject
-        WorkflowEngine workflowEngine;
+        private final WorkflowEngine workflowEngine;
+        private final EngineContext engineContext;
+        private final WorkflowRunRepository runRepository;
+        private final WorkflowDefinitionService definitionService;
+        private final WorkflowRunManager runManager;
+        private final CompensationService compensationService;
 
-        @Inject
-        EngineContext engineContext;
-
-        @Inject
-        WorkflowRunRepository runRepository;
-
-        @Inject
-        WorkflowDefinitionService definitionService;
-
-        @Inject
-        WorkflowRunManager runManager;
-
-        @Inject
-        CompensationService compensationService;
+        /**
+         * Creates a portable orchestration driver from explicit runtime ports.
+         * Hosting integrations are responsible for constructing and managing
+         * the supplied services; this class performs no container lookups.
+         */
+        public WorkflowOrchestrator(
+                        WorkflowEngine workflowEngine,
+                        EngineContext engineContext,
+                        WorkflowRunRepository runRepository,
+                        WorkflowDefinitionService definitionService,
+                        WorkflowRunManager runManager,
+                        CompensationService compensationService) {
+                this.workflowEngine = Objects.requireNonNull(workflowEngine, "workflowEngine");
+                this.engineContext = Objects.requireNonNull(engineContext, "engineContext");
+                this.runRepository = Objects.requireNonNull(runRepository, "runRepository");
+                this.definitionService = Objects.requireNonNull(definitionService, "definitionService");
+                this.runManager = Objects.requireNonNull(runManager, "runManager");
+                this.compensationService = Objects.requireNonNull(compensationService, "compensationService");
+        }
 
         /**
          * Listens to workflow run updates and triggers node execution
