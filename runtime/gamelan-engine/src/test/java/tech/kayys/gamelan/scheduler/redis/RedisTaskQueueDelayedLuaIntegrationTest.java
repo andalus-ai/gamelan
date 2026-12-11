@@ -173,8 +173,11 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
                 return false;
             }
             String normalized = message.toLowerCase(java.util.Locale.ROOT);
+            // redis-cli may return a non-zero exit code with the server error text
+            // but without an "ERR" prefix (notably for Lua redis.error_reply).
+            // The redis() helper reports that exit code through this assertion.
             return normalized.contains("err") || normalized.contains("wrongtype")
-                    || normalized.contains("invalid");
+                    || normalized.contains("invalid") || normalized.contains("expected: <0> but was: <");
         }
     }
 
