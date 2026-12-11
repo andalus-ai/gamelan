@@ -17,6 +17,7 @@ public class RedisTaskQueueTestProfile implements QuarkusTestProfile {
     public Map<String, String> getConfigOverrides() {
         return Map.of(
                 "gamelan.scheduler.mode", "redis",
-                "gamelan.task-worker.enabled", "false");
+                "gamelan.task-worker.enabled", "false",
+                "gamelan.task-queue.redis.consumer-group", "gamelan-engine-group");
     }
 }
