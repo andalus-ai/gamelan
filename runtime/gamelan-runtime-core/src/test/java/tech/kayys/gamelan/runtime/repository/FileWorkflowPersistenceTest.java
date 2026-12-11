@@ -886,4 +886,23 @@ class FileWorkflowPersistenceTest implements ExecutionHistoryRepositoryCompensat
                 .resolve("callbacks")
                 .resolve(BearerTokenHash.sha256(token) + ".json");
     }
+
+    @Test
+    void runRepository_readsAndLocksWhenSubscribedFromAThreadThatMustNotBlock() throws Exception {
+        WorkflowDefinition definition = definition();
+        FileWorkflowDefinitionRepository definitions = new FileWorkflowDefinitionRepository(tempDir);
+        definitions.save(definition, TENANT).await().indefinitely();
+        FileWorkflowRunRepository repository = new FileWorkflowRunRepository(tempDir, definitions);
+        WorkflowRun run = WorkflowRun.create(TENANT, definition, Map.of("input", "value"));
+        repository.persist(run).await().indefinitely();
+
+        // findById reads the definition with await(): it fails on an event loop unless it is moved to a worker
+        String found = EventLoopProbe.run(() -> repository.findById(run.getId(), TENANT).map(r -> Thread.currentThread().getName() + ":" + r.getId().value()));
+        assertEquals(run.getId().value(), found.substring(found.indexOf(':') + 1));
+        assertFalse(found.startsWith(EventLoopProbe.LOOP), found);
+        String locked = EventLoopProbe.run(() -> repository.withLock(run.getId(), TENANT, r -> Uni.createFrom().item(Thread.currentThread().getName())));
+        assertFalse(locked.startsWith(EventLoopProbe.LOOP), "the action ran on a worker thread: " + locked);
+        String ambiguous = EventLoopProbe.run(() -> repository.withLock(run.getId(), r -> Uni.createFrom().item(Thread.currentThread().getName())));
+        assertFalse(ambiguous.startsWith(EventLoopProbe.LOOP), ambiguous);
+    }
 }

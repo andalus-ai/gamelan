@@ -71,19 +71,21 @@ public class InMemoryWorkflowRunRepository implements WorkflowRunRepository {
 
     @Override
     public <T> Uni<T> withLock(WorkflowRunId runId, Function<WorkflowRun, Uni<T>> action) {
-        synchronized (lock(runId)) {
-            try {
-                WorkflowRun run = runs.get(runId.value());
-                if (run == null) {
-                    return Uni.createFrom().failure(
-                            new NoSuchElementException("WorkflowRun not found: " + runId.value()));
+        return FilePersistenceSupport.offEventLoop(Uni.createFrom().deferred(() -> {
+            synchronized (lock(runId)) {
+                try {
+                    WorkflowRun run = runs.get(runId.value());
+                    if (run == null) {
+                        return Uni.createFrom().failure(
+                                new NoSuchElementException("WorkflowRun not found: " + runId.value()));
+                    }
+                    T result = action.apply(run).await().indefinitely();
+                    return uniItem(result);
+                } catch (Throwable error) {
+                    return Uni.createFrom().failure(error);
                 }
-                T result = action.apply(run).await().indefinitely();
-                return uniItem(result);
-            } catch (Throwable error) {
-                return Uni.createFrom().failure(error);
             }
-        }
+        }));
     }
 
     @Override

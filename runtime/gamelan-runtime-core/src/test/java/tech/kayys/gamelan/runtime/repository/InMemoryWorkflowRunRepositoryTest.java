@@ -262,4 +262,15 @@ class InMemoryWorkflowRunRepositoryTest implements WorkflowRunRepositoryContract
         return new CallbackRegistration(token, runId, NODE_ID, "http://localhost/callback",
                 Instant.now().plusSeconds(expiresInSeconds));
     }
+
+    @Test
+    void lockedAndPlainReads_workWhenSubscribedFromAThreadThatMustNotBlock() throws Exception {
+        InMemoryWorkflowRunRepository repository = new InMemoryWorkflowRunRepository();
+        WorkflowRun run = WorkflowRun.create(TENANT, definition(), Map.of());
+        repository.persist(run).await().indefinitely();
+
+        String worker = EventLoopProbe.run(() -> repository.withLock(run.getId(),
+                r -> Uni.createFrom().item(Thread.currentThread().getName())));
+        assertFalse(worker.startsWith(EventLoopProbe.LOOP), "the action ran on a worker thread, not on the event loop: " + worker);
+    }
 }
