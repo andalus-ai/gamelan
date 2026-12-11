@@ -12,11 +12,11 @@ plugins {
 dependencies {
     api(project(":gamelan-engine-spi"))
     api(project(":gamelan-plugin-spi"))
+    api("jakarta.enterprise:jakarta.enterprise.cdi-api:4.1.0")
     implementation("org.eclipse.microprofile.config:microprofile-config-api:3.1")
     api(libs.io.smallrye.reactive.mutiny)
     api(libs.org.slf4j.slf4j.api.x1)
-    api(libs.io.quarkus.quarkus.arc)
-    api(libs.io.quarkus.quarkus.vertx)
+
     testImplementation(libs.io.quarkus.quarkus.junit)
     testImplementation(libs.io.quarkus.quarkus.junit.mockito)
 }

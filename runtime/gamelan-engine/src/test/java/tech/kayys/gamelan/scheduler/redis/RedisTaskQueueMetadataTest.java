@@ -201,6 +201,85 @@ class RedisTaskQueueMetadataTest {
     }
 
     @Test
+    void v2LuaCommandsUseOnlyKeysFromTheResolvedKeyspace() {
+        RedisTaskQueueKeyspace keyspace = RedisTaskQueueKeyspace.resolve("v2", "billing", null);
+
+        List<List<String>> commands = List.of(
+                RedisTaskQueueScripts.allocateFencingTokenCommand(keyspace, "message-1", "consumer-1"),
+                RedisTaskQueueScripts.acknowledgeUnfencedCommand(keyspace, "message-1"),
+                RedisTaskQueueScripts.acknowledgeFencedCommand(keyspace, "message-1", "consumer-1", 9L),
+                RedisTaskQueueScripts.renewFencedCommand(
+                        keyspace, "message-1", "consumer-1", 9L, Duration.ofMinutes(2)),
+                RedisTaskQueueScripts.deferFencedCommand(
+                        keyspace, "message-1", "consumer-1", 9L, Duration.ofMinutes(2), "exact-payload"));
+
+        for (List<String> command : commands) {
+            assertEquals(keyspace.streamKey(), command.get(2));
+            assertEquals(keyspace.fencingKey(), command.get(3));
+            assertEquals(keyspace.consumerGroup(), command.get(4));
+        }
+        assertTrue(commands.stream().allMatch(command -> command.get(2).contains("{billing}")));
+        assertTrue(commands.stream().allMatch(command -> command.get(3).contains("{billing}")));
+    }
+
+    @Test
+    void delayedLuaCommandsRequireV2AndUseTheSameSlotKeyspace() {
+        RedisTaskQueueKeyspace keyspace = RedisTaskQueueKeyspace.resolve("v2", "billing", null);
+
+        List<String> defer = RedisTaskQueueScripts.deferDelayedFencedCommand(
+                keyspace,
+                "message-1",
+                "consumer-1",
+                41L,
+                Duration.ofSeconds(30),
+                1_900_000_000_000L,
+                "delayed-1",
+                "  exact-payload  ");
+        assertEquals("4", defer.get(1));
+        assertEquals(keyspace.streamKey(), defer.get(2));
+        assertEquals(keyspace.fencingKey(), defer.get(3));
+        assertEquals(keyspace.delayedIndexKey(), defer.get(4));
+        assertEquals(keyspace.delayedPayloadKey(), defer.get(5));
+        assertEquals(keyspace.consumerGroup(), defer.get(6));
+        assertEquals("  exact-payload  ", defer.get(13));
+
+        List<String> promote = RedisTaskQueueScripts.promoteDelayedCommand(
+                keyspace, 1_900_000_000_000L, 25);
+        assertEquals("3", promote.get(1));
+        assertEquals(keyspace.streamKey(), promote.get(2));
+        assertEquals(keyspace.delayedIndexKey(), promote.get(3));
+        assertEquals(keyspace.delayedPayloadKey(), promote.get(4));
+        assertEquals("1900000000000", promote.get(5));
+        assertEquals("25", promote.get(6));
+
+        assertTrue(defer.get(2).contains("{billing}"));
+        assertTrue(defer.get(3).contains("{billing}"));
+        assertTrue(defer.get(4).contains("{billing}"));
+        assertTrue(defer.get(5).contains("{billing}"));
+        assertTrue(promote.get(2).contains("{billing}"));
+        assertTrue(promote.get(3).contains("{billing}"));
+        assertTrue(promote.get(4).contains("{billing}"));
+    }
+
+    @Test
+    void delayedLuaCommandsRejectLegacyKeyspaceAndInvalidBounds() {
+        RedisTaskQueueKeyspace v1 = RedisTaskQueueKeyspace.legacy();
+        RedisTaskQueueKeyspace v2 = RedisTaskQueueKeyspace.resolve("v2", "default", null);
+
+        org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalArgumentException.class,
+                () -> RedisTaskQueueScripts.promoteDelayedCommand(v1, 1L, 10));
+        org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalArgumentException.class,
+                () -> RedisTaskQueueScripts.promoteDelayedCommand(v2, 1L, 10_001));
+        org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalArgumentException.class,
+                () -> RedisTaskQueueScripts.deferDelayedFencedCommand(
+                        v2, "message-1", "consumer-1", 1L, Duration.ofSeconds(1),
+                        -1L, "delayed-1", "payload"));
+    }
+
+    @Test
     void deferredPayloadUsesTheRegisteredRedisDatasourceCodec() {
         NodeExecutionTask task = taskWithQueueMetadata(3, 1, FIRST_SEEN, CAPACITY_SATURATED);
 

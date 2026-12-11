@@ -102,23 +102,23 @@ public class FileWorkflowRunRepository implements WorkflowRunRepository {
 
     @Override
     public Uni<WorkflowRun> findById(WorkflowRunId id) {
-        return Uni.createFrom().item(() -> {
+        return FilePersistenceSupport.offEventLoop(Uni.createFrom().item(() -> {
             StoredRun stored = readRun(id);
             return stored != null ? toDomain(stored) : null;
-        });
+        }));
     }
 
     @Override
     public Uni<WorkflowRun> findById(WorkflowRunId id, TenantId tenantId) {
-        return Uni.createFrom().item(() -> {
+        return FilePersistenceSupport.offEventLoop(Uni.createFrom().item(() -> {
             StoredRun stored = readRun(id, tenantId);
             return stored != null ? toDomain(stored) : null;
-        });
+        }));
     }
 
     @Override
     public <T> Uni<T> withLock(WorkflowRunId runId, Function<WorkflowRun, Uni<T>> action) {
-        return Uni.createFrom().deferred(() -> {
+        return FilePersistenceSupport.offEventLoop(Uni.createFrom().deferred(() -> {
             try {
                 StoredRun candidate = readRun(runId);
                 if (candidate == null) {
@@ -129,12 +129,12 @@ public class FileWorkflowRunRepository implements WorkflowRunRepository {
             } catch (Throwable error) {
                 return Uni.createFrom().failure(error);
             }
-        });
+        }));
     }
 
     @Override
     public <T> Uni<T> withLock(WorkflowRunId runId, TenantId tenantId, Function<WorkflowRun, Uni<T>> action) {
-        return Uni.createFrom().deferred(() -> withTenantLock(runId, tenantId, action, false));
+        return FilePersistenceSupport.offEventLoop(Uni.createFrom().deferred(() -> withTenantLock(runId, tenantId, action, false)));
     }
 
     @Override

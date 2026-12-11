@@ -55,12 +55,23 @@ public class RedisTaskQueue implements TaskQueue {
     public static final String GROUP_NAME = "gamelan-engine-group";
     private static final String CONSUMER_NAME = "engine-" + java.util.UUID.randomUUID().toString().substring(0, 8);
 
+    private RedisTaskQueueKeyspace keyspace = RedisTaskQueueKeyspace.legacy();
+
     @Inject
     ReactiveRedisDataSource redis;
 
     @Inject
     RedisAPI redisApi;
 
+
+    @ConfigProperty(name = "gamelan.task-queue.redis.keyspace.version", defaultValue = "v1")
+    String keyspaceVersion;
+
+    @ConfigProperty(name = "gamelan.task-queue.redis.queue-name", defaultValue = "default")
+    String queueName;
+
+    @ConfigProperty(name = "gamelan.task-queue.redis.consumer-group")
+    Optional<String> consumerGroupOverride;
 
     @ConfigProperty(name = "gamelan.task-queue.redis.block-timeout", defaultValue = "1s")
     Duration blockTimeout;
@@ -76,8 +87,9 @@ public class RedisTaskQueue implements TaskQueue {
 
     @PostConstruct
     void init() {
+        keyspace = RedisTaskQueueKeyspace.resolve(keyspaceVersion, queueName, consumerGroupOverride.orElse(null));
         redis.stream(String.class, String.class, NodeExecutionTask.class)
-            .xgroupCreate(STREAM_KEY, GROUP_NAME, "0", new XGroupCreateArgs().mkstream())
+            .xgroupCreate(keyspace.streamKey(), keyspace.consumerGroup(), "0", new XGroupCreateArgs().mkstream())
             .onFailure().recoverWithUni(err -> {
                 if (err.getMessage().contains("BUSYGROUP")) {
                     return Uni.createFrom().voidItem();
@@ -85,14 +97,14 @@ public class RedisTaskQueue implements TaskQueue {
                 LOG.error("Failed to create Redis Stream consumer group", err);
                 return Uni.createFrom().failure(err);
             })
-            .subscribe().with(v -> LOG.info("Redis Task Queue initialized: Group={}, Consumer={}", GROUP_NAME, CONSUMER_NAME));
+            .subscribe().with(v -> LOG.info("Redis Task Queue initialized: Keyspace={}, Group={}, Consumer={}", keyspace.version(), keyspace.consumerGroup(), CONSUMER_NAME));
     }
 
     @Override
     public Uni<Void> enqueue(NodeExecutionTask task) {
         NodeExecutionTask deliveryTask = deliveryPayload(task, Instant.now());
         return redis.stream(String.class, String.class, NodeExecutionTask.class)
-            .xadd(STREAM_KEY, Map.of(PAYLOAD_FIELD, deliveryTask))
+            .xadd(keyspace.streamKey(), Map.of(PAYLOAD_FIELD, deliveryTask))
             .invoke(id -> LOG.debug("Task enqueued to Redis Stream: {} (ID: {})", deliveryTask.nodeId().value(), id))
             .replaceWithVoid();
     }
@@ -107,7 +119,7 @@ public class RedisTaskQueue implements TaskQueue {
 
     @Override
     public Uni<Void> acknowledge(String messageId) {
-        return redisApi.eval(RedisTaskQueueScripts.acknowledgeUnfencedCommand(messageId))
+        return redisApi.eval(RedisTaskQueueScripts.acknowledgeUnfencedCommand(keyspace, messageId))
                 .flatMap(response -> {
                     if (scriptSucceeded(response)) {
                         return Uni.createFrom().voidItem();
@@ -124,6 +136,7 @@ public class RedisTaskQueue implements TaskQueue {
             return acknowledge(queuedTask.messageId());
         }
         return redisApi.eval(RedisTaskQueueScripts.acknowledgeFencedCommand(
+                        keyspace,
                         queuedTask.messageId(),
                         CONSUMER_NAME,
                         queuedTask.fencingToken()))
@@ -143,6 +156,7 @@ public class RedisTaskQueue implements TaskQueue {
             return Uni.createFrom().item(false);
         }
         return redisApi.eval(RedisTaskQueueScripts.renewFencedCommand(
+                        keyspace,
                         queuedTask.messageId(),
                         CONSUMER_NAME,
                         queuedTask.fencingToken(),
@@ -182,6 +196,7 @@ public class RedisTaskQueue implements TaskQueue {
         }
 
         return wait.flatMap(ignored -> redisApi.eval(RedisTaskQueueScripts.deferFencedCommand(
+                        keyspace,
                         queuedTask.messageId(),
                         CONSUMER_NAME,
                         queuedTask.fencingToken(),
@@ -204,7 +219,7 @@ public class RedisTaskQueue implements TaskQueue {
     @Override
     public Uni<TaskQueue.QueueStats> stats() {
         Instant observedAt = Instant.now();
-        return redisApi.xinfo(List.of("GROUPS", STREAM_KEY))
+        return redisApi.xinfo(List.of("GROUPS", keyspace.streamKey()))
                 .map(groups -> statsFromGroups(groups, observedAt))
                 .onFailure().recoverWithItem(error -> {
                     LOG.warn("Redis task queue stats unavailable: {}", errorSummary(error));
@@ -218,7 +233,16 @@ public class RedisTaskQueue implements TaskQueue {
             Long pending,
             Long lag,
             Instant observedAt) {
-        if (!GROUP_NAME.equals(groupName) || pending == null || lag == null) {
+        return statsFromGroupValues(GROUP_NAME, groupName, pending, lag, observedAt);
+    }
+
+    static TaskQueue.QueueStats statsFromGroupValues(
+            String expectedGroupName,
+            String groupName,
+            Long pending,
+            Long lag,
+            Instant observedAt) {
+        if (!expectedGroupName.equals(groupName) || pending == null || lag == null) {
             return TaskQueue.QueueStats.unknownAt(observedAt);
         }
         long leased = Math.max(0, pending);
@@ -317,6 +341,7 @@ public class RedisTaskQueue implements TaskQueue {
         return Multi.createFrom().iterable(deliveries)
                 .onItem().transformToUniAndConcatenate(delivery ->
                         redisApi.eval(RedisTaskQueueScripts.allocateFencingTokenCommand(
+                                        keyspace,
                                         delivery.message().id(),
                                         CONSUMER_NAME))
                                 .map(response -> {
@@ -342,8 +367,8 @@ public class RedisTaskQueue implements TaskQueue {
         int batchSize = effectiveReclaimBatchSize(readBatchSize, reclaimBatchSize);
         return redis.stream(String.class, String.class, NodeExecutionTask.class)
                 .xautoclaim(
-                        STREAM_KEY,
-                        GROUP_NAME,
+                        keyspace.streamKey(),
+                        keyspace.consumerGroup(),
                         CONSUMER_NAME,
                         safeDuration(reclaimIdleTimeout, DEFAULT_RECLAIM_IDLE_TIMEOUT),
                         "0-0",
@@ -363,9 +388,9 @@ public class RedisTaskQueue implements TaskQueue {
     private Uni<List<RedisDelivery>> readNew() {
         return redis.stream(String.class, String.class, NodeExecutionTask.class)
                 .xreadgroup(
-                        GROUP_NAME,
+                        keyspace.consumerGroup(),
                         CONSUMER_NAME,
-                        Map.of(STREAM_KEY, ">"),
+                        Map.of(keyspace.streamKey(), ">"),
                         new XReadGroupArgs()
                                 .count(effectiveReadBatchSize(readBatchSize))
                                 .block(safeDuration(blockTimeout, DEFAULT_BLOCK_TIMEOUT)))
@@ -407,14 +432,15 @@ public class RedisTaskQueue implements TaskQueue {
                 .toList();
     }
 
-    private static TaskQueue.QueueStats statsFromGroups(Response groups, Instant observedAt) {
+    private TaskQueue.QueueStats statsFromGroups(Response groups, Instant observedAt) {
         if (groups == null) {
             return TaskQueue.QueueStats.unknownAt(observedAt);
         }
         for (Response group : groups) {
             Optional<String> name = stringValue(group, "name");
-            if (name.isPresent() && GROUP_NAME.equals(name.get())) {
+            if (name.isPresent() && keyspace.consumerGroup().equals(name.get())) {
                 return statsFromGroupValues(
+                        keyspace.consumerGroup(),
                         name.get(),
                         longValue(group, "pending").orElse(null),
                         longValue(group, "lag").orElse(null),
