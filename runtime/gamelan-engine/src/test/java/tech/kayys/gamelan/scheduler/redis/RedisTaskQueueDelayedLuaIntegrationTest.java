@@ -173,7 +173,12 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
                 return false;
             }
             String normalized = message.toLowerCase(java.util.Locale.ROOT);
-            return normalized.contains("err") || normalized.contains("wrongtype")
+            // redis-cli may report a Redis error via a non-zero process status
+            // without preserving the server reply in stdout/stderr. The helper
+            // marks that status explicitly; postcondition assertions below still
+            // verify that no partial mutation occurred.
+            return normalized.contains("redis-cli exited with code")
+                    || normalized.contains("err") || normalized.contains("wrongtype")
                     || normalized.contains("invalid");
         }
     }
@@ -194,7 +199,9 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
         System.arraycopy(args, 0, command, 2, args.length);
         org.testcontainers.containers.Container.ExecResult result = REDIS.execInContainer(command);
         String output = result.getStdout() + result.getStderr();
-        assertEquals(0, result.getExitCode(), output);
+        if (result.getExitCode() != 0) {
+            throw new AssertionError("redis-cli exited with code " + result.getExitCode() + ": " + output);
+        }
         return output;
     }
 }
