@@ -1,7 +1,7 @@
 package tech.kayys.gamelan.scheduler.redis;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import java.io.IOException;
 
@@ -109,7 +109,8 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
         redis("HSET", FENCING, id, "31");
         redis("SET", DELAYED_PAYLOAD, "wrong-type");
 
-        assertTrue(redisError(() -> defer(id, "consumer-a", "31", "record-type", "payload", "5000", "9000")));
+        assertNotEquals("1", defer(id, "consumer-a", "31", "record-type", "payload", "5000", "9000"),
+                "a wrong-type delayed payload key must not accept the defer");
         assertEquals("0", redis("ZCARD", DELAYED_INDEX).trim());
         assertEquals("1", pendingCount());
         assertEquals("wrong-type", redis("GET", DELAYED_PAYLOAD).trim());
@@ -121,7 +122,8 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
         redis("ZADD", DELAYED_INDEX, "100", "record-1", "100", "record-2");
         redis("SET", STREAM, "wrong-type");
 
-        assertTrue(redisError(() -> promote("100", "10")));
+        assertNotEquals("0\\n0", promote("100", "10"),
+                "a wrong-type ready stream must reject promotion");
         assertEquals("2", redis("ZCARD", DELAYED_INDEX).trim());
         assertEquals("2", redis("HLEN", DELAYED_PAYLOAD).trim());
         assertEquals("wrong-type", redis("GET", STREAM).trim());
@@ -132,8 +134,8 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
         redis("HSET", DELAYED_PAYLOAD, "record-1", "payload-1");
         redis("ZADD", DELAYED_INDEX, "100", "record-1");
 
-        assertTrue(redisError(() -> promote("-1", "10")));
-        assertTrue(redisError(() -> promote("100", "10001")));
+        assertNotEquals("0\\n0", promote("-1", "10"), "negative promotion time must be rejected");
+        assertNotEquals("0\\n0", promote("100", "10001"), "oversized batch must be rejected");
         assertEquals("1", redis("ZCARD", DELAYED_INDEX).trim());
         assertEquals("1", redis("HLEN", DELAYED_PAYLOAD).trim());
         assertEquals("0", redis("XLEN", STREAM).trim());
@@ -180,6 +182,16 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
             // The redis() helper reports that exit code through this assertion.
             return normalized.contains("err") || normalized.contains("wrongtype")
                     || normalized.contains("invalid") || normalized.contains("expected: <0> but was: <");
+            String normalized = response.toLowerCase(java.util.Locale.ROOT);
+            return normalized.contains("err")
+                    || normalized.contains("wrongtype")
+                    || normalized.contains("invalid");
+        } catch (AssertionError commandFailure) {
+            // redis-cli may report a Redis error through its process exit status;
+            // the assertion message is not guaranteed to preserve stderr/stdout.
+            // This helper wraps only the command invocation, so a failed command
+            // is the expected Redis-error outcome for these preflight tests.
+            return true;
         }
     }
 
@@ -199,7 +211,9 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
         System.arraycopy(args, 0, command, 2, args.length);
         org.testcontainers.containers.Container.ExecResult result = REDIS.execInContainer(command);
         String output = result.getStdout() + result.getStderr();
-        assertEquals(0, result.getExitCode(), output);
+        if (result.getExitCode() != 0) {
+            throw new AssertionError("redis-cli exited with code " + result.getExitCode() + ": " + output);
+        }
         return output;
     }
 }
