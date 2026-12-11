@@ -297,3 +297,25 @@ role check or by having a durable queue.
 These are cross-cutting acceptance criteria for R2, R4 and R5, not a new product layer.
 They should be tracked as implementation work and linked to tests; documentation alone does
 not satisfy them.
+
+
+## R1 implementation checkpoint — 2026-12-10
+
+The following repository changes have landed since the original snapshot above:
+
+- **[merged]** `gamelan-engine-core` no longer declares `quarkus-arc` or `quarkus-vertx` as Maven/Gradle compile dependencies (PRs #164 and #166).
+- **[merged]** The embedded lifecycle facade and explicit `EmbeddedEngineContext` exist in `gamelan-engine-core`; they do not create listeners or own caller-supplied services.
+- **[read]** This is not yet a usable end-to-end plain-JVM workflow runtime. `EmbeddedEngine.start()` initializes a supplied `WorkflowEngine`; it does not expose run submission or drive node execution.
+- **[read]** The production run manager (`runtime/gamelan-engine/.../DefaultWorkflowRunManager`) is CDI-managed and depends on runtime-specific repositories, event bus, metrics and retry services.
+- **[read]** There are two orchestration implementations: a CDI field-injected class in `framework/gamelan-engine-core` and a Quarkus startup/event-bus orchestrator in `runtime/gamelan-engine`. Their responsibilities and ownership need to be consolidated before an embedded builder can safely expose submit/execute.
+- **[read]** The framework still declares Jakarta CDI API and MicroProfile Config API in engine-core; the SPI also declares CDI/Inject APIs and Mutiny. Removing Quarkus implementation dependencies did not make these modules independent of container APIs.
+- **[verify]** The current build has not yet proven a complete engine execution path without Quarkus, CDI, Vert.x, or network listeners.
+
+### Next R1 implementation sequence
+
+1. Define one portable orchestration contract and make the orchestration implementation explicitly constructible; move event-bus subscriptions and Quarkus startup hooks to runtime adapters.
+2. Extract a portable run-submission/use-case facade over the run manager, definition repository and orchestration driver. Do not duplicate run-state semantics.
+3. Separate local executor dispatch and in-process result delivery from Vert.x event-bus transport.
+4. Add the `examples/embedded-plain-jvm` module only after steps 1–3 can execute a real workflow. Its acceptance tests must cover start, submit, successful task, failed task, cancellation, shutdown, and classpath/socket checks.
+
+The existing Quarkus standalone and distributed runtimes must continue to compose the same portable contracts; this work must not create a second workflow semantics implementation.

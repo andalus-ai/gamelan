@@ -71,6 +71,22 @@ class GrpcMapperTest {
     }
 
     @Test
+    void toProtoExecutionTaskMapsQueueOwnershipAsDedicatedWireFields() {
+        ExecutionTask proto = mapper.toProtoExecutionTask("task-1", task(Map.of()),
+                "queue-lease-7", 42L);
+
+        assertEquals("queue-lease-7", proto.getQueueLeaseId());
+        assertEquals(42L, proto.getQueueFencingToken());
+        assertFalse(mapper.structToMap(proto.getContext()).containsKey("queue_fencing_token"));
+    }
+
+    @Test
+    void toProtoExecutionTaskRejectsNegativeQueueFencingToken() {
+        assertThrows(IllegalArgumentException.class,
+                () -> mapper.toProtoExecutionTask("task-1", task(Map.of()), "lease", -1L));
+    }
+
+    @Test
     void toTenantIdMapsOptionalTaskResultTenant() {
         TaskResult tenantAware = TaskResult.newBuilder()
                 .setTenantId("tenant-a")

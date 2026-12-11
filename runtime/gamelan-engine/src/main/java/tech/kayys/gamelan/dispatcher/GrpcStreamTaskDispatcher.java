@@ -34,6 +34,14 @@ public class GrpcStreamTaskDispatcher implements TaskDispatcher {
     }
 
     @Override
+    public Uni<Void> dispatch(NodeExecutionTask task, ExecutorInfo executor, DispatchContext context) {
+        Objects.requireNonNull(task, "NodeExecutionTask cannot be null");
+        Objects.requireNonNull(executor, "ExecutorInfo cannot be null");
+        return streamBroker.assign(executor.executorId(), task,
+                context != null ? context : DispatchContext.unfenced());
+    }
+
+    @Override
     public boolean supports(ExecutorInfo executor) {
         if (executor == null || executor.communicationType() != CommunicationType.GRPC) {
             return false;
