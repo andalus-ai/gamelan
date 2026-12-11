@@ -1,6 +1,7 @@
 package tech.kayys.gamelan.engine.grpc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
@@ -20,6 +21,7 @@ import com.google.protobuf.Value;
 import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
 import tech.kayys.gamelan.dispatcher.GrpcTaskStreamBroker;
+import tech.kayys.gamelan.dispatcher.DispatchContext;
 import tech.kayys.gamelan.dispatcher.InMemoryGrpcTaskStreamBroker;
 import tech.kayys.gamelan.engine.execution.ExecutionToken;
 import tech.kayys.gamelan.engine.node.NodeExecutionResult;
@@ -86,6 +88,76 @@ class ExecutorServiceImplTest {
         assertEquals("token-1", streamed.getFirst().getExecutionToken());
         assertEquals("tenant-a", streamed.getFirst().getTenantId());
         assertEquals(30, streamed.getFirst().getTimeoutSeconds());
+    }
+
+    @Test
+    void streamTasksCarriesQueueOwnershipFields() {
+        NodeExecutionTask task = task();
+        service.taskStreamBroker.assign("executor-1", task,
+                new DispatchContext("lease-stream-1", 23L)).await().indefinitely();
+
+        ExecutionTask streamed = service.streamTasks(StreamTasksRequest.newBuilder()
+                        .setExecutorId("executor-1")
+                        .setMaxConcurrent(1)
+                        .build())
+                .select().first(1)
+                .collect().first()
+                .await().atMost(Duration.ofSeconds(2));
+
+        assertEquals("lease-stream-1", streamed.getQueueLeaseId());
+        assertEquals(23L, streamed.getQueueFencingToken());
+    }
+
+    @Test
+    void acknowledgeTaskRequiresExactQueueOwnershipMetadata() {
+        NodeExecutionTask task = task();
+        service.taskStreamBroker.assign("executor-1", task,
+                new DispatchContext("lease-ack-1", 31L)).await().indefinitely();
+
+        service.streamTasks(StreamTasksRequest.newBuilder()
+                        .setExecutorId("executor-1")
+                        .setMaxConcurrent(1)
+                        .build())
+                .select().first(1)
+                .collect().first()
+                .await().atMost(Duration.ofSeconds(2));
+
+        assertThrows(SecurityException.class, () -> service.acknowledgeTask(
+                TaskAcknowledgement.newBuilder()
+                        .setTaskId(task.taskId())
+                        .setQueueLeaseId("lease-old")
+                        .setQueueFencingToken(30L)
+                        .build()).await().indefinitely());
+
+        service.acknowledgeTask(TaskAcknowledgement.newBuilder()
+                        .setTaskId(task.taskId())
+                        .setQueueLeaseId("lease-ack-1")
+                        .setQueueFencingToken(31L)
+                        .build())
+                .await().indefinitely();
+    }
+
+    @Test
+    void reportResultsRejectsStaleQueueOwnershipBeforeRunManagerMutation() {
+        NodeExecutionTask task = task();
+        service.taskStreamBroker.assign("executor-1", task,
+                new DispatchContext("lease-result-1", 41L)).await().indefinitely();
+
+        TaskResult stale = completedResult(task.taskId()).toBuilder()
+                .setQueueLeaseId("lease-result-old")
+                .setQueueFencingToken(40L)
+                .build();
+
+        assertThrows(SecurityException.class,
+                () -> service.reportResults(Multi.createFrom().item(stale)).await().indefinitely());
+        assertEquals(0, runManager.outcomeCalls);
+
+        TaskResult current = stale.toBuilder()
+                .setQueueLeaseId("lease-result-1")
+                .setQueueFencingToken(41L)
+                .build();
+        service.reportResults(Multi.createFrom().item(current)).await().indefinitely();
+        assertEquals(1, runManager.outcomeCalls);
     }
 
     @Test

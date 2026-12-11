@@ -147,6 +147,22 @@ public class GrpcMapper {
     }
 
     public ExecutionTask toProtoExecutionTask(String taskId, NodeExecutionTask task) {
+        return toProtoExecutionTask(taskId, task, "", 0L);
+    }
+
+    /**
+     * Maps a task together with queue ownership metadata. The queue fields are
+     * deliberately separate from user context so application data cannot forge
+     * or overwrite fencing identity.
+     */
+    public ExecutionTask toProtoExecutionTask(
+            String taskId,
+            NodeExecutionTask task,
+            String queueLeaseId,
+            long queueFencingToken) {
+        if (queueFencingToken < 0) {
+            throw new IllegalArgumentException("queueFencingToken cannot be negative");
+        }
         Map<String, Object> context = task.context() != null ? task.context() : Map.of();
         Map<String, Object> configuration = task.nodeConfiguration();
         if (configuration.isEmpty()) {
@@ -184,6 +200,10 @@ public class GrpcMapper {
         if (task.token() != null && task.token().token() != null) {
             builder.setExecutionToken(task.token().token());
         }
+        if (queueLeaseId != null && !queueLeaseId.isBlank()) {
+            builder.setQueueLeaseId(queueLeaseId);
+        }
+        builder.setQueueFencingToken(queueFencingToken);
 
         long timeoutSeconds = longValue(context.get(NodeExecutionTask.TIMEOUT_SECONDS_KEY));
         if (timeoutSeconds > 0) {
