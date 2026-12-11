@@ -70,8 +70,8 @@ public class RedisTaskQueue implements TaskQueue {
     @ConfigProperty(name = "gamelan.task-queue.redis.queue-name", defaultValue = "default")
     String queueName;
 
-    @ConfigProperty(name = "gamelan.task-queue.redis.consumer-group", defaultValue = "")
-    String consumerGroupOverride;
+    @ConfigProperty(name = "gamelan.task-queue.redis.consumer-group")
+    Optional<String> consumerGroupOverride;
 
     @ConfigProperty(name = "gamelan.task-queue.redis.block-timeout", defaultValue = "1s")
     Duration blockTimeout;
@@ -87,7 +87,7 @@ public class RedisTaskQueue implements TaskQueue {
 
     @PostConstruct
     void init() {
-        keyspace = RedisTaskQueueKeyspace.resolve(keyspaceVersion, queueName, consumerGroupOverride);
+        keyspace = RedisTaskQueueKeyspace.resolve(keyspaceVersion, queueName, consumerGroupOverride.orElse(null));
         redis.stream(String.class, String.class, NodeExecutionTask.class)
             .xgroupCreate(keyspace.streamKey(), keyspace.consumerGroup(), "0", new XGroupCreateArgs().mkstream())
             .onFailure().recoverWithUni(err -> {
