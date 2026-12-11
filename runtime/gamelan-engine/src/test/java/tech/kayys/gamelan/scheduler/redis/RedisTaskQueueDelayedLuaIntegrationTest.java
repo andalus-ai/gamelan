@@ -109,7 +109,7 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
         redis("HSET", FENCING, id, "31");
         redis("SET", DELAYED_PAYLOAD, "wrong-type");
 
-        assertTrue(redisError(() -> defer(id, "consumer-a", "31", "record-type", "payload", "5000", "9000")));
+        assertTrue(redisError(() -> deferAllowError(id, "consumer-a", "31", "record-type", "payload", "5000", "9000")));
         assertEquals("0", redis("ZCARD", DELAYED_INDEX).trim());
         assertEquals("1", pendingCount());
         assertEquals("wrong-type", redis("GET", DELAYED_PAYLOAD).trim());
@@ -121,7 +121,7 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
         redis("ZADD", DELAYED_INDEX, "100", "record-1", "100", "record-2");
         redis("SET", STREAM, "wrong-type");
 
-        assertTrue(redisError(() -> promote("100", "10")));
+        assertTrue(redisError(() -> promoteAllowError("100", "10")));
         assertEquals("2", redis("ZCARD", DELAYED_INDEX).trim());
         assertEquals("2", redis("HLEN", DELAYED_PAYLOAD).trim());
         assertEquals("wrong-type", redis("GET", STREAM).trim());
@@ -132,8 +132,8 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
         redis("HSET", DELAYED_PAYLOAD, "record-1", "payload-1");
         redis("ZADD", DELAYED_INDEX, "100", "record-1");
 
-        assertTrue(redisError(() -> promote("-1", "10")));
-        assertTrue(redisError(() -> promote("100", "10001")));
+        assertTrue(redisError(() -> promoteAllowError("-1", "10")));
+        assertTrue(redisError(() -> promoteAllowError("100", "10001")));
         assertEquals("1", redis("ZCARD", DELAYED_INDEX).trim());
         assertEquals("1", redis("HLEN", DELAYED_PAYLOAD).trim());
         assertEquals("0", redis("XLEN", STREAM).trim());
@@ -154,6 +154,21 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
                 STREAM, DELAYED_INDEX, DELAYED_PAYLOAD, now, batchSize).trim();
     }
 
+    private String promoteAllowError(String now, String batchSize) throws Exception {
+        return redisAllowError(
+                "EVAL", RedisTaskQueueScripts.promoteDelayedScript(), "3",
+                STREAM, DELAYED_INDEX, DELAYED_PAYLOAD, now, batchSize);
+    }
+
+    private String deferAllowError(
+            String id, String consumer, String token, String recordId,
+            String payload, String maxIdle, String dueAt) throws Exception {
+        return redisAllowError(
+                "EVAL", RedisTaskQueueScripts.deferDelayedFencedScript(), "4",
+                STREAM, FENCING, DELAYED_INDEX, DELAYED_PAYLOAD,
+                GROUP, id, consumer, token, maxIdle, dueAt, recordId, payload);
+    }
+
     private String addAndDeliver(String consumer) throws Exception {
         String id = redis("XADD", STREAM, "*", "payload", "original-payload").trim();
         redis("XREADGROUP", "GROUP", GROUP, consumer, "COUNT", "1", "STREAMS", STREAM, ">");
@@ -161,21 +176,11 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
     }
 
     private boolean redisError(ThrowingRedisCall call) throws Exception {
-        try {
-            String response = call.run();
-            String normalized = response.toLowerCase(java.util.Locale.ROOT);
-            return normalized.contains("err")
-                    || normalized.contains("wrongtype")
-                    || normalized.contains("invalid");
-        } catch (AssertionError error) {
-            String message = error.getMessage();
-            if (message == null) {
-                return false;
-            }
-            String normalized = message.toLowerCase(java.util.Locale.ROOT);
-            return normalized.contains("err") || normalized.contains("wrongtype")
-                    || normalized.contains("invalid");
-        }
+        String response = call.run();
+        String normalized = response.toLowerCase(java.util.Locale.ROOT);
+        return normalized.contains("err")
+                || normalized.contains("wrongtype")
+                || normalized.contains("invalid");
     }
 
     @FunctionalInterface
@@ -188,13 +193,23 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
     }
 
     private static String redis(String... args) throws IOException, InterruptedException {
+        org.testcontainers.containers.Container.ExecResult result = redisResult(args);
+        String output = result.getStdout() + result.getStderr();
+        assertEquals(0, result.getExitCode(), output);
+        return output;
+    }
+
+    private static String redisAllowError(String... args) throws IOException, InterruptedException {
+        org.testcontainers.containers.Container.ExecResult result = redisResult(args);
+        return result.getStdout() + result.getStderr() + "\\nexitCode=" + result.getExitCode();
+    }
+
+    private static org.testcontainers.containers.Container.ExecResult redisResult(String... args)
+            throws IOException, InterruptedException {
         String[] command = new String[args.length + 2];
         command[0] = "redis-cli";
         command[1] = "--raw";
         System.arraycopy(args, 0, command, 2, args.length);
-        org.testcontainers.containers.Container.ExecResult result = REDIS.execInContainer(command);
-        String output = result.getStdout() + result.getStderr();
-        assertEquals(0, result.getExitCode(), output);
-        return output;
+        return REDIS.execInContainer(command);
     }
 }
