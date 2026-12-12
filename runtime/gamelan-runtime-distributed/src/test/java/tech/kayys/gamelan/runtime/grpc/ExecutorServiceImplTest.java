@@ -22,6 +22,7 @@ import io.smallrye.mutiny.Uni;
 import tech.kayys.gamelan.dispatcher.GrpcTaskStreamBroker;
 import tech.kayys.gamelan.dispatcher.InMemoryGrpcTaskStreamBroker;
 import tech.kayys.gamelan.engine.execution.ExecutionToken;
+import tech.kayys.gamelan.engine.grpc.AuthenticatedExecutorIdentity;
 import tech.kayys.gamelan.engine.node.NodeExecutionResult;
 import tech.kayys.gamelan.engine.node.NodeExecutionResults;
 import tech.kayys.gamelan.engine.node.NodeExecutionStatus;
