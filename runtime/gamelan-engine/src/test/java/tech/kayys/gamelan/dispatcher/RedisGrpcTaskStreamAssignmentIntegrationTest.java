@@ -36,7 +36,7 @@ class RedisGrpcTaskStreamAssignmentIntegrationTest {
 
     @Test
     void assignmentAtomicallyCreatesInboxEntryOwnerAndMessageIndex() throws Exception {
-        String result = assign("{\\"task\\":1}", EXECUTOR);
+        String result = assign("payload-one", EXECUTOR);
 
         assertEquals("1", result.split("\\n")[0]);
         String messageId = result.split("\\n")[1];
@@ -47,8 +47,8 @@ class RedisGrpcTaskStreamAssignmentIntegrationTest {
 
     @Test
     void duplicateAssignmentDoesNotAppendAnotherInboxEntryOrReplaceOwner() throws Exception {
-        String first = assign("{\\"task\\":1}", EXECUTOR);
-        String second = assign("{\\"task\\":2}", "other-executor");
+        String first = assign("payload-one", EXECUTOR);
+        String second = assign("payload-two", "other-executor");
 
         assertEquals("1", first.split("\\n")[0]);
         assertEquals("0", second.split("\\n")[0]);
