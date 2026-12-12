@@ -1,0 +1,145 @@
+package tech.kayys.gamelan.scheduler.redis;
+
+import java.time.Duration;
+import java.util.Optional;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import org.eclipse.microprofile.config.inject.ConfigProperty;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import io.smallrye.mutiny.subscription.Cancellable;
+import io.vertx.mutiny.redis.client.RedisAPI;
+import io.vertx.redis.client.Response;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+
+/**
+ * Periodically promotes due durable delayed records into the Redis ready stream.
+ *
+ * <p>The Redis Lua script is the cross-instance concurrency boundary. This component
+ * only prevents overlapping invocations in this process and bounds each promotion
+ * batch. It never blocks a worker or scheduler thread waiting for Redis.</p>
+ */
+@ApplicationScoped
+@io.quarkus.arc.properties.IfBuildProperty(name = "gamelan.scheduler.mode", stringValue = "redis")
+public class RedisDelayedTaskPromoter {
+
+    private static final Logger LOG = LoggerFactory.getLogger(RedisDelayedTaskPromoter.class);
+    private static final Duration DEFAULT_INTERVAL = Duration.ofMillis(250);
+    private static final int DEFAULT_BATCH_SIZE = 100;
+
+    @Inject
+    RedisAPI redisApi;
+
+    @ConfigProperty(name = "gamelan.task-queue.redis.delayed.enabled", defaultValue = "false")
+    boolean enabled;
+
+    @ConfigProperty(name = "gamelan.task-queue.redis.delayed.promotion-interval", defaultValue = "250ms")
+    Duration promotionInterval;
+
+    @ConfigProperty(name = "gamelan.task-queue.redis.delayed.promotion-batch-size", defaultValue = "100")
+    int promotionBatchSize;
+
+    @ConfigProperty(name = "gamelan.task-queue.redis.keyspace.version", defaultValue = "v1")
+    String keyspaceVersion;
+
+    @ConfigProperty(name = "gamelan.task-queue.redis.queue-name", defaultValue = "default")
+    String queueName;
+
+    @ConfigProperty(name = "gamelan.task-queue.redis.consumer-group")
+    Optional<String> consumerGroupOverride;
+
+    private final AtomicBoolean promotionInProgress = new AtomicBoolean();
+    private volatile ScheduledExecutorService scheduler;
+    private volatile RedisTaskQueueKeyspace keyspace;
+
+    @PostConstruct
+    void start() {
+        if (!enabled) {
+            return;
+        }
+
+        keyspace = RedisTaskQueueKeyspace.resolve(
+                keyspaceVersion, queueName, consumerGroupOverride.orElse(null));
+        if (keyspace.version() != RedisTaskQueueKeyspace.Version.V2) {
+            throw new IllegalStateException(
+                    "Durable Redis delayed queue requires gamelan.task-queue.redis.keyspace.version=v2");
+        }
+
+        Duration interval = promotionInterval != null && !promotionInterval.isZero()
+                && !promotionInterval.isNegative() ? promotionInterval : DEFAULT_INTERVAL;
+        int batchSize = promotionBatchSize > 0 ? promotionBatchSize : DEFAULT_BATCH_SIZE;
+        // Validate bounds before the background task starts.
+        RedisTaskQueueScripts.promoteDelayedCommand(keyspace, 0L, batchSize);
+
+        scheduler = Executors.newSingleThreadScheduledExecutor(task -> {
+            Thread thread = new Thread(task, "gamelan-redis-delayed-promoter");
+            thread.setDaemon(true);
+            return thread;
+        });
+        scheduler.scheduleWithFixedDelay(
+                this::triggerPromotion,
+                0L,
+                Math.max(1L, interval.toMillis()),
+                TimeUnit.MILLISECONDS);
+        LOG.info("Redis delayed task promotion enabled: queue={}, interval={}, batchSize={}",
+                queueName, interval, batchSize);
+    }
+
+    private void triggerPromotion() {
+        if (!enabled || !promotionInProgress.compareAndSet(false, true)) {
+            return;
+        }
+
+        int batchSize = promotionBatchSize > 0 ? promotionBatchSize : DEFAULT_BATCH_SIZE;
+        redisApi.eval(RedisTaskQueueScripts.promoteDelayedCommand(
+                        keyspace, System.currentTimeMillis(), batchSize))
+                .subscribe().with(
+                        this::recordPromotion,
+                        error -> {
+                            LOG.warn("Redis delayed task promotion failed: {}", error.getMessage());
+                            LOG.debug("Redis delayed task promotion failure", error);
+                            promotionInProgress.set(false);
+                        });
+    }
+
+    private void recordPromotion(Response response) {
+        try {
+            long promoted = response != null && response.size() > 0 ? response.get(0).toLong() : 0L;
+            long missingPayloads = response != null && response.size() > 1 ? response.get(1).toLong() : 0L;
+            if (promoted > 0 || missingPayloads > 0) {
+                LOG.info("Redis delayed task promotion completed: queue={}, promoted={}, missingPayloads={}",
+                        queueName, promoted, missingPayloads);
+            }
+        } catch (RuntimeException error) {
+            LOG.warn("Redis delayed task promotion returned an unreadable result: {}", error.getMessage());
+            LOG.debug("Redis delayed task promotion result parsing failure", error);
+        } finally {
+            promotionInProgress.set(false);
+        }
+    }
+
+    @PreDestroy
+    void stop() {
+        ScheduledExecutorService activeScheduler = scheduler;
+        scheduler = null;
+        if (activeScheduler == null) {
+            return;
+        }
+        activeScheduler.shutdownNow();
+        try {
+            if (!activeScheduler.awaitTermination(5, TimeUnit.SECONDS)) {
+                LOG.warn("Redis delayed task promoter did not stop within the shutdown grace period");
+            }
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            LOG.warn("Interrupted while stopping Redis delayed task promoter");
+        }
+    }
+}
