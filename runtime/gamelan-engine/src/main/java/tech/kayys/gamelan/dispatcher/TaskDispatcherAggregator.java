@@ -15,11 +15,13 @@ import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import tech.kayys.gamelan.engine.error.ErrorCode;
+import tech.kayys.gamelan.engine.execution.TaskDispatchContext;
 import tech.kayys.gamelan.engine.error.GamelanException;
 import tech.kayys.gamelan.engine.executor.ExecutorInfo;
 import tech.kayys.gamelan.engine.node.NodeExecutionTask;
 
 @ApplicationScoped
+@TaskDispatchCoordinator
 public class TaskDispatcherAggregator implements TaskDispatcher {
 
     private static final Logger LOG = LoggerFactory.getLogger(TaskDispatcherAggregator.class);
@@ -104,6 +106,17 @@ public class TaskDispatcherAggregator implements TaskDispatcher {
                     "Dispatcher " + selectedDispatcher.get().getClass().getName() + " failed before dispatch completion",
                     e));
         }
+    }
+
+    @Override
+    public Uni<Void> dispatch(
+            NodeExecutionTask task,
+            ExecutorInfo executor,
+            TaskDispatchContext context) {
+        TaskDispatchContext effective = context != null ? context : TaskDispatchContext.unfenced();
+        return dispatch(task, executor, new DispatchContext(
+                effective.leaseId(),
+                effective.fencingToken()));
     }
 
     @Override

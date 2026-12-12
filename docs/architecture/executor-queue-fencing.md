@@ -67,3 +67,40 @@ The Redis broker has not yet implemented this ownership contract. It therefore
 continues to fail closed for fenced stream assignments through the interface
 default; do not enable Redis-backed streaming for fenced tasks until its metadata
 persistence and atomic ownership checks are implemented.
+
+
+## Redis streaming keyspace v2 design
+
+`RedisGrpcTaskStreamKeyspace` defines the next Redis broker layout. It places
+the executor inbox stream, task owner, stream message ID, and executor in-flight
+index under one task-derived Redis hash tag. The assignment and lifecycle Lua
+scripts can therefore validate ownership and mutate these records atomically
+without crossing Redis Cluster hash slots.
+
+The partition is derived deterministically from the task ID and a configured
+partition count. The count is a persistent layout parameter: changing it in
+place would route the same task to a different hash slot and orphan its existing
+records. A future migration must use an explicit versioned keyspace and move
+consumer groups and pending entries safely; it must not silently change the
+partition count.
+
+This helper is a key-layout foundation only. The current Redis broker still uses
+its legacy keys and does not advertise fenced streaming. Integration into the
+broker must happen together with atomic assignment, exact lease/token validation,
+ACK, completion, cleanup, and recovery scripts.
+
+
+### Partition inbox discovery
+
+The v2 keyspace exposes deterministic inbox and in-flight keys for an
+executor/partition pair. Task placement is derived from the task ID, not from
+the executor ID. Consequently, a Redis streaming consumer must poll all
+configured partitions (64 by default) for its executor; polling only one
+partition would strand tasks assigned to the others. Each partition's stream,
+in-flight index, and per-task ownership metadata share that partition's hash
+tag, so lifecycle scripts remain single-slot operations.
+
+The partition count must be identical across all broker instances and retained
+for the lifetime of the v2 keyspace. Partition fan-out and backpressure should
+be implemented as an explicit consumer coordinator rather than hidden inside
+the key derivation helper.

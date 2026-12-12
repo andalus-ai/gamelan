@@ -151,8 +151,8 @@ class TaskWorkerTest {
         dispatcher.dispatchDelay = Duration.ofMillis(120);
         RecordingDeadLetterQueue deadLetters = new RecordingDeadLetterQueue();
         TaskWorker worker = worker(queue, registry, dispatcher, deadLetters);
-        worker.leaseRenewalInterval = Duration.ofMillis(10);
-        worker.leaseRenewalDuration = Duration.ofSeconds(1);
+        worker.leaseRenewalCoordinator.leaseRenewalInterval = Duration.ofMillis(10);
+        worker.leaseRenewalCoordinator.leaseRenewalDuration = Duration.ofSeconds(1);
 
         Instant leaseExpiresAt = Instant.now().plusSeconds(30);
         NodeExecutionTask task = task();
@@ -160,7 +160,7 @@ class TaskWorkerTest {
             worker.processTask(new TaskQueue.QueuedTask("message-1", task, "lease-1", leaseExpiresAt))
                     .await().indefinitely();
         } finally {
-            worker.stopLeaseRenewalScheduler();
+            worker.leaseRenewalCoordinator.shutdown();
         }
 
         assertTrue(queue.renewLeaseCount > 0);
@@ -184,8 +184,8 @@ class TaskWorkerTest {
         dispatcher.dispatchTerminatedLatch = new CountDownLatch(1);
         RecordingDeadLetterQueue deadLetters = new RecordingDeadLetterQueue();
         TaskWorker worker = worker(queue, registry, dispatcher, deadLetters);
-        worker.leaseRenewalInterval = Duration.ofMillis(10);
-        worker.leaseRenewalDuration = Duration.ofSeconds(1);
+        worker.leaseRenewalCoordinator.leaseRenewalInterval = Duration.ofMillis(10);
+        worker.leaseRenewalCoordinator.leaseRenewalDuration = Duration.ofSeconds(1);
 
         try {
             worker.processTask(new TaskQueue.QueuedTask(
@@ -204,7 +204,7 @@ class TaskWorkerTest {
                     "a task whose lease was lost must not be acknowledged by the stale worker");
             assertEquals(0, deadLetters.publishCount);
         } finally {
-            worker.stopLeaseRenewalScheduler();
+            worker.leaseRenewalCoordinator.shutdown();
         }
     }
 
@@ -217,8 +217,8 @@ class TaskWorkerTest {
         dispatcher.dispatchDelay = Duration.ofMillis(120);
         RecordingDeadLetterQueue deadLetters = new RecordingDeadLetterQueue();
         TaskWorker worker = worker(queue, registry, dispatcher, deadLetters);
-        worker.leaseRenewalInterval = Duration.ofMillis(5);
-        worker.leaseRenewalDuration = Duration.ofSeconds(1);
+        worker.leaseRenewalCoordinator.leaseRenewalInterval = Duration.ofMillis(5);
+        worker.leaseRenewalCoordinator.leaseRenewalDuration = Duration.ofSeconds(1);
 
         Instant leaseExpiresAt = Instant.now().plusSeconds(30);
         worker.processTask(new TaskQueue.QueuedTask("message-1", task(), "lease-1", leaseExpiresAt))
@@ -240,7 +240,7 @@ class TaskWorkerTest {
         dispatcher.dispatchDelay = Duration.ofMillis(80);
         RecordingDeadLetterQueue deadLetters = new RecordingDeadLetterQueue();
         TaskWorker worker = worker(queue, registry, dispatcher, deadLetters);
-        worker.leaseRenewalEnabled = false;
+        worker.leaseRenewalCoordinator.leaseRenewalEnabled = false;
 
         worker.processTasks(Multi.createFrom().items(
                         new TaskQueue.QueuedTask("message-1", task()),
@@ -287,8 +287,8 @@ class TaskWorkerTest {
         dispatcher.hangNodeId = NODE_ID;
         RecordingDeadLetterQueue deadLetters = new RecordingDeadLetterQueue();
         TaskWorker worker = worker(queue, registry, dispatcher, deadLetters);
-        worker.leaseRenewalEnabled = false;
-        worker.dispatchTimeout = Duration.ofMillis(20);
+        worker.leaseRenewalCoordinator.leaseRenewalEnabled = false;
+        worker.leaseRenewalCoordinator.dispatchTimeout = Duration.ofMillis(20);
 
         worker.processTasks(Multi.createFrom().items(
                         new TaskQueue.QueuedTask("message-1", task()),
@@ -343,7 +343,7 @@ class TaskWorkerTest {
         dispatcher.dispatchDelay = Duration.ofMillis(80);
         RecordingDeadLetterQueue deadLetters = new RecordingDeadLetterQueue();
         TaskWorker worker = worker(queue, registry, dispatcher, deadLetters);
-        worker.leaseRenewalEnabled = false;
+        worker.leaseRenewalCoordinator.leaseRenewalEnabled = false;
 
         worker.subscribeWorker(
                 () -> Multi.createFrom().item(new TaskQueue.QueuedTask("message-detached", task())),
@@ -441,7 +441,7 @@ class TaskWorkerTest {
         dispatcher.dispatchStartedLatch = new CountDownLatch(1);
         RecordingDeadLetterQueue deadLetters = new RecordingDeadLetterQueue();
         TaskWorker worker = worker(queue, registry, dispatcher, deadLetters);
-        worker.dispatchTimeout = Duration.ofMillis(50);
+        worker.leaseRenewalCoordinator.dispatchTimeout = Duration.ofMillis(50);
         worker.shutdownGracePeriod = Duration.ZERO;
 
         worker.subscribeWorker(
@@ -517,7 +517,6 @@ class TaskWorkerTest {
         dispatcher.dispatchStartedLatch = new CountDownLatch(1);
         RecordingDeadLetterQueue deadLetters = new RecordingDeadLetterQueue();
         TaskWorker worker = worker(queue, registry, dispatcher, deadLetters);
-        worker.dispatchTimeout = Duration.ofMinutes(5);
         worker.shutdownGracePeriod = Duration.ofMillis(20);
 
         worker.subscribeWorker(
@@ -554,7 +553,7 @@ class TaskWorkerTest {
         };
         TaskWorker worker = worker(queue, registry, new RecordingDispatcher(), deadLetters);
         worker.taskDispatcher = dispatcher;
-        worker.leaseRenewalEnabled = false;
+        worker.leaseRenewalCoordinator.leaseRenewalEnabled = false;
 
         var subscription = worker.processTask(new TaskQueue.QueuedTask("message-cancel", task()))
                 .subscribe().with(ignored -> {}, failure -> {});
@@ -606,7 +605,7 @@ class TaskWorkerTest {
         dispatcher.dispatchStartedLatch = new CountDownLatch(1);
         RecordingDeadLetterQueue deadLetters = new RecordingDeadLetterQueue();
         TaskWorker worker = worker(queue, registry, dispatcher, deadLetters);
-        worker.leaseRenewalEnabled = false;
+        worker.leaseRenewalCoordinator.leaseRenewalEnabled = false;
 
         worker.subscribeWorker(
                 () -> Multi.createFrom().item(new TaskQueue.QueuedTask("message-1", task())),
@@ -850,6 +849,7 @@ class TaskWorkerTest {
             RecordingDeadLetterQueue deadLetters) {
         TaskWorker worker = new TaskWorker();
         worker.taskQueue = queue;
+        worker.leaseRenewalCoordinator = new TaskLeaseRenewalCoordinator();
         worker.executorRegistry = registry;
         worker.taskDispatcher = dispatcher;
         worker.deadLetterQueue = deadLetters;
@@ -857,12 +857,9 @@ class TaskWorkerTest {
         worker.maxNoExecutorDefers = 30;
         worker.maxConcurrentTasks = 64;
         worker.maxDeliveryAttempts = 100;
-        worker.leaseRenewalEnabled = true;
-        worker.leaseRenewalInterval = Duration.ofSeconds(10);
-        worker.leaseRenewalDuration = Duration.ofSeconds(30);
         worker.consumeRetryInitialBackoff = Duration.ofSeconds(1);
         worker.consumeRetryMaxBackoff = Duration.ofSeconds(30);
-        worker.dispatchTimeout = Duration.ofMinutes(5);
+        worker.leaseRenewalCoordinator.dispatchTimeout = Duration.ofMinutes(5);
         worker.shutdownGracePeriod = Duration.ofSeconds(30);
         return worker;
     }

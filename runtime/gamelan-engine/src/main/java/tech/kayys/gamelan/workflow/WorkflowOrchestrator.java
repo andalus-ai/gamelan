@@ -1,9 +1,7 @@
 package tech.kayys.gamelan.workflow;
 
-import io.quarkus.runtime.Startup;
 import io.smallrye.mutiny.Uni;
 import io.vertx.core.json.JsonObject;
-import io.vertx.mutiny.core.eventbus.EventBus;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
@@ -51,19 +49,13 @@ import java.util.Set;
 /**
  * Core orchestrator that coordinates planning and dispatching
  */
-@Startup
 @ApplicationScoped
 public class WorkflowOrchestrator {
 
-    static final String RESULTS_ADDRESS = "gamelan.results";
-    static final String RUN_UPDATED_ADDRESS = WorkflowRunUpdateEvent.ADDRESS;
     private static final Logger LOG = LoggerFactory.getLogger(WorkflowOrchestrator.class);
     private final Object driveLock = new Object();
     private final Set<String> drivingRuns = new HashSet<>();
     private final Set<String> pendingDriveRuns = new HashSet<>();
-
-    @Inject
-    EventBus eventBus;
 
     @Inject
     WorkflowRunWakeupPublisher wakeupPublisher;
@@ -84,6 +76,7 @@ public class WorkflowOrchestrator {
     ExecutorRegistryService executorRegistry;
 
     @Inject
+    @tech.kayys.gamelan.dispatcher.TaskDispatchCoordinator
     tech.kayys.gamelan.dispatcher.TaskDispatcherAggregator taskDispatcher;
 
     @Inject
@@ -97,25 +90,6 @@ public class WorkflowOrchestrator {
 
     @ConfigProperty(name = "gamelan.orchestrator.max-concurrent-dispatches", defaultValue = "64")
     int maxConcurrentDispatches;
-
-    @jakarta.annotation.PostConstruct
-    void init() {
-        LOG.info("Initializing WorkflowOrchestrator");
-
-        // 1. Listen for results from executors
-        eventBus.<JsonObject>consumer(RESULTS_ADDRESS)
-                .handler(msg -> handleNodeResult(msg.body())
-                        .subscribe().with(
-                                v -> LOG.debug("Result event handled"),
-                                error -> LOG.error("Failed to handle result event", error)));
-
-        // 2. Listen for run updates to drive the workflow
-        eventBus.<Object>consumer(RUN_UPDATED_ADDRESS)
-                .handler(msg -> handleRunUpdate(msg.body())
-                        .subscribe().with(
-                                v -> LOG.debug("Run update event handled"),
-                                error -> LOG.error("Failed to handle run update event", error)));
-    }
 
     Uni<Void> handleNodeResult(JsonObject payload) {
         return Uni.createFrom().deferred(() -> {
@@ -788,10 +762,6 @@ public class WorkflowOrchestrator {
         WorkflowRunUpdateEvent event = WorkflowRunUpdateEvent.of(runId, tenantId, reason);
         if (wakeupPublisher != null) {
             return wakeupPublisher.publish(event);
-        }
-        if (eventBus != null) {
-            eventBus.publish(RUN_UPDATED_ADDRESS, JsonObject.mapFrom(event));
-            return Uni.createFrom().voidItem();
         }
         LOG.warn("No workflow run wake-up publisher available for run={}, reason={}",
                 event.runId(), event.reason());

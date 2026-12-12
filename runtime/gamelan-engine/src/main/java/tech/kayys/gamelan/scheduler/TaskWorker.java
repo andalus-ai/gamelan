@@ -9,13 +9,9 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 import org.eclipse.microprofile.config.inject.ConfigProperty;
@@ -33,12 +29,13 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
 import tech.kayys.gamelan.engine.node.NodeExecutionTask;
+import tech.kayys.gamelan.engine.queue.TaskQueuePort;
 import tech.kayys.gamelan.engine.executor.ExecutorInfo;
 import tech.kayys.gamelan.engine.executor.ExecutorPlacementRequirements;
 import tech.kayys.gamelan.registry.ExecutorRegistryService;
 import tech.kayys.gamelan.registry.ExecutorSelectionRequest;
 import tech.kayys.gamelan.registry.ExecutorSelectionReport;
-import tech.kayys.gamelan.dispatcher.DispatchContext;
+import tech.kayys.gamelan.engine.execution.TaskDispatchContext;
 import tech.kayys.gamelan.dispatcher.TaskDispatcherAggregator;
 
 /**
@@ -51,11 +48,8 @@ public class TaskWorker {
     private static final Logger LOG = LoggerFactory.getLogger(TaskWorker.class);
     private static final int DEFAULT_MAX_CONCURRENT_TASKS = 64;
     private static final int DEFAULT_MAX_DELIVERY_ATTEMPTS = 100;
-    private static final Duration DEFAULT_LEASE_RENEWAL_INTERVAL = Duration.ofSeconds(10);
-    private static final Duration DEFAULT_LEASE_RENEWAL_DURATION = Duration.ofSeconds(30);
     private static final Duration DEFAULT_CONSUME_RETRY_INITIAL_BACKOFF = Duration.ofSeconds(1);
     private static final Duration DEFAULT_CONSUME_RETRY_MAX_BACKOFF = Duration.ofSeconds(30);
-    private static final Duration DEFAULT_DISPATCH_TIMEOUT = Duration.ofMinutes(5);
     private static final Duration DEFAULT_SHUTDOWN_GRACE_PERIOD = Duration.ofSeconds(30);
     private static final String DIAGNOSTIC_DEAD_LETTER_REASON = "deadLetterReason";
     private static final String DIAGNOSTIC_MAX_DELIVERY_ATTEMPTS = "maxDeliveryAttempts";
@@ -64,12 +58,16 @@ public class TaskWorker {
     private static final String DIAGNOSTIC_LEASE_EXPIRES_AT = "leaseExpiresAt";
 
     @Inject
-    TaskQueue taskQueue;
+    TaskQueuePort taskQueue;
+
+    @Inject
+    TaskLeaseRenewalCoordinator leaseRenewalCoordinator;
 
     @Inject
     ExecutorRegistryService executorRegistry;
 
     @Inject
+    @tech.kayys.gamelan.dispatcher.TaskDispatchCoordinator
     TaskDispatcherAggregator taskDispatcher;
 
     @Inject
@@ -90,23 +88,11 @@ public class TaskWorker {
     @ConfigProperty(name = "gamelan.task-worker.enabled", defaultValue = "true")
     boolean taskWorkerEnabled = true;
 
-    @ConfigProperty(name = "gamelan.task-worker.lease-renewal.enabled", defaultValue = "true")
-    boolean leaseRenewalEnabled = true;
-
-    @ConfigProperty(name = "gamelan.task-worker.lease-renewal.interval", defaultValue = "10s")
-    Duration leaseRenewalInterval = DEFAULT_LEASE_RENEWAL_INTERVAL;
-
-    @ConfigProperty(name = "gamelan.task-worker.lease-renewal.duration", defaultValue = "30s")
-    Duration leaseRenewalDuration = DEFAULT_LEASE_RENEWAL_DURATION;
-
     @ConfigProperty(name = "gamelan.task-worker.consume-retry.initial-backoff", defaultValue = "1s")
     Duration consumeRetryInitialBackoff = DEFAULT_CONSUME_RETRY_INITIAL_BACKOFF;
 
     @ConfigProperty(name = "gamelan.task-worker.consume-retry.max-backoff", defaultValue = "30s")
     Duration consumeRetryMaxBackoff = DEFAULT_CONSUME_RETRY_MAX_BACKOFF;
-
-    @ConfigProperty(name = "gamelan.task-worker.dispatch-timeout", defaultValue = "5m")
-    Duration dispatchTimeout = DEFAULT_DISPATCH_TIMEOUT;
 
     @ConfigProperty(name = "gamelan.task-worker.shutdown-grace-period", defaultValue = "30s")
     Duration shutdownGracePeriod = DEFAULT_SHUTDOWN_GRACE_PERIOD;
@@ -125,7 +111,6 @@ public class TaskWorker {
     private volatile Instant lastTaskFailureAt;
     private volatile String lastQueueStreamFailure;
     private volatile Instant lastQueueStreamFailureAt;
-    private volatile ScheduledExecutorService leaseRenewalScheduler;
     private volatile Cancellable workerSubscription;
 
     @PostConstruct
@@ -142,7 +127,7 @@ public class TaskWorker {
     }
 
     Cancellable subscribeWorker(
-            Supplier<Multi<TaskQueue.QueuedTask>> queuedTasks,
+            Supplier<Multi<TaskQueuePort.QueuedTask>> queuedTasks,
             int concurrency) {
         stopWorkerSubscription();
         stopping.set(false);
@@ -159,7 +144,7 @@ public class TaskWorker {
     }
 
     Multi<Void> supervisedTaskStream(
-            Supplier<Multi<TaskQueue.QueuedTask>> queuedTasks,
+            Supplier<Multi<TaskQueuePort.QueuedTask>> queuedTasks,
             int concurrency) {
         Objects.requireNonNull(queuedTasks, "queuedTasks cannot be null");
         Duration initialBackoff = positiveDuration(
@@ -182,7 +167,7 @@ public class TaskWorker {
                 .indefinitely();
     }
 
-    Multi<Void> processTasks(Multi<TaskQueue.QueuedTask> queuedTasks, int concurrency) {
+    Multi<Void> processTasks(Multi<TaskQueuePort.QueuedTask> queuedTasks, int concurrency) {
         Objects.requireNonNull(queuedTasks, "queuedTasks cannot be null");
         return queuedTasks
             .emitOn(Infrastructure.getDefaultWorkerPool())
@@ -199,7 +184,7 @@ public class TaskWorker {
      * directly subscribed child keeps its lifecycle independent of cancellation
      * of the Mutiny merge subscription.</p>
      */
-    private Uni<Void> processTaskDetached(TaskQueue.QueuedTask queuedTask) {
+    private Uni<Void> processTaskDetached(TaskQueuePort.QueuedTask queuedTask) {
         // Register synchronously while handling the queue item. If shutdown starts
         // immediately afterwards, drain() must already see this accepted task.
         InFlightTask inFlightTask = registerInFlight(queuedTask);
@@ -219,7 +204,7 @@ public class TaskWorker {
         stopping.set(true);
         stopWorkerSubscription();
         awaitInFlightDrain();
-        stopLeaseRenewalScheduler();
+        leaseRenewalCoordinator.shutdown();
     }
 
     public WorkerControlResult pause() {
@@ -285,15 +270,7 @@ public class TaskWorker {
         workerLoopActive.set(false);
     }
 
-    void stopLeaseRenewalScheduler() {
-        ScheduledExecutorService scheduler = leaseRenewalScheduler;
-        if (scheduler != null) {
-            scheduler.shutdownNow();
-            leaseRenewalScheduler = null;
-        }
-    }
-
-    Uni<Void> processTask(TaskQueue.QueuedTask queuedTask) {
+    Uni<Void> processTask(TaskQueuePort.QueuedTask queuedTask) {
         return Uni.createFrom().deferred(() -> {
             if (stopping.get()) {
                 skippedDueToStoppingCount.incrementAndGet();
@@ -307,7 +284,7 @@ public class TaskWorker {
         });
     }
 
-    private Uni<Void> processTrackedTask(TaskQueue.QueuedTask queuedTask, InFlightTask inFlightTask) {
+    private Uni<Void> processTrackedTask(TaskQueuePort.QueuedTask queuedTask, InFlightTask inFlightTask) {
         return Uni.createFrom().deferred(() -> processTaskInternal(queuedTask))
                 .onFailure().invoke(err -> {
                     recordTaskFailure(err);
@@ -389,15 +366,15 @@ public class TaskWorker {
                 maxConcurrent,
                 inFlightCount,
                 Math.max(0, maxConcurrent - inFlightCount),
-                leaseRenewalEnabled,
-                leaseRenewalSchedulerRunning(),
+                leaseRenewalCoordinator.isEnabled(),
+                leaseRenewalCoordinator.isSchedulerRunning(),
                 durationText(noExecutorDeferDelay),
                 maxNoExecutorDefers,
                 effectiveMaxDeliveryAttempts(),
-                durationText(dispatchTimeout()),
+                durationText(leaseRenewalCoordinator.dispatchTimeoutValue()),
                 durationText(shutdownGracePeriod()),
-                durationText(positiveDuration(leaseRenewalInterval, DEFAULT_LEASE_RENEWAL_INTERVAL)),
-                durationText(positiveDuration(leaseRenewalDuration, DEFAULT_LEASE_RENEWAL_DURATION)),
+                durationText(leaseRenewalCoordinator.renewalInterval()),
+                durationText(leaseRenewalCoordinator.renewalDuration()),
                 durationText(positiveDuration(consumeRetryInitialBackoff, DEFAULT_CONSUME_RETRY_INITIAL_BACKOFF)),
                 durationText(maxDuration(
                         positiveDuration(consumeRetryMaxBackoff, DEFAULT_CONSUME_RETRY_MAX_BACKOFF),
@@ -415,7 +392,7 @@ public class TaskWorker {
                 inFlightTaskStatuses(observedAt, 10));
     }
 
-    private Uni<Void> processTaskInternal(TaskQueue.QueuedTask queuedTask) {
+    private Uni<Void> processTaskInternal(TaskQueuePort.QueuedTask queuedTask) {
         Objects.requireNonNull(queuedTask, "queuedTask cannot be null");
         NodeExecutionTask task = queuedTask.task();
         LOG.debug("Processing task: {} (run={})", task.nodeId().value(), task.runId().value());
@@ -494,7 +471,7 @@ public class TaskWorker {
     }
 
     private Uni<Void> deadLetter(
-            TaskQueue.QueuedTask queuedTask,
+            TaskQueuePort.QueuedTask queuedTask,
             NoExecutorTaskDecision decision,
             ExecutorSelectionReport report) {
         TaskDeadLetterQueue.DeadLetterTask deadLetter = new TaskDeadLetterQueue.DeadLetterTask(
@@ -510,140 +487,16 @@ public class TaskWorker {
     }
 
     private Uni<Void> dispatchWithLeaseRenewal(
-            TaskQueue.QueuedTask queuedTask,
+            TaskQueuePort.QueuedTask queuedTask,
             NodeExecutionTask task,
             ExecutorInfo executor) {
-        final Uni<Void> dispatch;
-        try {
-            dispatch = taskDispatcher.dispatch(task, executor, new DispatchContext(
-                    queuedTask.leaseId(),
-                    queuedTask.fencingToken()));
-            if (dispatch == null) {
-                return Uni.createFrom().failure(new IllegalStateException(
-                        "Task dispatcher returned null dispatch result"));
-            }
-        } catch (RuntimeException error) {
-            return Uni.createFrom().failure(error);
-        }
-
-        return Uni.createFrom().emitter(emitter -> {
-            LeaseRenewal leaseRenewal = new LeaseRenewal();
-            leaseRenewal.setLeaseLostHandler(emitter::fail);
-            emitter.onTermination(leaseRenewal::stop);
-
-            if (leaseRenewalEnabled && queuedTask.hasLeaseExpiry()) {
-                startLeaseRenewal(queuedTask, leaseRenewalDuration(), leaseRenewal);
-            }
-
-            if (leaseRenewal.isStopped()) {
-                return;
-            }
-            Cancellable dispatchSubscription = withDispatchTimeout(dispatch, queuedTask, executor)
-                    .subscribe().with(
-                            ignored -> {
-                                leaseRenewal.stop();
-                                emitter.complete(null);
-                            },
-                            error -> {
-                                leaseRenewal.stop();
-                                emitter.fail(error);
-                            });
-            leaseRenewal.setDispatchSubscription(dispatchSubscription);
-        });
-    }
-
-    private Uni<Void> withDispatchTimeout(
-            Uni<Void> dispatch,
-            TaskQueue.QueuedTask queuedTask,
-            ExecutorInfo executor) {
-        Duration timeout = dispatchTimeout();
-        if (timeout == null) {
-            return dispatch;
-        }
-        return dispatch.ifNoItem().after(timeout).failWith(() -> new TaskDispatchTimeoutException(
-                "Task dispatch timed out after " + timeout
-                        + " for message " + safeMessageId(queuedTask)
-                        + " executor=" + (executor != null ? executor.executorId() : "<null>")));
-    }
-
-    private Duration leaseRenewalDuration() {
-        return positiveDuration(leaseRenewalDuration, DEFAULT_LEASE_RENEWAL_DURATION);
-    }
-
-    private void startLeaseRenewal(
-            TaskQueue.QueuedTask queuedTask,
-            Duration duration,
-            LeaseRenewal renewal) {
-        Duration interval = positiveDuration(leaseRenewalInterval, DEFAULT_LEASE_RENEWAL_INTERVAL);
-        long intervalMillis = Math.max(1L, interval.toMillis());
-        ScheduledFuture<?> future = leaseRenewalScheduler().scheduleAtFixedRate(
-                () -> renewLease(queuedTask, duration, renewal),
-                intervalMillis,
-                intervalMillis,
-                TimeUnit.MILLISECONDS);
-        renewal.setFuture(future);
-    }
-
-    private void renewLease(
-            TaskQueue.QueuedTask queuedTask,
-            Duration duration,
-            LeaseRenewal renewal) {
-        if (renewal.isStopped() || !renewal.beginRenewal()) {
-            return;
-        }
-        Uni<Boolean> renewalRequest;
-        try {
-            renewalRequest = taskQueue.renewLease(queuedTask, duration);
-            if (renewalRequest == null) {
-                throw new IllegalStateException("Task queue returned null lease renewal result");
-            }
-        } catch (RuntimeException error) {
-            renewal.endRenewal();
-            if (renewal.loseLease(error)) {
-                LOG.warn("Task queue lease renewal failed for message {} leaseId={}: {}; cancelling dispatch",
-                        queuedTask.messageId(), queuedTask.leaseId(), errorSummary(error));
-                LOG.debug("Task queue lease renewal failure", error);
-            }
-            return;
-        }
-
-        Cancellable cancellable = renewalRequest.subscribe().with(
-                renewed -> {
-                    renewal.endRenewal();
-                    if (!Boolean.TRUE.equals(renewed)
-                            && renewal.loseLease(new IllegalStateException(
-                                    "Task queue lease renewal was rejected for message " + queuedTask.messageId()))) {
-                        LOG.warn("Task queue lease renewal was rejected for message {} leaseId={}; cancelling dispatch to prevent stale work from continuing",
-                                queuedTask.messageId(), queuedTask.leaseId());
-                    }
-                },
-                error -> {
-                    renewal.endRenewal();
-                    if (renewal.loseLease(error)) {
-                        LOG.warn("Task queue lease renewal failed for message {} leaseId={}: {}; cancelling dispatch",
-                                queuedTask.messageId(), queuedTask.leaseId(), errorSummary(error));
-                        LOG.debug("Task queue lease renewal failure", error);
-                    }
-                });
-        renewal.setActiveRenewal(cancellable);
-    }
-
-    private ScheduledExecutorService leaseRenewalScheduler() {
-        ScheduledExecutorService scheduler = leaseRenewalScheduler;
-        if (scheduler == null) {
-            synchronized (this) {
-                scheduler = leaseRenewalScheduler;
-                if (scheduler == null) {
-                    scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
-                        Thread thread = new Thread(r, "gamelan-task-worker-lease-renewal");
-                        thread.setDaemon(true);
-                        return thread;
-                    });
-                    leaseRenewalScheduler = scheduler;
-                }
-            }
-        }
-        return scheduler;
+        return leaseRenewalCoordinator.dispatch(
+                taskQueue,
+                queuedTask,
+                executor,
+                () -> taskDispatcher.dispatch(task, executor, new TaskDispatchContext(
+                        queuedTask.leaseId(),
+                        queuedTask.fencingToken())));
     }
 
     private static Duration positiveDuration(Duration value, Duration fallback) {
@@ -653,7 +506,7 @@ public class TaskWorker {
                 : effectiveFallback;
     }
 
-    private InFlightTask registerInFlight(TaskQueue.QueuedTask queuedTask) {
+    private InFlightTask registerInFlight(TaskQueuePort.QueuedTask queuedTask) {
         InFlightTask task = InFlightTask.from(queuedTask, acceptedTaskCount.incrementAndGet());
         inFlightTasks.put(task.key(), task);
         return task;
@@ -688,17 +541,6 @@ public class TaskWorker {
                 : DEFAULT_SHUTDOWN_GRACE_PERIOD;
     }
 
-    private boolean leaseRenewalSchedulerRunning() {
-        ScheduledExecutorService scheduler = leaseRenewalScheduler;
-        return scheduler != null && !scheduler.isShutdown();
-    }
-
-    private Duration dispatchTimeout() {
-        return dispatchTimeout != null && !dispatchTimeout.isZero() && !dispatchTimeout.isNegative()
-                ? dispatchTimeout
-                : null;
-    }
-
     private static Duration maxDuration(Duration first, Duration second) {
         return first.compareTo(second) >= 0 ? first : second;
     }
@@ -710,11 +552,11 @@ public class TaskWorker {
                 : error.getClass().getSimpleName() + ": " + message.replaceAll("\\s+", " ").trim();
     }
 
-    private static String safeMessageId(TaskQueue.QueuedTask queuedTask) {
+    private static String safeMessageId(TaskQueuePort.QueuedTask queuedTask) {
         return queuedTask != null ? queuedTask.messageId() : "<null>";
     }
 
-    private static String safeLeaseId(TaskQueue.QueuedTask queuedTask) {
+    private static String safeLeaseId(TaskQueuePort.QueuedTask queuedTask) {
         return queuedTask != null ? queuedTask.leaseId() : "<null>";
     }
 
@@ -777,7 +619,7 @@ public class TaskWorker {
     }
 
     private Uni<Void> deadLetterDeliveryBudgetExceeded(
-            TaskQueue.QueuedTask queuedTask,
+            TaskQueuePort.QueuedTask queuedTask,
             int effectiveMaxDeliveryAttempts) {
         TaskDeadLetterQueue.DeadLetterTask deadLetter = new TaskDeadLetterQueue.DeadLetterTask(
                 queuedTask.messageId(),
@@ -792,7 +634,7 @@ public class TaskWorker {
     }
 
     private Map<String, Object> deliveryBudgetDiagnostics(
-            TaskQueue.QueuedTask queuedTask,
+            TaskQueuePort.QueuedTask queuedTask,
             int effectiveMaxDeliveryAttempts) {
         Map<String, Object> diagnostics = new LinkedHashMap<>();
         diagnostics.put(NoExecutorTaskDecision.DIAGNOSTIC_WORKER_DECISION,
@@ -842,76 +684,6 @@ public class TaskWorker {
                 && !"unspecified".equalsIgnoreCase(executorType);
     }
 
-    private static final class LeaseRenewal {
-        private final AtomicBoolean stopped = new AtomicBoolean();
-        private final AtomicBoolean renewalInProgress = new AtomicBoolean();
-        private final AtomicReference<ScheduledFuture<?>> future = new AtomicReference<>();
-        private final AtomicReference<Cancellable> activeRenewal = new AtomicReference<>();
-        private final AtomicReference<Cancellable> dispatchSubscription = new AtomicReference<>();
-        private final AtomicReference<java.util.function.Consumer<Throwable>> leaseLostHandler =
-                new AtomicReference<>();
-
-        private boolean isStopped() { return stopped.get(); }
-        private boolean beginRenewal() {
-            return !stopped.get() && renewalInProgress.compareAndSet(false, true);
-        }
-        private void endRenewal() {
-            renewalInProgress.set(false);
-            activeRenewal.set(null);
-        }
-        private void setFuture(ScheduledFuture<?> scheduledFuture) {
-            future.set(scheduledFuture);
-            if (stopped.get()) scheduledFuture.cancel(false);
-        }
-        private void setActiveRenewal(Cancellable cancellable) {
-            activeRenewal.set(cancellable);
-            if (stopped.get()) cancellable.cancel();
-        }
-        private void setDispatchSubscription(Cancellable cancellable) {
-            dispatchSubscription.set(cancellable);
-            if (stopped.get()) cancellable.cancel();
-        }
-        private void setLeaseLostHandler(java.util.function.Consumer<Throwable> handler) {
-            leaseLostHandler.set(handler);
-        }
-        private boolean loseLease(Throwable failure) {
-            if (!stopped.compareAndSet(false, true)) {
-                return false;
-            }
-            cancelRenewalWork();
-            Cancellable dispatch = dispatchSubscription.getAndSet(null);
-            if (dispatch != null) {
-                dispatch.cancel();
-            }
-            java.util.function.Consumer<Throwable> handler = leaseLostHandler.get();
-            if (handler != null) {
-                handler.accept(failure);
-            }
-            return true;
-        }
-        private boolean stop() {
-            if (!stopped.compareAndSet(false, true)) {
-                return false;
-            }
-            cancelRenewalWork();
-            Cancellable dispatch = dispatchSubscription.getAndSet(null);
-            if (dispatch != null) {
-                dispatch.cancel();
-            }
-            return true;
-        }
-        private void cancelRenewalWork() {
-            ScheduledFuture<?> scheduledFuture = future.getAndSet(null);
-            if (scheduledFuture != null) {
-                scheduledFuture.cancel(false);
-            }
-            Cancellable cancellable = activeRenewal.getAndSet(null);
-            if (cancellable != null) {
-                cancellable.cancel();
-            }
-        }
-    }
-
     private record InFlightTask(
             String key,
             String messageId,
@@ -920,7 +692,7 @@ public class TaskWorker {
             String nodeId,
             Instant startedAt) {
 
-        private static InFlightTask from(TaskQueue.QueuedTask queuedTask, long sequence) {
+        private static InFlightTask from(TaskQueuePort.QueuedTask queuedTask, long sequence) {
             NodeExecutionTask task = queuedTask != null ? queuedTask.task() : null;
             String messageId = queuedTask != null ? queuedTask.messageId() : "<null>";
             String leaseId = queuedTask != null ? queuedTask.leaseId() : "<null>";
@@ -1023,12 +795,5 @@ public class TaskWorker {
             String nodeId,
             Instant startedAt,
             long runningForMillis) {
-    }
-
-    private static final class TaskDispatchTimeoutException extends RuntimeException {
-
-        private TaskDispatchTimeoutException(String message) {
-            super(message);
-        }
     }
 }
