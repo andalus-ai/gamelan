@@ -39,7 +39,7 @@ import tech.kayys.gamelan.registry.ExecutorRegistryService;
 import tech.kayys.gamelan.registry.ExecutorSelectionRequest;
 import tech.kayys.gamelan.registry.ExecutorSelectionReport;
 import tech.kayys.gamelan.engine.execution.TaskDispatchContext;
-import tech.kayys.gamelan.engine.execution.TaskDispatchPort;
+import tech.kayys.gamelan.dispatcher.TaskDispatcherAggregator;
 
 /**
  * Background worker that consumes tasks from the Task Queue and dispatches them to executors.
@@ -71,7 +71,7 @@ public class TaskWorker {
 
     @Inject
     @tech.kayys.gamelan.dispatcher.TaskDispatchCoordinator
-    TaskDispatchPort taskDispatcher;
+    TaskDispatcherAggregator taskDispatcher;
 
     @Inject
     TaskDeadLetterQueue deadLetterQueue;
