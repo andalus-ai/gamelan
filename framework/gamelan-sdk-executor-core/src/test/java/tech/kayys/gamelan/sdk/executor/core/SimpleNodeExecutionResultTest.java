@@ -50,6 +50,15 @@ class SimpleNodeExecutionResultTest {
     }
 
     @Test
+    void waitingResultCarriesNoOutputAndNoError() {
+        NodeExecutionResult result = SimpleNodeExecutionResult.waiting(RUN_ID, NODE_ID, 1, token());
+
+        assertEquals(NodeExecutionStatus.WAITING, result.status());
+        assertEquals(Map.of(), result.output());
+        assertEquals(null, result.error());
+    }
+
+    @Test
     void constructorRejectsNonPositiveAttempt() {
         GamelanException error = assertThrows(GamelanException.class, () -> new SimpleNodeExecutionResult(
                 RUN_ID,
