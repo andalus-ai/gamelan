@@ -30,4 +30,4 @@ The default for `gamelan.task-queue.redis.delayed.enabled` is `false`. V1 keys r
 - V2 keys share a Redis Cluster hash tag, but this feature does not by itself certify a Redis Cluster deployment. Cluster behavior still requires cluster integration testing.
 - Keep Redis persistence and backup policies appropriate for the durability requirements of the queue.
 - Fencing protects queue ownership, not downstream side effects. Executors must still use idempotency keys or their own fencing where duplicate external effects are unsafe.
-- Monitor promotion failures and missing-payload counts in application logs. Dedicated metrics and restart/concurrency chaos tests remain follow-up hardening work.
+- Monitor promotion failures and missing-payload counts in application logs. The Redis Lua integration suite verifies that due records remain recoverable when promoter clients are recreated and that concurrent pollers promote each due payload exactly once while respecting each invocation's batch limit. Full process/container restart tests with the production promoter lifecycle, dedicated metrics, and Redis Cluster integration remain follow-up hardening work.
