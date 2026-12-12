@@ -157,6 +157,26 @@ class FileWorkflowPersistenceTest implements ExecutionHistoryRepositoryCompensat
     }
 
     @Test
+    void runRepository_persistsAFailedNodesError() {
+        WorkflowDefinition definition = definition();
+        FileWorkflowDefinitionRepository definitions = new FileWorkflowDefinitionRepository(tempDir);
+        definitions.save(definition, TENANT).await().indefinitely();
+
+        WorkflowRun run = WorkflowRun.create(TENANT, definition, Map.of());
+        run.start();
+        run.startNode(NODE_ID, 1);
+        run.failNode(NODE_ID, 1, new tech.kayys.gamelan.engine.error.ErrorInfo("NO_EXECUTOR", "No executor found", "trace", Map.of()));
+
+        // used to throw "No serializer found for class ErrorSnapshot": it only has record-style accessors
+        new FileWorkflowRunRepository(tempDir, definitions).persist(run).await().indefinitely();
+
+        WorkflowRun restored = new FileWorkflowRunRepository(tempDir, new FileWorkflowDefinitionRepository(tempDir))
+                .findById(run.getId(), TENANT).await().indefinitely();
+        assertEquals("NO_EXECUTOR", restored.getNodeExecution(NODE_ID).getLastError().code());
+        assertEquals("No executor found", restored.getNodeExecution(NODE_ID).getLastError().message());
+    }
+
+    @Test
     void runRepository_preservesSuspensionAcrossInstances() {
         WorkflowDefinition definition = definition();
         FileWorkflowDefinitionRepository definitions = new FileWorkflowDefinitionRepository(tempDir);
