@@ -155,13 +155,13 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
 
         // The first poller exits before the record is due. No scheduling state is held
         // in that process; a newly created client can resume from the Redis keyspace.
-        assertEquals("0\\n0", promote("1999", "10"));
+        assertEquals(String.format("%d%n%d", 0, 0), promote("1999", "10"));
         assertEquals("1", redis("ZCARD", DELAYED_INDEX).trim());
         assertEquals("durable-payload", redis("HGET", DELAYED_PAYLOAD, "after-restart").trim());
 
         // A separate redis-cli process represents a fresh promoter/client lifecycle.
         assertEquals("PONG", redis("PING").trim());
-        assertEquals("1\\n0", promote("2000", "10"));
+        assertEquals(String.format("%d%n%d", 1, 0), promote("2000", "10"));
         assertEquals("1", redis("XLEN", STREAM).trim());
         assertTrue(redis("XRANGE", STREAM, "-", "+").contains("durable-payload"));
         assertEquals("0", redis("ZCARD", DELAYED_INDEX).trim());
