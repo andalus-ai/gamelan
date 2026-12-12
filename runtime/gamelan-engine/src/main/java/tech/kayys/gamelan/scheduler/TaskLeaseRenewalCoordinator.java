@@ -96,17 +96,6 @@ public class TaskLeaseRenewalCoordinator {
         });
     }
 
-    public boolean isEnabled() { return leaseRenewalEnabled; }
-
-    public Duration renewalInterval() { return positiveDuration(leaseRenewalInterval, DEFAULT_INTERVAL); }
-
-    public Duration renewalDuration() { return effectiveRenewalDuration(); }
-
-    public Duration dispatchTimeoutValue() {
-        return dispatchTimeout != null && !dispatchTimeout.isZero() && !dispatchTimeout.isNegative()
-                ? dispatchTimeout : null;
-    }
-
     public boolean isSchedulerRunning() {
         ScheduledExecutorService current = scheduler;
         return current != null && !current.isShutdown();
