@@ -204,6 +204,7 @@ public class TaskWorker {
         stopping.set(true);
         stopWorkerSubscription();
         awaitInFlightDrain();
+        leaseRenewalCoordinator.shutdown();
     }
 
     public WorkerControlResult pause() {
