@@ -325,3 +325,9 @@ The existing Quarkus standalone and distributed runtimes must continue to compos
 
 - **[implemented, CI pending]** Queue operations and delivery ownership now have a framework SPI contract (`TaskQueuePort`), with a compatibility alias for existing runtime integrations. Worker and queue-stat resource consumers have begun depending on the SPI contract.
 - **[verify]** Confirm Maven and Gradle compile the compatibility bridge and all local, Redis, and file queue implementations. This extraction alone does not make task consumption portable; worker lifecycle and dispatch orchestration remain runtime concerns.
+
+
+### R1 progress — worker lifecycle decomposition
+
+- **[implemented, CI pending]** Extracted lease renewal and dispatch timeout into `TaskLeaseRenewalCoordinator`; `TaskWorker` delegates per-delivery dispatch and lease ownership handling. Shutdown preserves the required order: stop consumption, drain accepted work, then stop lease renewal.
+- **[next]** Extract executor selection and dead-letter decision handling into separate runtime collaborators, then introduce a portable worker lifecycle only after the remaining runtime ports and scheduling semantics are explicit.

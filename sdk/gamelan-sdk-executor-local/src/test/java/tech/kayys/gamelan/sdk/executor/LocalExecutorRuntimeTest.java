@@ -52,6 +52,27 @@ class LocalExecutorRuntimeTest {
         assertTrue(transport.unregistered);
     }
 
+    @Test
+    void registeredExecutorsKeepSendingHeartbeatsUntilTheRuntimeStops() throws Exception {
+        RecordingTransport transport = new RecordingTransport();
+        runtime = new TestLocalExecutorRuntime(transport);
+        runtime.heartbeatInterval = java.time.Duration.ofMillis(40);
+        runtime.registerExecutor(new TestWorkflowExecutor("test-executor"));
+
+        runtime.start();
+        long deadline = System.currentTimeMillis() + 5000;
+        while (transport.heartbeats.get() < 3 && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20);
+        }
+        assertTrue(transport.heartbeats.get() >= 3, "heartbeats keep coming: " + transport.heartbeats.get());
+
+        runtime.stop();
+        Thread.sleep(100);
+        int after = transport.heartbeats.get();
+        Thread.sleep(200);
+        assertEquals(after, transport.heartbeats.get(), "no heartbeat after stop");
+    }
+
     private static final class TestLocalExecutorRuntime extends LocalExecutorRuntime {
         private final RecordingTransport transport;
 
@@ -68,6 +89,7 @@ class LocalExecutorRuntimeTest {
     private static final class RecordingTransport implements ExecutorTransport {
         private boolean receiveTasksCalled;
         private boolean unregistered;
+        private final java.util.concurrent.atomic.AtomicInteger heartbeats = new java.util.concurrent.atomic.AtomicInteger();
         private List<WorkflowExecutor> registeredExecutors = List.of();
 
         @Override
@@ -89,6 +111,12 @@ class LocalExecutorRuntimeTest {
         @Override
         public Uni<Void> register(List<WorkflowExecutor> executors) {
             registeredExecutors = List.copyOf(executors);
+            return Uni.createFrom().voidItem();
+        }
+
+        @Override
+        public Uni<Void> sendHeartbeat() {
+            heartbeats.incrementAndGet();
             return Uni.createFrom().voidItem();
         }
 
