@@ -24,21 +24,36 @@ final class RedisGrpcTaskStreamScripts {
             RedisGrpcTaskStreamKeyspace keyspace,
             String serializedPayload,
             String executorId) {
+        return assignCommand(keyspace, serializedPayload, executorId, DispatchContext.unfenced());
+    }
+
+    static List<String> assignCommand(
+            RedisGrpcTaskStreamKeyspace keyspace,
+            String serializedPayload,
+            String executorId,
+            DispatchContext context) {
         Objects.requireNonNull(keyspace, "keyspace cannot be null");
+        Objects.requireNonNull(context, "context cannot be null");
         if (serializedPayload == null || serializedPayload.isEmpty()) {
             throw new IllegalArgumentException("serializedPayload cannot be empty");
         }
         if (executorId == null || executorId.isBlank()) {
             throw new IllegalArgumentException("executorId cannot be blank");
         }
+        if (context.fenced() && context.leaseId().isBlank()) {
+            throw new IllegalArgumentException("A fenced assignment requires a lease ID");
+        }
         return List.of(
                 ASSIGN,
-                "3",
+                "4",
                 keyspace.streamKey(),
                 keyspace.ownerKey(),
                 keyspace.messageKey(),
+                keyspace.assignmentKey(),
                 serializedPayload,
-                executorId.trim());
+                executorId.trim(),
+                context.leaseId(),
+                Long.toString(context.fencingToken()));
     }
 
     static String assignScript() {
