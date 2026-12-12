@@ -106,7 +106,7 @@ class SimpleNodeExecutionResultTest {
                 Map.of()));
 
         assertEquals(ErrorCode.VALIDATION_FAILED, error.getErrorCode());
-        assertEquals("NodeExecutionResult status must be COMPLETED or FAILED: RETRYING", error.getSafeMessage());
+        assertEquals("NodeExecutionResult status must be COMPLETED, FAILED or WAITING: RETRYING", error.getSafeMessage());
     }
 
     @Test

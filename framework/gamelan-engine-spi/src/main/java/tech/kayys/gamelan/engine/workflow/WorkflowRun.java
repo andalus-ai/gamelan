@@ -22,6 +22,7 @@ import tech.kayys.gamelan.engine.event.CompensationCompletedEvent;
 import tech.kayys.gamelan.engine.event.CompensationFailedEvent;
 import tech.kayys.gamelan.engine.event.CompensationStartedEvent;
 import tech.kayys.gamelan.engine.event.ExecutionEvent;
+import tech.kayys.gamelan.engine.event.GenericExecutionEvent;
 import tech.kayys.gamelan.engine.event.NodeCompletedEvent;
 import tech.kayys.gamelan.engine.event.NodeFailedEvent;
 import tech.kayys.gamelan.engine.event.NodeScheduledEvent;
@@ -433,6 +434,7 @@ public class WorkflowRun {
 
         if (execution.getStatus() == NodeExecutionStatus.RUNNING ||
                 execution.getStatus() == NodeExecutionStatus.EXECUTING ||
+                execution.getStatus() == NodeExecutionStatus.WAITING ||
                 execution.getStatus().isTerminal()) {
             removePending(nodeId);
             return;
@@ -476,6 +478,46 @@ public class WorkflowRun {
 
         startNode(nodeId, execution.getAttempt());
         return Optional.of(execution);
+    }
+
+    /**
+     * Event type of the generic event recorded when a node starts waiting; its metadata holds {@code nodeId} and {@code attempt}.
+     */
+    public static final String NODE_WAITING_EVENT = "NodeWaiting";
+
+    /**
+     * The executor of a running node reports that the node now waits for something outside the engine (a person, a timer, a
+     * message). Unlike {@link #suspend}, only this node waits: the run stays RUNNING and its other branches keep going. The node is
+     * finished later by a {@link Signal} that targets it ({@link #applySignal}) or by {@link #completeNode}/{@link #failNode}.
+     * A report for a node that is not running (already waiting, finished, or a stale attempt) is ignored.
+     */
+    public void waitNode(NodeId nodeId, int attempt) {
+        NodeExecution execution = getNodeExecution(nodeId);
+
+        if (execution.getAttempt() != attempt) {
+            throw new GamelanException(
+                    ErrorCode.TASK_VALIDATION_FAILED,
+                    "Attempt mismatch: expected " + execution.getAttempt() +
+                            " but got " + attempt);
+        }
+
+        if (execution.getStatus() != NodeExecutionStatus.RUNNING
+                && execution.getStatus() != NodeExecutionStatus.EXECUTING) {
+            removePending(nodeId);
+            return;
+        }
+
+        execution.markWaiting();
+        removePending(nodeId);
+        updateTimestamp();
+
+        raiseEvent(new GenericExecutionEvent(
+                UUID.randomUUID().toString(),
+                id,
+                NODE_WAITING_EVENT,
+                "Node " + nodeId.value() + " is waiting",
+                Instant.now(),
+                Map.of("nodeId", nodeId.value(), "attempt", attempt)));
     }
 
     /**
@@ -664,6 +706,19 @@ public class WorkflowRun {
 
     public boolean applySignal(Signal signal) {
         Objects.requireNonNull(signal, "Signal cannot be null");
+
+        if (signal.targetNodeId() != null && !status.isTerminal()) {
+            NodeExecution target = nodeExecutions.get(signal.targetNodeId());
+            if (target != null && target.getStatus() == NodeExecutionStatus.WAITING) {
+                // finishes the waiting node with the signal's payload as its output; the run is not suspended
+                completeNode(signal.targetNodeId(), target.getAttempt(), signal.payload());
+                return true;
+            }
+            if (target != null && target.getStatus().isTerminal()) {
+                // the node is already finished: a late or repeated signal changes nothing and is not kept
+                return false;
+            }
+        }
 
         if (status != RunStatus.SUSPENDED) {
             if (signalPayloadAlreadyApplied(signal)) {
@@ -1168,6 +1223,17 @@ public class WorkflowRun {
                 addExecutionPath(failed.nodeId().value() + ":FAILED");
             }
             lastUpdatedAt = failed.occurredAt();
+        } else if (event instanceof GenericExecutionEvent generic && NODE_WAITING_EVENT.equals(generic.eventType())) {
+            Object node = generic.metadata().get("nodeId");
+            Object attempt = generic.metadata().get("attempt");
+            if (node != null && attempt instanceof Number number) {
+                NodeId waitingId = NodeId.of(String.valueOf(node));
+                NodeExecution execution = replayNodeExecution(waitingId);
+                execution.setAttempt(number.intValue());
+                execution.markWaiting();
+                pendingNodes.remove(waitingId);
+            }
+            lastUpdatedAt = generic.occurredAt();
         } else if (event instanceof WorkflowSuspendedEvent suspended) {
             status = RunStatus.SUSPENDED;
             suspensionInfo = new SuspensionInfo(suspended.reason(), suspended.waitingOnNodeId(), suspended.occurredAt());

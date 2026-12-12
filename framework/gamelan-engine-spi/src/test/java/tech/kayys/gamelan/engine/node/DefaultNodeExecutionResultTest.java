@@ -90,7 +90,36 @@ class DefaultNodeExecutionResultTest {
                 null));
 
         assertEquals(ErrorCode.VALIDATION_FAILED, error.getErrorCode());
-        assertEquals("NodeExecutionResult status must be COMPLETED or FAILED: RUNNING", error.getSafeMessage());
+        assertEquals("NodeExecutionResult status must be COMPLETED, FAILED or WAITING: RUNNING", error.getSafeMessage());
+    }
+
+    @Test
+    void constructorAcceptsAWaitingResultWithoutError() {
+        DefaultNodeExecutionResult result = new DefaultNodeExecutionResult(
+                WorkflowRunId.of("run-1"),
+                NodeId.of("node-1"),
+                1,
+                NodeExecutionStatus.WAITING,
+                Map.of(),
+                null,
+                null);
+
+        assertEquals(NodeExecutionStatus.WAITING, result.status());
+    }
+
+    @Test
+    void constructorRejectsAWaitingResultThatCarriesAnError() {
+        GamelanException error = assertThrows(GamelanException.class, () -> new DefaultNodeExecutionResult(
+                WorkflowRunId.of("run-1"),
+                NodeId.of("node-1"),
+                1,
+                NodeExecutionStatus.WAITING,
+                Map.of(),
+                new tech.kayys.gamelan.engine.error.ErrorInfo("E", "boom", "", Map.of()),
+                null));
+
+        assertEquals(ErrorCode.VALIDATION_FAILED, error.getErrorCode());
+        assertEquals("Waiting NodeExecutionResult cannot include error", error.getSafeMessage());
     }
 
     @Test

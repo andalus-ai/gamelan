@@ -22,6 +22,7 @@ import tech.kayys.gamelan.engine.error.ErrorCode;
 import tech.kayys.gamelan.engine.error.ErrorInfo;
 import tech.kayys.gamelan.engine.error.GamelanException;
 import tech.kayys.gamelan.engine.event.ExecutionEvent;
+import tech.kayys.gamelan.engine.event.GenericExecutionEvent;
 import tech.kayys.gamelan.engine.event.NodeCompletedEvent;
 import tech.kayys.gamelan.engine.event.NodeFailedEvent;
 import tech.kayys.gamelan.engine.event.NodeScheduledEvent;
@@ -138,6 +139,115 @@ class WorkflowRunTest {
         run.failNode(nodeId, 2, error());
         assertEquals(NodeExecutionStatus.FAILED, run.getNodeExecution(nodeId).getStatus());
         assertEquals(RunStatus.FAILED, run.getStatus());
+    }
+
+    @Test
+    void waitNode_aSignalThatTargetsTheNodeCompletesItAndTheRunContinues() {
+        NodeDefinition ask = node("ask");
+        NodeDefinition after = node("after", List.of(ask.id()), RetryPolicy.none(), false);
+        WorkflowRun run = WorkflowRun.create(
+                TENANT, workflow("wait-signal", List.of(ask, after), Map.of(), CompensationPolicy.disabled()), Map.of());
+
+        run.start();
+        run.startNode(ask.id(), 1);
+        run.waitNode(ask.id(), 1);
+
+        assertEquals(NodeExecutionStatus.WAITING, run.getNodeExecution(ask.id()).getStatus());
+        assertEquals(RunStatus.RUNNING, run.getStatus(), "only the node waits, the run does not suspend");
+        assertTrue(run.getPendingNodes().isEmpty());
+        assertEquals(1, run.getUncommittedEvents().stream()
+                .filter(e -> e instanceof GenericExecutionEvent g && WorkflowRun.NODE_WAITING_EVENT.equals(g.eventType()))
+                .count());
+
+        assertTrue(run.applySignal(new Signal("answered", ask.id(), Map.of("answer", "yes"), Instant.now())));
+
+        assertEquals(NodeExecutionStatus.COMPLETED, run.getNodeExecution(ask.id()).getStatus());
+        assertEquals("yes", run.getNodeExecution(ask.id()).getOutput().get("answer"));
+        assertEquals("yes", run.getContext().getVariable("ask.answer"));
+        assertEquals(List.of(after.id()), run.getPendingNodes(), "the node after the wait is scheduled");
+        assertEquals(RunStatus.RUNNING, run.getStatus());
+    }
+
+    @Test
+    void waitNode_otherBranchesKeepRunningAndTheRunCompletesAfterTheSignal() {
+        NodeDefinition person = node("person");
+        NodeDefinition other = node("other");
+        WorkflowRun run = WorkflowRun.create(
+                TENANT, workflow("parallel-wait", List.of(person, other), Map.of(), CompensationPolicy.disabled()), Map.of());
+
+        run.start();
+        run.startNode(person.id(), 1);
+        run.startNode(other.id(), 1);
+        run.waitNode(person.id(), 1);
+        run.completeNode(other.id(), 1, Map.of());
+
+        assertEquals(RunStatus.RUNNING, run.getStatus(), "a waiting node keeps the run open");
+        assertEquals(NodeExecutionStatus.WAITING, run.getNodeExecution(person.id()).getStatus());
+
+        run.applySignal(new Signal("answered", person.id(), Map.of(), Instant.now()));
+
+        assertEquals(RunStatus.COMPLETED, run.getStatus());
+    }
+
+    @Test
+    void waitNode_isIgnoredForAFinishedOrAlreadyWaitingNodeAndRejectsAStaleAttempt() {
+        NodeDefinition node = node("ask");
+        WorkflowRun run = WorkflowRun.create(
+                TENANT, workflow("wait-guards", List.of(node, node("later")), Map.of(), CompensationPolicy.disabled()), Map.of());
+
+        run.start();
+        run.startNode(node.id(), 1);
+        assertThrows(GamelanException.class, () -> run.waitNode(node.id(), 2));
+
+        run.waitNode(node.id(), 1);
+        long events = run.getUncommittedEvents().size();
+        run.waitNode(node.id(), 1);
+        run.startNode(node.id(), 1);
+        assertEquals(events, run.getUncommittedEvents().size(), "a repeated report changes nothing");
+        assertEquals(NodeExecutionStatus.WAITING, run.getNodeExecution(node.id()).getStatus());
+
+        run.completeNode(node.id(), 1, Map.of());
+        run.waitNode(node.id(), 1);
+        assertEquals(NodeExecutionStatus.COMPLETED, run.getNodeExecution(node.id()).getStatus());
+    }
+
+    @Test
+    void signal_forANodeThatAlreadyFinishedChangesNothingAndIsNotBuffered() {
+        NodeDefinition node = node("ask");
+        WorkflowRun run = WorkflowRun.create(
+                TENANT, workflow("late-signal", List.of(node, node("later")), Map.of(), CompensationPolicy.disabled()), Map.of());
+
+        run.start();
+        run.startNode(node.id(), 1);
+        run.waitNode(node.id(), 1);
+        Signal signal = new Signal("answered", node.id(), Map.of("answer", "yes"), Instant.now());
+        assertTrue(run.applySignal(signal));
+
+        assertFalse(run.applySignal(new Signal("answered", node.id(), Map.of("answer", "again"), Instant.now())));
+        assertEquals("yes", run.getNodeExecution(node.id()).getOutput().get("answer"));
+    }
+
+    @Test
+    void fromEvents_replaysAWaitingNodeSoALaterSignalStillCompletesIt() {
+        NodeDefinition ask = node("ask");
+        NodeDefinition after = node("after", List.of(ask.id()), RetryPolicy.none(), false);
+        WorkflowDefinition definition = workflow("wait-replay", List.of(ask, after), Map.of(), CompensationPolicy.disabled());
+        WorkflowRun original = WorkflowRun.create(TENANT, definition, Map.of());
+        original.start();
+        original.startNode(ask.id(), 1);
+        original.waitNode(ask.id(), 1);
+
+        WorkflowRun restored = WorkflowRun.fromEvents(
+                original.id(), TENANT, definition, List.copyOf(original.getUncommittedEvents()));
+
+        assertEquals(NodeExecutionStatus.WAITING, restored.getNodeExecution(ask.id()).getStatus());
+        assertEquals(1, restored.getNodeExecution(ask.id()).getAttempt());
+        assertTrue(restored.getPendingNodes().isEmpty());
+        assertEquals(RunStatus.RUNNING, restored.getStatus());
+
+        assertTrue(restored.applySignal(new Signal("answered", ask.id(), Map.of("answer", "yes"), Instant.now())));
+        assertEquals(NodeExecutionStatus.COMPLETED, restored.getNodeExecution(ask.id()).getStatus());
+        assertEquals(List.of(after.id()), restored.getPendingNodes());
     }
 
     @Test

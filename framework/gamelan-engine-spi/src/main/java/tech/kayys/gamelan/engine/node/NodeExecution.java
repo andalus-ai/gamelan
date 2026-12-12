@@ -119,6 +119,15 @@ public class NodeExecution {
         this.startedAt = Instant.now();
     }
 
+    /**
+     * The node's executor has started the node and now waits for something outside the engine (a person, a timer, a
+     * message). The node stays active, keeps its attempt, and is finished later by {@link #complete(Map)}.
+     */
+    public void markWaiting() {
+        this.status = NodeExecutionStatus.WAITING;
+        this.retryAt = null;
+    }
+
     public void complete(Map<String, Object> output) {
         this.status = NodeExecutionStatus.COMPLETED;
         this.output = ExecutionPayloads.mutableMap(output);

@@ -1158,6 +1158,11 @@ public class DefaultWorkflowRunManager implements tech.kayys.gamelan.engine.work
                                         result.output() != null ? result.output() : Map.of());
                         return;
                 }
+                if (result.status() == NodeExecutionStatus.WAITING) {
+                        // the executor started the node and waits for something outside the engine; a signal finishes it
+                        run.waitNode(result.nodeId(), result.attempt());
+                        return;
+                }
                 run.failNode(result.nodeId(), result.attempt(), result.error());
         }
 
