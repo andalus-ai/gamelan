@@ -343,3 +343,12 @@ Validation evidence for this checkpoint: source and dependency declarations were
 - Runtime queue implementations remain adapters. The old `tech.kayys.gamelan.scheduler.TaskQueue` and `TaskQueueMetadata` types are compatibility aliases/facades; new consumers should depend on the SPI package.
 - `TaskWorker` and the queue stats resource consume the portable port. This does not yet make the worker portable: its scheduling, executor selection, dead-letter policy, lifecycle, and Quarkus configuration still live in the runtime.
 - Follow-up: add a portable worker coordinator and adapter conformance tests without moving Redis, filesystem, JSON serialization, CDI, or Quarkus concerns into SPI.
+
+
+## R1 worker decomposition — lease renewal coordinator
+
+- Extracted the per-delivery dispatch/lease state machine from `TaskWorker` into `TaskLeaseRenewalCoordinator`.
+- The coordinator owns dispatch timeout, periodic lease renewal, rejection/error handling, and cancellation of stale dispatch subscriptions when lease ownership is lost.
+- `TaskWorker` now delegates dispatch lifecycle and retains queue consumption, admission/selection, dead-letter policy, worker controls, and in-flight drain tracking.
+- The worker still controls shutdown ordering: stop accepting new deliveries, drain accepted work, then stop the renewal scheduler. The coordinator also has an idempotent container shutdown hook.
+- This is a runtime decomposition, not yet a portable worker. Scheduler configuration and Quarkus lifecycle remain runtime-owned.
