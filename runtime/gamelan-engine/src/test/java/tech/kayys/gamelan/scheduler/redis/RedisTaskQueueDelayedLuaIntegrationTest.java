@@ -186,7 +186,7 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
     }
 
     private String pendingCount() throws Exception {
-        return redis("XPENDING", STREAM, GROUP).trim().split("\\\\n")[0];
+        return redis("XPENDING", STREAM, GROUP).trim().split("\\n")[0];
     }
 
     private static String redis(String... args) throws IOException, InterruptedException {
