@@ -70,6 +70,7 @@ public class TaskWorker {
     ExecutorRegistryService executorRegistry;
 
     @Inject
+    @tech.kayys.gamelan.dispatcher.TaskDispatchCoordinator
     TaskDispatchPort taskDispatcher;
 
     @Inject
