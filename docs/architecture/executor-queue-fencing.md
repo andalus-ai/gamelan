@@ -84,20 +84,21 @@ records. A future migration must use an explicit versioned keyspace and move
 consumer groups and pending entries safely; it must not silently change the
 partition count.
 
-The `grpc-task-stream-assign.lua` script now provides an atomic, idempotent
+The `grpc-task-stream-assign.lua` script provides an atomic, idempotent
 assignment primitive for v2. It checks the task owner, appends the serialized
-payload to the partition inbox, and records the executor owner and message ID
-in one Redis script invocation. All three keys must share the partition hash
-tag. A duplicate task assignment returns a no-op result and does not append a
-second stream entry.
+payload to the partition inbox, and records owner, message ID, and the complete
+assignment envelope (executor ID, lease ID, and exact fencing-token string) in
+one Redis script invocation. The token is never converted to a Lua number, so
+the full signed Java long range remains exact. Unfenced assignments explicitly
+persist an empty lease ID and token `0`.
 
-This is an isolated primitive, not a broker rollout. The current Redis broker
-still uses its legacy keys and its consumer does not yet poll the v2 partitions.
-Do not route assignments through this script until the consumer has been moved
-to the same v2 keyspace; otherwise work would be written to an inbox that the
-current consumer never reads. Fenced streaming remains disabled until exact
-lease/token validation, ACK, completion, cleanup, and recovery are implemented
-and tested together.
+This remains an isolated primitive, not a broker rollout. The current Redis
+broker still uses its legacy keys and its consumer does not yet poll the v2
+partitions. Do not route assignments through this script until the consumer has
+been moved to the same v2 keyspace; otherwise work would be written to an inbox
+that the current consumer never reads. Fenced streaming remains disabled until
+exact lease/token validation, ACK, completion, cleanup, and recovery are
+implemented and tested together.
 
 
 ### Partition inbox discovery
