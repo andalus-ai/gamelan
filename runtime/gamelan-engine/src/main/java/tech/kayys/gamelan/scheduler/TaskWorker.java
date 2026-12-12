@@ -38,8 +38,8 @@ import tech.kayys.gamelan.engine.executor.ExecutorPlacementRequirements;
 import tech.kayys.gamelan.registry.ExecutorRegistryService;
 import tech.kayys.gamelan.registry.ExecutorSelectionRequest;
 import tech.kayys.gamelan.registry.ExecutorSelectionReport;
-import tech.kayys.gamelan.dispatcher.DispatchContext;
-import tech.kayys.gamelan.dispatcher.TaskDispatcherAggregator;
+import tech.kayys.gamelan.engine.execution.TaskDispatchContext;
+import tech.kayys.gamelan.engine.execution.TaskDispatchPort;
 
 /**
  * Background worker that consumes tasks from the Task Queue and dispatches them to executors.
@@ -70,7 +70,8 @@ public class TaskWorker {
     ExecutorRegistryService executorRegistry;
 
     @Inject
-    TaskDispatcherAggregator taskDispatcher;
+    @tech.kayys.gamelan.dispatcher.TaskDispatchCoordinator
+    TaskDispatchPort taskDispatcher;
 
     @Inject
     TaskDeadLetterQueue deadLetterQueue;
@@ -515,7 +516,7 @@ public class TaskWorker {
             ExecutorInfo executor) {
         final Uni<Void> dispatch;
         try {
-            dispatch = taskDispatcher.dispatch(task, executor, new DispatchContext(
+            dispatch = taskDispatcher.dispatch(task, executor, new TaskDispatchContext(
                     queuedTask.leaseId(),
                     queuedTask.fencingToken()));
             if (dispatch == null) {

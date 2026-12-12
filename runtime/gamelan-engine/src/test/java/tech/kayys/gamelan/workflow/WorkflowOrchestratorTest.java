@@ -19,14 +19,12 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.smallrye.mutiny.Uni;
 import io.vertx.core.json.JsonObject;
-import io.vertx.mutiny.core.Vertx;
 import tech.kayys.gamelan.core.workflow.WorkflowDefinitionRegistry;
 import tech.kayys.gamelan.dispatcher.TaskDispatcherAggregator;
 import tech.kayys.gamelan.engine.callback.CallbackConfig;
@@ -79,7 +77,6 @@ class WorkflowOrchestratorTest {
     private static final TenantId TENANT = TenantId.of("tenant-1");
     private static final NodeId NODE_ID = NodeId.of("start");
 
-    private Vertx vertx;
     private RecordingWorkflowRunRepository runRepository;
     private RecordingWorkflowRunManager runManager;
     private RecordingTaskDispatcher dispatcher;
@@ -87,23 +84,16 @@ class WorkflowOrchestratorTest {
 
     @BeforeEach
     void setUp() {
-        vertx = Vertx.vertx();
         runRepository = new RecordingWorkflowRunRepository();
         runManager = new RecordingWorkflowRunManager(runRepository);
         dispatcher = new RecordingTaskDispatcher();
         orchestrator = new WorkflowOrchestrator();
-        orchestrator.eventBus = vertx.eventBus();
         orchestrator.runManager = runManager;
         orchestrator.runRepository = runRepository;
         orchestrator.executionEngine = new WorkflowExecutionEngine();
         orchestrator.executorRegistry = new FixedExecutorRegistry(executor());
         orchestrator.taskDispatcher = dispatcher;
         orchestrator.noExecutorPolicy = "fail";
-    }
-
-    @AfterEach
-    void tearDown() {
-        vertx.close().await().indefinitely();
     }
 
     @Test
@@ -280,7 +270,7 @@ class WorkflowOrchestratorTest {
     }
 
     @Test
-    void drive_limitsReadyNodeDispatchPerCycleAndSchedulesFollowUp() throws Exception {
+    void drive_limitsReadyNodeDispatchPerCycleAndPublishesFollowUpWakeup() {
         NodeDefinition first = node("first");
         NodeDefinition second = node("second");
         NodeDefinition third = node("third");
@@ -290,18 +280,8 @@ class WorkflowOrchestratorTest {
         runRepository.run = run;
         orchestrator.definitionRegistry = new FixedDefinitionRegistry(definition);
         orchestrator.maxReadyNodesPerCycle = 2;
-
-        CountDownLatch followUpPublished = new CountDownLatch(1);
-        vertx.eventBus().<Object>consumer(WorkflowOrchestrator.RUN_UPDATED_ADDRESS)
-                .handler(message -> {
-                    Object body = message.body();
-                    String eventRunId = body instanceof JsonObject json
-                            ? json.getString("runId")
-                            : String.valueOf(body);
-                    if (run.getId().value().equals(eventRunId)) {
-                        followUpPublished.countDown();
-                    }
-                });
+        RecordingWakeupPublisher wakeupPublisher = new RecordingWakeupPublisher();
+        orchestrator.wakeupPublisher = wakeupPublisher;
 
         orchestrator.drive(run.getId()).await().indefinitely();
 
@@ -312,7 +292,11 @@ class WorkflowOrchestratorTest {
         assertEquals(NodeExecutionStatus.RUNNING, run.getNodeExecution(first.id()).getStatus());
         assertEquals(NodeExecutionStatus.RUNNING, run.getNodeExecution(second.id()).getStatus());
         assertEquals(NodeExecutionStatus.PENDING, run.getNodeExecution(third.id()).getStatus());
-        assertTrue(followUpPublished.await(2, TimeUnit.SECONDS));
+        assertEquals(1, wakeupPublisher.events.size());
+        WorkflowRunUpdateEvent event = wakeupPublisher.events.getFirst();
+        assertEquals(run.getId().value(), event.runId());
+        assertEquals(TENANT.value(), event.tenantId());
+        assertEquals("ready-batch-remaining", event.reason());
     }
 
     @Test
@@ -326,7 +310,6 @@ class WorkflowOrchestratorTest {
         runRepository.run = run;
         orchestrator.definitionRegistry = new FixedDefinitionRegistry(definition);
         orchestrator.maxReadyNodesPerCycle = 2;
-        orchestrator.eventBus = null;
         RecordingWakeupPublisher wakeupPublisher = new RecordingWakeupPublisher();
         orchestrator.wakeupPublisher = wakeupPublisher;
 

@@ -251,6 +251,9 @@ message ExecutionTask {
   // Empty values preserve compatibility with older producers.
   string request_id = 13;
   string user_id = 14;
+  // Queue ownership metadata for end-to-end stale-delivery fencing.
+  string queue_lease_id = 15;
+  int64 queue_fencing_token = 16;
 }
 
 message TaskResult {
@@ -264,6 +267,9 @@ message TaskResult {
   ErrorInfo error = 8;
   google.protobuf.Timestamp completed_at = 9;
   string tenant_id = 10;
+  // Must echo the ownership metadata from the delivered ExecutionTask.
+  string queue_lease_id = 11;
+  int64 queue_fencing_token = 12;
 }
 
 // Bidirectional streaming messages
@@ -286,6 +292,9 @@ message EngineMessage {
 message TaskAcknowledgement {
   string task_id = 1;
   google.protobuf.Timestamp acknowledged_at = 2;
+  // Must echo the ownership metadata from the delivered ExecutionTask.
+  string queue_lease_id = 3;
+  int64 queue_fencing_token = 4;
 }
 
 message TaskCancellation {

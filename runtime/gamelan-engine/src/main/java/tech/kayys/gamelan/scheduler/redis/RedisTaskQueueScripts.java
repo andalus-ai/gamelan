@@ -33,6 +33,15 @@ final class RedisTaskQueueScripts {
             String consumerName,
             long fencingToken,
             Duration maxIdle) {
+        return renewLeaseCommand(RedisTaskQueueKeyspace.legacy(), messageId, consumerName, fencingToken, maxIdle);
+    }
+
+    static List<String> renewLeaseCommand(
+            RedisTaskQueueKeyspace keyspace,
+            String messageId,
+            String consumerName,
+            long fencingToken,
+            Duration maxIdle) {
         Objects.requireNonNull(maxIdle, "maxIdle cannot be null");
         if (maxIdle.isNegative() || maxIdle.isZero() || maxIdle.toMillis() <= 0) {
             throw new IllegalArgumentException("maxIdle must be at least one millisecond");
@@ -43,9 +52,9 @@ final class RedisTaskQueueScripts {
         return List.of(
                 RENEW_LEASE,
                 "2",
-                RedisTaskQueue.STREAM_KEY,
-                RedisTaskQueue.FENCING_KEY,
-                RedisTaskQueue.GROUP_NAME,
+                keyspace.streamKey(),
+                keyspace.fencingKey(),
+                keyspace.consumerGroup(),
                 requireText(messageId, "messageId"),
                 requireText(consumerName, "consumerName"),
                 Long.toString(fencingToken),
@@ -57,27 +66,46 @@ final class RedisTaskQueueScripts {
      * consumer-group owner before incrementing the token for this stream entry.
      */
     static List<String> allocateFencingTokenCommand(String messageId, String consumerName) {
+        return allocateFencingTokenCommand(RedisTaskQueueKeyspace.legacy(), messageId, consumerName);
+    }
+
+    static List<String> allocateFencingTokenCommand(
+            RedisTaskQueueKeyspace keyspace, String messageId, String consumerName) {
         return List.of(
                 ALLOCATE_FENCING_TOKEN,
                 "2",
-                RedisTaskQueue.STREAM_KEY,
-                RedisTaskQueue.FENCING_KEY,
-                RedisTaskQueue.GROUP_NAME,
+                keyspace.streamKey(),
+                keyspace.fencingKey(),
+                keyspace.consumerGroup(),
                 requireText(messageId, "messageId"),
                 requireText(consumerName, "consumerName"));
     }
 
     static List<String> acknowledgeUnfencedCommand(String messageId) {
+        return acknowledgeUnfencedCommand(RedisTaskQueueKeyspace.legacy(), messageId);
+    }
+
+    static List<String> acknowledgeUnfencedCommand(RedisTaskQueueKeyspace keyspace, String messageId) {
         return List.of(
                 ACKNOWLEDGE_UNFENCED,
                 "2",
-                RedisTaskQueue.STREAM_KEY,
-                RedisTaskQueue.FENCING_KEY,
-                RedisTaskQueue.GROUP_NAME,
+                keyspace.streamKey(),
+                keyspace.fencingKey(),
+                keyspace.consumerGroup(),
                 requireText(messageId, "messageId"));
     }
 
     static List<String> deferFencedCommand(
+            String messageId,
+            String consumerName,
+            long fencingToken,
+            Duration maxIdle,
+            String serializedPayload) {
+        return deferFencedCommand(RedisTaskQueueKeyspace.legacy(), messageId, consumerName, fencingToken, maxIdle, serializedPayload);
+    }
+
+    static List<String> deferFencedCommand(
+            RedisTaskQueueKeyspace keyspace,
             String messageId,
             String consumerName,
             long fencingToken,
@@ -90,9 +118,9 @@ final class RedisTaskQueueScripts {
         return List.of(
                 DEFER_FENCED,
                 "2",
-                RedisTaskQueue.STREAM_KEY,
-                RedisTaskQueue.FENCING_KEY,
-                RedisTaskQueue.GROUP_NAME,
+                keyspace.streamKey(),
+                keyspace.fencingKey(),
+                keyspace.consumerGroup(),
                 requireText(messageId, "messageId"),
                 requireText(consumerName, "consumerName"),
                 requireToken(fencingToken),
@@ -104,18 +132,35 @@ final class RedisTaskQueueScripts {
             String messageId,
             String consumerName,
             long fencingToken) {
+        return acknowledgeFencedCommand(RedisTaskQueueKeyspace.legacy(), messageId, consumerName, fencingToken);
+    }
+
+    static List<String> acknowledgeFencedCommand(
+            RedisTaskQueueKeyspace keyspace,
+            String messageId,
+            String consumerName,
+            long fencingToken) {
         return List.of(
                 ACKNOWLEDGE_FENCED,
                 "2",
-                RedisTaskQueue.STREAM_KEY,
-                RedisTaskQueue.FENCING_KEY,
-                RedisTaskQueue.GROUP_NAME,
+                keyspace.streamKey(),
+                keyspace.fencingKey(),
+                keyspace.consumerGroup(),
                 requireText(messageId, "messageId"),
                 requireText(consumerName, "consumerName"),
                 requireToken(fencingToken));
     }
 
     static List<String> renewFencedCommand(
+            String messageId,
+            String consumerName,
+            long fencingToken,
+            Duration maxIdle) {
+        return renewFencedCommand(RedisTaskQueueKeyspace.legacy(), messageId, consumerName, fencingToken, maxIdle);
+    }
+
+    static List<String> renewFencedCommand(
+            RedisTaskQueueKeyspace keyspace,
             String messageId,
             String consumerName,
             long fencingToken,
@@ -127,13 +172,88 @@ final class RedisTaskQueueScripts {
         return List.of(
                 RENEW_FENCED,
                 "2",
-                RedisTaskQueue.STREAM_KEY,
-                RedisTaskQueue.FENCING_KEY,
-                RedisTaskQueue.GROUP_NAME,
+                keyspace.streamKey(),
+                keyspace.fencingKey(),
+                keyspace.consumerGroup(),
                 requireText(messageId, "messageId"),
                 requireText(consumerName, "consumerName"),
                 requireToken(fencingToken),
                 Long.toString(maxIdle.toMillis()));
+    }
+
+    static List<String> deferDelayedFencedCommand(
+            RedisTaskQueueKeyspace keyspace,
+            String messageId,
+            String consumerName,
+            long fencingToken,
+            Duration maxIdle,
+            long dueAtEpochMillis,
+            String delayedRecordId,
+            String serializedPayload) {
+        requireDelayedKeyspace(keyspace);
+        Objects.requireNonNull(maxIdle, "maxIdle cannot be null");
+        if (maxIdle.isNegative() || maxIdle.isZero() || maxIdle.toMillis() <= 0) {
+            throw new IllegalArgumentException("maxIdle must be at least one millisecond");
+        }
+        if (dueAtEpochMillis < 0) {
+            throw new IllegalArgumentException("dueAtEpochMillis cannot be negative");
+        }
+        if (fencingToken <= 0) {
+            throw new IllegalArgumentException("fencingToken must be positive");
+        }
+        return List.of(
+                DEFER_DELAYED_FENCED,
+                "4",
+                keyspace.streamKey(),
+                keyspace.fencingKey(),
+                keyspace.delayedIndexKey(),
+                keyspace.delayedPayloadKey(),
+                keyspace.consumerGroup(),
+                requireText(messageId, "messageId"),
+                requireText(consumerName, "consumerName"),
+                Long.toString(fencingToken),
+                Long.toString(maxIdle.toMillis()),
+                Long.toString(dueAtEpochMillis),
+                requireText(delayedRecordId, "delayedRecordId"),
+                requirePayload(serializedPayload));
+    }
+
+    static List<String> promoteDelayedCommand(
+            RedisTaskQueueKeyspace keyspace,
+            long nowEpochMillis,
+            int batchSize) {
+        requireDelayedKeyspace(keyspace);
+        if (nowEpochMillis < 0) {
+            throw new IllegalArgumentException("nowEpochMillis cannot be negative");
+        }
+        if (batchSize <= 0 || batchSize > 10_000) {
+            throw new IllegalArgumentException("batchSize must be between 1 and 10000");
+        }
+        return List.of(
+                PROMOTE_DELAYED,
+                "3",
+                keyspace.streamKey(),
+                keyspace.delayedIndexKey(),
+                keyspace.delayedPayloadKey(),
+                Long.toString(nowEpochMillis),
+                Integer.toString(batchSize));
+    }
+
+    private static String requirePayload(String payload) {
+        if (payload == null || payload.isEmpty()) {
+            throw new IllegalArgumentException("serializedPayload cannot be empty");
+        }
+        // Do not trim or normalize codec output: Lua must receive the exact serialized bytes.
+        return payload;
+    }
+
+    private static void requireDelayedKeyspace(RedisTaskQueueKeyspace keyspace) {
+        Objects.requireNonNull(keyspace, "keyspace cannot be null");
+        if (keyspace.version() != RedisTaskQueueKeyspace.Version.V2
+                || keyspace.delayedIndexKey() == null
+                || keyspace.delayedPayloadKey() == null) {
+            throw new IllegalArgumentException("Durable delayed queue requires a V2 Redis keyspace");
+        }
     }
 
     static String deferDelayedFencedScript() {
