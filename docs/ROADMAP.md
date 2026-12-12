@@ -319,3 +319,9 @@ The following repository changes have landed since the original snapshot above:
 4. Add the `examples/embedded-plain-jvm` module only after steps 1–3 can execute a real workflow. Its acceptance tests must cover start, submit, successful task, failed task, cancellation, shutdown, and classpath/socket checks.
 
 The existing Quarkus standalone and distributed runtimes must continue to compose the same portable contracts; this work must not create a second workflow semantics implementation.
+
+
+### R1 progress — portable queue contract
+
+- **[implemented, CI pending]** Queue operations and delivery ownership now have a framework SPI contract (`TaskQueuePort`), with a compatibility alias for existing runtime integrations. Worker and queue-stat resource consumers have begun depending on the SPI contract.
+- **[verify]** Confirm Maven and Gradle compile the compatibility bridge and all local, Redis, and file queue implementations. This extraction alone does not make task consumption portable; worker lifecycle and dispatch orchestration remain runtime concerns.
