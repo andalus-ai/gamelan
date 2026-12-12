@@ -88,3 +88,19 @@ This helper is a key-layout foundation only. The current Redis broker still uses
 its legacy keys and does not advertise fenced streaming. Integration into the
 broker must happen together with atomic assignment, exact lease/token validation,
 ACK, completion, cleanup, and recovery scripts.
+
+
+### Partition inbox discovery
+
+The v2 keyspace exposes deterministic inbox and in-flight keys for an
+executor/partition pair. Task placement is derived from the task ID, not from
+the executor ID. Consequently, a Redis streaming consumer must poll all
+configured partitions (64 by default) for its executor; polling only one
+partition would strand tasks assigned to the others. Each partition's stream,
+in-flight index, and per-task ownership metadata share that partition's hash
+tag, so lifecycle scripts remain single-slot operations.
+
+The partition count must be identical across all broker instances and retained
+for the lifetime of the v2 keyspace. Partition fan-out and backpressure should
+be implemented as an explicit consumer coordinator rather than hidden inside
+the key derivation helper.
