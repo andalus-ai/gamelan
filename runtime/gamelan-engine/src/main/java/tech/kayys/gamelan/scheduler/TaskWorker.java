@@ -205,7 +205,9 @@ public class TaskWorker {
         stopping.set(true);
         stopWorkerSubscription();
         awaitInFlightDrain();
-        leaseRenewalCoordinator.shutdown();
+        if (leaseRenewalCoordinator != null) {
+            leaseRenewalCoordinator.shutdown();
+        }
     }
 
     public WorkerControlResult pause() {
@@ -356,6 +358,7 @@ public class TaskWorker {
         boolean isStopping = stopping.get();
         boolean isOperatorPaused = operatorPaused.get();
         WorkerState state = workerState(subscriptionActive, isStopping, isOperatorPaused, inFlightCount);
+        TaskLeaseRenewalCoordinator leaseCoordinator = leaseRenewalCoordinator;
         return new WorkerStatus(
                 state,
                 state == WorkerState.RUNNING,
@@ -367,15 +370,15 @@ public class TaskWorker {
                 maxConcurrent,
                 inFlightCount,
                 Math.max(0, maxConcurrent - inFlightCount),
-                leaseRenewalCoordinator.isEnabled(),
-                leaseRenewalCoordinator.isSchedulerRunning(),
+                leaseCoordinator != null && leaseCoordinator.isEnabled(),
+                leaseCoordinator != null && leaseCoordinator.isSchedulerRunning(),
                 durationText(noExecutorDeferDelay),
                 maxNoExecutorDefers,
                 effectiveMaxDeliveryAttempts(),
-                durationText(leaseRenewalCoordinator.dispatchTimeoutValue()),
+                durationText(leaseCoordinator != null ? leaseCoordinator.dispatchTimeoutValue() : null),
                 durationText(shutdownGracePeriod()),
-                durationText(leaseRenewalCoordinator.renewalInterval()),
-                durationText(leaseRenewalCoordinator.renewalDuration()),
+                durationText(leaseCoordinator != null ? leaseCoordinator.renewalInterval() : null),
+                durationText(leaseCoordinator != null ? leaseCoordinator.renewalDuration() : null),
                 durationText(positiveDuration(consumeRetryInitialBackoff, DEFAULT_CONSUME_RETRY_INITIAL_BACKOFF)),
                 durationText(maxDuration(
                         positiveDuration(consumeRetryMaxBackoff, DEFAULT_CONSUME_RETRY_MAX_BACKOFF),
