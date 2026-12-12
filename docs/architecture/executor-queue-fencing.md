@@ -72,10 +72,10 @@ persistence and atomic ownership checks are implemented.
 ## Redis streaming keyspace v2 design
 
 `RedisGrpcTaskStreamKeyspace` defines the next Redis broker layout. It places
-the executor inbox stream, task owner, stream message ID, and executor in-flight
-index under one task-derived Redis hash tag. The assignment and lifecycle Lua
-scripts can therefore validate ownership and mutate these records atomically
-without crossing Redis Cluster hash slots.
+the executor inbox stream, task owner, stream message ID, assignment metadata,
+and executor in-flight index under one task-derived Redis hash tag. The
+assignment and lifecycle Lua scripts can therefore validate ownership and
+mutate these records atomically without crossing Redis Cluster hash slots.
 
 The partition is derived deterministically from the task ID and a configured
 partition count. The count is a persistent layout parameter: changing it in
@@ -86,10 +86,13 @@ partition count.
 
 The `grpc-task-stream-assign.lua` script now provides an atomic, idempotent
 assignment primitive for v2. It checks the task owner, appends the serialized
-payload to the partition inbox, and records the executor owner and message ID
-in one Redis script invocation. All three keys must share the partition hash
-tag. A duplicate task assignment returns a no-op result and does not append a
-second stream entry.
+payload to the partition inbox, and records the executor owner, message ID,
+lease ID, and exact decimal fencing-token string in one Redis script invocation.
+The separate assignment hash preserves the existing string-valued owner key
+contract. The token is never converted to a Lua number, avoiding precision loss
+for values above the exact integer range of IEEE-754 doubles. All four keys share
+the partition hash tag. A duplicate task assignment returns a no-op result and
+does not append a second stream entry or replace ownership metadata.
 
 This is an isolated primitive, not a broker rollout. The current Redis broker
 still uses its legacy keys and its consumer does not yet poll the v2 partitions.
