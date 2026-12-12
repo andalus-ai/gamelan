@@ -60,8 +60,9 @@ public class TaskWorker {
     @Inject
     TaskQueuePort taskQueue;
 
+    // Keeps direct construction safe for embedded/unit-test hosts; CDI replaces it with the configured bean.
     @Inject
-    TaskLeaseRenewalCoordinator leaseRenewalCoordinator;
+    TaskLeaseRenewalCoordinator leaseRenewalCoordinator = new TaskLeaseRenewalCoordinator();
 
     @Inject
     ExecutorRegistryService executorRegistry;
