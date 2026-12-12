@@ -71,6 +71,7 @@ public class RuntimeCapabilityInspector {
     ExecutorAdapterRegistry executorAdapterRegistry;
 
     @Inject
+    @tech.kayys.gamelan.dispatcher.TaskDispatchCoordinator
     TaskDispatcherAggregator taskDispatcherAggregator;
 
     @Inject
