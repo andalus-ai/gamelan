@@ -52,6 +52,24 @@ class ExecutorServiceImplTest {
         runManager = new RecordingRunManager();
         registry = new RecordingRegistry();
         service = new ExecutorServiceImpl();
+        // These tests exercise service behavior after the RPC security interceptor
+        // has authenticated the caller. Authentication claim parsing and ownership
+        // enforcement are covered by AuthenticatedExecutorIdentity tests.
+        service.executorIdentity = new AuthenticatedExecutorIdentity() {
+            @Override
+            public String requireExecutorId() {
+                return "executor-1";
+            }
+
+            @Override
+            public String requireOwns(String requestedExecutorId) {
+                if (!"executor-1".equals(requestedExecutorId)) {
+                    throw new jakarta.ws.rs.ForbiddenException(
+                            "The authenticated executor cannot access the requested executor");
+                }
+                return "executor-1";
+            }
+        };
         service.runManager = runManager.proxy();
         service.executorRegistry = registry.proxy();
         service.mapper = mapper();
