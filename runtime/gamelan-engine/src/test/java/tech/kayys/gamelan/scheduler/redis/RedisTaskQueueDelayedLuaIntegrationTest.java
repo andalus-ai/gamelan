@@ -211,7 +211,7 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
 
             String streamEntries = redis("XRANGE", STREAM, "-", "+");
             for (int i = 0; i < recordCount; i++) {
-                assertEquals(1, occurrences(streamEntries, "payload-" + i),
+                assertEquals(1, exactLineOccurrences(streamEntries, "payload-" + i),
                         "each delayed payload must be promoted exactly once: " + i);
             }
         } finally {
@@ -219,12 +219,12 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
         }
     }
 
-    private static int occurrences(String value, String needle) {
+    private static int exactLineOccurrences(String value, String expectedLine) {
         int count = 0;
-        int offset = 0;
-        while ((offset = value.indexOf(needle, offset)) >= 0) {
-            count++;
-            offset += needle.length();
+        for (String line : value.split("\\R")) {
+            if (expectedLine.equals(line)) {
+                count++;
+            }
         }
         return count;
     }
