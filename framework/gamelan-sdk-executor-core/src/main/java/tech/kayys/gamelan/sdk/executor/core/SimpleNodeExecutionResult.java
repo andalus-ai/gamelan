@@ -138,6 +138,30 @@ public record SimpleNodeExecutionResult(
     }
 
     /**
+     * Create a waiting result: the executor started the node and now waits for something outside the engine (a person, a timer, a
+     * message). Only this node waits; a signal that targets it finishes it and carries its output.
+     */
+    public static NodeExecutionResult waiting(
+            WorkflowRunId runId,
+            NodeId nodeId,
+            int attempt,
+            ExecutionToken token) {
+        return new SimpleNodeExecutionResult(
+                runId,
+                nodeId,
+                attempt,
+                NodeExecutionStatus.WAITING,
+                Map.of(),
+                null,
+                token,
+                Instant.now(),
+                Duration.ZERO,
+                null,
+                null,
+                Map.of());
+    }
+
+    /**
      * Create a success result
      */
     public static NodeExecutionResult success(

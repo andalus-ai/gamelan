@@ -97,7 +97,7 @@ class NodeExecutionResultsTest {
                 Instant.EPOCH));
 
         assertEquals(ErrorCode.VALIDATION_FAILED, error.getErrorCode());
-        assertEquals("TaskResult status must be COMPLETED or FAILED: RUNNING", error.getSafeMessage());
+        assertEquals("TaskResult status must be COMPLETED, FAILED or WAITING: RUNNING", error.getSafeMessage());
     }
 
     @Test
