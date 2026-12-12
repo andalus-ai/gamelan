@@ -117,9 +117,10 @@ Goal: "simple release" still means a restart does not lose the run, including wa
 - Node-level waiting (started): an executor reports `WAITING` for a running node
   (`SimpleNodeExecutionResult.waiting`); only that node waits, the run stays `RUNNING` and its other
   branches keep going, and a `Signal` that targets the node finishes it with the payload as output.
-  The state is replayed from events, so it survives a restart. Still open: the gRPC `TaskStatus` enum has
-  no WAITING value (the in-process and event-bus result paths carry it), a timeout or deadline for a wait,
-  and listing the runs that wait on a given node.
+  The state is replayed from events, so it survives a restart. The gRPC `TaskStatus` protocol now carries
+  WAITING additively (enum value 8), allowing remote executors to report it as well. Still open: a timeout
+  or deadline for a wait, and listing the runs that wait on a given node. The external ticket/task record
+  (assignee, form, token and due time) remains the host application's durability responsibility.
 - Expose the in-process wait/complete API a host needs: "list runs waiting for X", "complete task Y with
   result Z", "signal run R", idempotent and tenant-scoped.
 - Conformance suite: one set of behavioural tests every persistence adapter (memory, file, embedded SQL,
