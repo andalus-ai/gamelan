@@ -13,13 +13,13 @@ class RedisGrpcTaskStreamScriptsTest {
         RedisGrpcTaskStreamKeyspace keyspace =
                 RedisGrpcTaskStreamKeyspace.forTask("run-1:node-1:1", "executor/a", 64);
 
-        var command = RedisGrpcTaskStreamScripts.assignCommand(keyspace, "{\\"task\\":1}", "executor/a");
+        var command = RedisGrpcTaskStreamScripts.assignCommand(keyspace, "payload-one", "executor/a");
 
         assertEquals("3", command.get(1));
         assertEquals(keyspace.streamKey(), command.get(2));
         assertEquals(keyspace.ownerKey(), command.get(3));
         assertEquals(keyspace.messageKey(), command.get(4));
-        assertEquals("{\\"task\\":1}", command.get(5));
+        assertEquals("payload-one", command.get(5));
         assertEquals("executor/a", command.get(6));
         assertTrue(command.get(2).contains("{" + keyspace.hashTag() + "}"));
         assertTrue(command.get(3).contains("{" + keyspace.hashTag() + "}"));
