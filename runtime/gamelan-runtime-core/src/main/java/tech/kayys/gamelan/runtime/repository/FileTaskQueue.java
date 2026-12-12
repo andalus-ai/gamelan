@@ -31,7 +31,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import tech.kayys.gamelan.engine.node.NodeExecutionTask;
 import tech.kayys.gamelan.scheduler.TaskQueue;
-import tech.kayys.gamelan.scheduler.TaskQueueMetadata;
+import tech.kayys.gamelan.engine.queue.TaskQueueMetadata;
 
 @ApplicationScoped
 @IfBuildProperty(name = "gamelan.workflow.persistence.store", stringValue = "file")

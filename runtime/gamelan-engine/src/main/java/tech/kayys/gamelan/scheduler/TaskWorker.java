@@ -33,6 +33,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
 import tech.kayys.gamelan.engine.node.NodeExecutionTask;
+import tech.kayys.gamelan.engine.queue.TaskQueuePort;
 import tech.kayys.gamelan.engine.executor.ExecutorInfo;
 import tech.kayys.gamelan.engine.executor.ExecutorPlacementRequirements;
 import tech.kayys.gamelan.registry.ExecutorRegistryService;
@@ -64,7 +65,7 @@ public class TaskWorker {
     private static final String DIAGNOSTIC_LEASE_EXPIRES_AT = "leaseExpiresAt";
 
     @Inject
-    TaskQueue taskQueue;
+    TaskQueuePort taskQueue;
 
     @Inject
     ExecutorRegistryService executorRegistry;
@@ -143,7 +144,7 @@ public class TaskWorker {
     }
 
     Cancellable subscribeWorker(
-            Supplier<Multi<TaskQueue.QueuedTask>> queuedTasks,
+            Supplier<Multi<TaskQueuePort.QueuedTask>> queuedTasks,
             int concurrency) {
         stopWorkerSubscription();
         stopping.set(false);
@@ -160,7 +161,7 @@ public class TaskWorker {
     }
 
     Multi<Void> supervisedTaskStream(
-            Supplier<Multi<TaskQueue.QueuedTask>> queuedTasks,
+            Supplier<Multi<TaskQueuePort.QueuedTask>> queuedTasks,
             int concurrency) {
         Objects.requireNonNull(queuedTasks, "queuedTasks cannot be null");
         Duration initialBackoff = positiveDuration(
