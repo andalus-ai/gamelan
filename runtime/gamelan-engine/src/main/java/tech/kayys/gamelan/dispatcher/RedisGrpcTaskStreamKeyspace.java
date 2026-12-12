@@ -86,6 +86,24 @@ public record RedisGrpcTaskStreamKeyspace(
         return partitionRoot(partition) + "task:" + encode(taskId) + ":message";
     }
 
+    /** Assignment envelope containing executor, lease and fencing token fields. */
+    public static String taskAssignmentKey(String taskId, int partition) {
+        requireText(taskId, "taskId");
+        return partitionRoot(partition) + "task:" + encode(taskId) + ":assignment";
+    }
+
+    /** Assignment envelope key for this task's already-derived partition. */
+    public String assignmentKey() {
+        return taskAssignmentKeyFromOwner(ownerKey);
+    }
+
+    private static String taskAssignmentKeyFromOwner(String ownerKey) {
+        if (!ownerKey.endsWith(":owner")) {
+            throw new IllegalArgumentException("ownerKey must end with :owner");
+        }
+        return ownerKey.substring(0, ownerKey.length() - ":owner".length()) + ":assignment";
+    }
+
     private static String partitionRoot(int partition) {
         if (partition < 0) {
             throw new IllegalArgumentException("partition cannot be negative");
