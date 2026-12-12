@@ -850,6 +850,7 @@ class TaskWorkerTest {
             RecordingDeadLetterQueue deadLetters) {
         TaskWorker worker = new TaskWorker();
         worker.taskQueue = queue;
+        worker.leaseRenewalCoordinator = new TaskLeaseRenewalCoordinator();
         worker.executorRegistry = registry;
         worker.taskDispatcher = dispatcher;
         worker.deadLetterQueue = deadLetters;
