@@ -3,10 +3,6 @@
 -- KEYS[4] assignment envelope hash. All keys share the partition hash tag.
 -- ARGV[1] serialized payload; ARGV[2] executor ID; ARGV[3] lease ID;
 -- ARGV[4] fencing token as an exact decimal string (never converted to a Lua number).
-if redis.call('EXISTS', KEYS[2]) == 1 then
-    return {0, ''}
-end
-
 local executorId = ARGV[2]
 local leaseId = ARGV[3]
 local fencingToken = ARGV[4]
@@ -21,6 +17,9 @@ if not fencingToken or not string.match(fencingToken, '^%d+$') then
 end
 if fencingToken ~= '0' and leaseId == '' then
     return redis.error_reply('fenced assignment requires a lease id')
+end
+if redis.call('EXISTS', KEYS[2]) == 1 then
+    return {0, ''}
 end
 
 local messageId = redis.call('XADD', KEYS[1], '*', 'payload', ARGV[1])
