@@ -6,11 +6,13 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import io.smallrye.mutiny.subscription.Cancellable;
 import io.vertx.mutiny.redis.client.RedisAPI;
 import io.vertx.redis.client.Response;
 import jakarta.annotation.PostConstruct;
@@ -58,6 +60,8 @@ public class RedisDelayedTaskPromoter {
     Optional<String> consumerGroupOverride;
 
     private final AtomicBoolean promotionInProgress = new AtomicBoolean();
+    private final AtomicBoolean stopping = new AtomicBoolean();
+    private final AtomicReference<Cancellable> activePromotion = new AtomicReference<>();
     private volatile ScheduledExecutorService scheduler;
     private volatile RedisTaskQueueKeyspace keyspace;
 
@@ -80,6 +84,7 @@ public class RedisDelayedTaskPromoter {
         // Validate bounds before the background task starts.
         RedisTaskQueueScripts.promoteDelayedCommand(keyspace, 0L, batchSize);
 
+        stopping.set(false);
         scheduler = Executors.newSingleThreadScheduledExecutor(task -> {
             Thread thread = new Thread(task, "gamelan-redis-delayed-promoter");
             thread.setDaemon(true);
@@ -95,22 +100,29 @@ public class RedisDelayedTaskPromoter {
     }
 
     private void triggerPromotion() {
-        if (!enabled || !promotionInProgress.compareAndSet(false, true)) {
+        if (!enabled || stopping.get() || !promotionInProgress.compareAndSet(false, true)) {
             return;
         }
 
-        int batchSize = promotionBatchSize > 0 ? promotionBatchSize : DEFAULT_BATCH_SIZE;
         long startedAtNanos = System.nanoTime();
-        redisApi.eval(RedisTaskQueueScripts.promoteDelayedCommand(
-                        keyspace, System.currentTimeMillis(), batchSize))
-                .subscribe().with(
-                        response -> recordPromotion(response, startedAtNanos),
-                        error -> {
-                            metrics.recordFailure(System.nanoTime() - startedAtNanos);
-                            LOG.warn("Redis delayed task promotion failed: {}", error.getMessage());
-                            LOG.debug("Redis delayed task promotion failure", error);
-                            promotionInProgress.set(false);
-                        });
+        try {
+            int batchSize = promotionBatchSize > 0 ? promotionBatchSize : DEFAULT_BATCH_SIZE;
+            Cancellable subscription = redisApi.eval(RedisTaskQueueScripts.promoteDelayedCommand(
+                            keyspace, System.currentTimeMillis(), batchSize))
+                    .subscribe().with(
+                            response -> recordPromotion(response, startedAtNanos),
+                            error -> recordFailure(error, startedAtNanos));
+            activePromotion.set(subscription);
+            // A very fast completion can race with publication of the cancellable.
+            if (!promotionInProgress.get() || stopping.get()) {
+                activePromotion.compareAndSet(subscription, null);
+                if (stopping.get()) {
+                    subscription.cancel();
+                }
+            }
+        } catch (RuntimeException error) {
+            recordFailure(error, startedAtNanos);
+        }
     }
 
     private void recordPromotion(Response response, long startedAtNanos) {
@@ -131,29 +143,50 @@ public class RedisDelayedTaskPromoter {
                         queueName, promoted, missingPayloads);
             }
         } catch (RuntimeException error) {
-            metrics.recordFailure(elapsedNanos);
-            LOG.warn("Redis delayed task promotion returned an unreadable result: {}", error.getMessage());
-            LOG.debug("Redis delayed task promotion result parsing failure", error);
+            recordFailure(error, startedAtNanos);
         } finally {
-            promotionInProgress.set(false);
+            completePromotion();
         }
+    }
+
+    private void recordFailure(Throwable error, long startedAtNanos) {
+        try {
+            metrics.recordFailure(System.nanoTime() - startedAtNanos);
+        } catch (RuntimeException metricsError) {
+            LOG.warn("Unable to record Redis delayed promotion failure metrics", metricsError);
+        } finally {
+            LOG.warn("Redis delayed task promotion failed: {}", error.getMessage());
+            LOG.debug("Redis delayed task promotion failure", error);
+            completePromotion();
+        }
+    }
+
+    private void completePromotion() {
+        promotionInProgress.set(false);
+        activePromotion.set(null);
     }
 
     @PreDestroy
     void stop() {
+        stopping.set(true);
         ScheduledExecutorService activeScheduler = scheduler;
         scheduler = null;
-        if (activeScheduler == null) {
-            return;
-        }
-        activeScheduler.shutdownNow();
-        try {
-            if (!activeScheduler.awaitTermination(5, TimeUnit.SECONDS)) {
-                LOG.warn("Redis delayed task promoter did not stop within the shutdown grace period");
+        if (activeScheduler != null) {
+            activeScheduler.shutdownNow();
+            try {
+                if (!activeScheduler.awaitTermination(5, TimeUnit.SECONDS)) {
+                    LOG.warn("Redis delayed task promoter did not stop within the shutdown grace period");
+                }
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                LOG.warn("Interrupted while stopping Redis delayed task promoter");
             }
-        } catch (InterruptedException error) {
-            Thread.currentThread().interrupt();
-            LOG.warn("Interrupted while stopping Redis delayed task promoter");
         }
+
+        Cancellable active = activePromotion.getAndSet(null);
+        if (active != null) {
+            active.cancel();
+        }
+        promotionInProgress.set(false);
     }
 }
