@@ -85,9 +85,41 @@ public class LocalExecutorTransport implements ExecutorTransport {
     @Override
     public Uni<Void> sendResult(NodeExecutionResult result) {
         return Uni.createFrom().item(() -> {
-            eventBus.publish(TOPIC_RESULTS, io.vertx.core.json.JsonObject.mapFrom(result));
+            eventBus.publish(TOPIC_RESULTS, toJson(result));
             return null;
         });
+    }
+
+    /**
+     * The JSON the engine reads as a {@code DefaultNodeExecutionResult}: its record components, written one by one. Serialising the result object
+     * itself does not work, because an executor's result can be any {@code NodeExecutionResult} (the runtime wraps it) and Jackson only finds the
+     * legacy getters of those, so {@code runId} and {@code attempt} were missing and the engine dropped every result as malformed.
+     */
+    static io.vertx.core.json.JsonObject toJson(NodeExecutionResult result) {
+        io.vertx.core.json.JsonObject json = new io.vertx.core.json.JsonObject()
+                .put("runId", result.runId().value())
+                .put("nodeId", result.nodeId().value())
+                .put("attempt", result.attempt())
+                .put("status", result.status().name())
+                .put("output", result.output() == null ? new io.vertx.core.json.JsonObject() : io.vertx.core.json.JsonObject.mapFrom(result.output()));
+        if (result.error() != null) {
+            json.put("error", io.vertx.core.json.JsonObject.mapFrom(result.error()));
+        }
+        if (result.executionToken() != null) {
+            var token = result.executionToken();
+            io.vertx.core.json.JsonObject tokenJson = new io.vertx.core.json.JsonObject()
+                    .put("token", token.token())
+                    .put("runId", token.runId().value())
+                    .put("nodeId", token.nodeId().value())
+                    .put("attempt", token.attempt())
+                    .put("expiresAt", token.expiresAt().toString());
+            if (token.tenantId() != null) {
+                tokenJson.put("tenantId", token.tenantId().value());
+                json.put("tenantId", token.tenantId().value()); // the engine routes the result to this tenant's run
+            }
+            json.put("executionToken", tokenJson);
+        }
+        return json;
     }
 
     @Override
