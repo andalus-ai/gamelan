@@ -52,16 +52,49 @@ public record RedisGrpcTaskStreamKeyspace(
         }
 
         int partition = Math.floorMod(taskId.hashCode(), partitionCount);
-        String tag = "p" + partition;
-        String root = PREFIX + "{" + tag + "}:";
-        String encodedExecutor = encode(executorId);
+        String tag = hashTag(partition);
         return new RedisGrpcTaskStreamKeyspace(
                 partition,
                 tag,
-                root + "executor:" + encodedExecutor + ":tasks",
-                root + "task:" + encode(taskId) + ":owner",
-                root + "task:" + encode(taskId) + ":message",
-                root + "executor:" + encodedExecutor + ":in-flight");
+                executorStreamKey(executorId, partition),
+                taskOwnerKey(taskId, partition),
+                taskMessageKey(taskId, partition),
+                executorInFlightKey(executorId, partition));
+    }
+
+    /**
+     * Returns the executor inbox stream for one partition. Consumers must read
+     * every configured partition because task placement is task-hash based.
+     */
+    public static String executorStreamKey(String executorId, int partition) {
+        requireText(executorId, "executorId");
+        return partitionRoot(partition) + "executor:" + encode(executorId) + ":tasks";
+    }
+
+    public static String executorInFlightKey(String executorId, int partition) {
+        requireText(executorId, "executorId");
+        return partitionRoot(partition) + "executor:" + encode(executorId) + ":in-flight";
+    }
+
+    public static String taskOwnerKey(String taskId, int partition) {
+        requireText(taskId, "taskId");
+        return partitionRoot(partition) + "task:" + encode(taskId) + ":owner";
+    }
+
+    public static String taskMessageKey(String taskId, int partition) {
+        requireText(taskId, "taskId");
+        return partitionRoot(partition) + "task:" + encode(taskId) + ":message";
+    }
+
+    private static String partitionRoot(int partition) {
+        if (partition < 0) {
+            throw new IllegalArgumentException("partition cannot be negative");
+        }
+        return PREFIX + "{" + hashTag(partition) + "}:";
+    }
+
+    private static String hashTag(int partition) {
+        return "p" + partition;
     }
 
     private static String encode(String value) {
