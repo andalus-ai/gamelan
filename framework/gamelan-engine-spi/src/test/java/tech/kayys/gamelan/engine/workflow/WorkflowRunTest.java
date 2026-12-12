@@ -116,6 +116,31 @@ class WorkflowRunTest {
     }
 
     @Test
+    void failNode_anInterruptedAttemptIsRetriedAtOnceWhateverTheRetryPolicySays() {
+        NodeDefinition node = node("waits", RetryPolicy.none(), true);
+        WorkflowRun run = WorkflowRun.create(TENANT, workflow("interrupted", List.of(node), Map.of(), CompensationPolicy.disabled()), Map.of());
+        NodeId nodeId = node.id();
+
+        run.start();
+        run.startNode(nodeId, 1);
+        Instant before = Instant.now();
+        run.failNode(nodeId, 1, new ErrorInfo(WorkflowRun.EXECUTOR_INTERRUPTED, "engine restarted", "", Map.of()));
+
+        assertEquals(NodeExecutionStatus.RETRYING, run.getNodeExecution(nodeId).getStatus());
+        assertEquals(2, run.getNodeExecution(nodeId).getAttempt());
+        assertEquals(List.of(nodeId), run.getPendingNodes());
+        assertFalse(run.getNodeExecution(nodeId).getRetryAt().isAfter(Instant.now()), "due at once");
+        assertTrue(!run.getNodeExecution(nodeId).getRetryAt().isBefore(before.minusSeconds(1)));
+        assertEquals(RunStatus.RUNNING, run.getStatus());
+
+        // an ordinary failure of the same node is still final under this policy
+        run.startNode(nodeId, 2);
+        run.failNode(nodeId, 2, error());
+        assertEquals(NodeExecutionStatus.FAILED, run.getNodeExecution(nodeId).getStatus());
+        assertEquals(RunStatus.FAILED, run.getStatus());
+    }
+
+    @Test
     void failNode_recordsRetryDueTimeAndReserveWaitsUntilDue() {
         RetryPolicy retryPolicy = new RetryPolicy(
                 2,
