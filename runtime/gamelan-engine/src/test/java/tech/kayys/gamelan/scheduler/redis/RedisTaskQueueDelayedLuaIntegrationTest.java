@@ -63,14 +63,14 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
         redis("HSET", DELAYED_PAYLOAD, "record-1", "exact-payload");
         redis("ZADD", DELAYED_INDEX, "2000", "record-1");
 
-        assertEquals("0\\n0", promote("1999", "10"));
+        assertEquals("0\n0", promote("1999", "10"));
         assertEquals("0", redis("XLEN", STREAM).trim());
         assertEquals("1", redis("ZCARD", DELAYED_INDEX).trim());
 
-        assertEquals("1\\n0", promote("2000", "10"));
+        assertEquals("1\n0", promote("2000", "10"));
         assertEquals("1", redis("XLEN", STREAM).trim());
         assertTrue(redis("XRANGE", STREAM, "-", "+").contains("exact-payload"));
-        assertEquals("0\\n0", promote("3000", "10"));
+        assertEquals("0\n0", promote("3000", "10"));
         assertEquals("1", redis("XLEN", STREAM).trim());
         assertEquals("0", redis("ZCARD", DELAYED_INDEX).trim());
         assertEquals("0", redis("HLEN", DELAYED_PAYLOAD).trim());
@@ -81,13 +81,13 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
         redis("HSET", DELAYED_PAYLOAD, "late", "payload-late", "early", "payload-early", "middle", "payload-middle");
         redis("ZADD", DELAYED_INDEX, "300", "late", "100", "early", "200", "middle");
 
-        assertEquals("2\\n0", promote("500", "2"));
+        assertEquals("2\n0", promote("500", "2"));
         assertEquals("2", redis("XLEN", STREAM).trim());
         String firstBatch = redis("XRANGE", STREAM, "-", "+");
         assertTrue(firstBatch.indexOf("payload-early") < firstBatch.indexOf("payload-middle"));
         assertEquals("1", redis("ZCARD", DELAYED_INDEX).trim());
 
-        assertEquals("1\\n0", promote("500", "2"));
+        assertEquals("1\n0", promote("500", "2"));
         assertEquals("3", redis("XLEN", STREAM).trim());
         assertTrue(redis("XRANGE", STREAM, "-", "+").contains("payload-late"));
     }
@@ -97,7 +97,7 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
         redis("ZADD", DELAYED_INDEX, "100", "missing", "100", "present");
         redis("HSET", DELAYED_PAYLOAD, "present", "valid-payload");
 
-        assertEquals("1\\n1", promote("100", "10"));
+        assertEquals("1\n1", promote("100", "10"));
         assertEquals("1", redis("XLEN", STREAM).trim());
         assertEquals("0", redis("ZCARD", DELAYED_INDEX).trim());
         assertEquals("0", redis("HLEN", DELAYED_PAYLOAD).trim());
