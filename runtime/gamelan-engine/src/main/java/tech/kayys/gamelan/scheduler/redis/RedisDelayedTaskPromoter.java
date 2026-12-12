@@ -111,8 +111,8 @@ public class RedisDelayedTaskPromoter {
 
     private void recordPromotion(Response response) {
         try {
-            long promoted = response != null && response.size() > 0 ? response.get(0).toLong() : 0L;
-            long missingPayloads = response != null && response.size() > 1 ? response.get(1).toLong() : 0L;
+            long promoted = response != null && response.get(0) != null ? response.get(0).toLong() : 0L;
+            long missingPayloads = response != null && response.get(1) != null ? response.get(1).toLong() : 0L;
             if (promoted > 0 || missingPayloads > 0) {
                 LOG.info("Redis delayed task promotion completed: queue={}, promoted={}, missingPayloads={}",
                         queueName, promoted, missingPayloads);
