@@ -16,6 +16,7 @@ import java.util.Objects;
 final class RedisGrpcTaskStreamScripts {
 
     private static final String ASSIGN = load("/redis/grpc-task-stream-assign.lua");
+    private static final String ACK = load("/redis/grpc-task-stream-ack.lua");
 
     private RedisGrpcTaskStreamScripts() {
     }
@@ -59,6 +60,44 @@ final class RedisGrpcTaskStreamScripts {
     static String assignScript() {
         return ASSIGN;
     }
+
+    static List<String> acknowledgeCommand(
+            RedisGrpcTaskStreamKeyspace keyspace,
+            String executorId,
+            DispatchContext context,
+            long acknowledgedAtEpochMillis,
+            String taskId) {
+        Objects.requireNonNull(keyspace, "keyspace cannot be null");
+        if (executorId == null || executorId.isBlank()) {
+            throw new IllegalArgumentException("executorId cannot be blank");
+        }
+        if (taskId == null || taskId.isBlank()) {
+            throw new IllegalArgumentException("taskId cannot be blank");
+        }
+        if (acknowledgedAtEpochMillis < 0) {
+            throw new IllegalArgumentException("acknowledgedAtEpochMillis cannot be negative");
+        }
+        DispatchContext effective = context != null ? context : DispatchContext.unfenced();
+        if (effective.fenced() && effective.leaseId().isBlank()) {
+            throw new IllegalArgumentException("fenced acknowledgement requires a leaseId");
+        }
+        return List.of(
+                ACK,
+                "3",
+                keyspace.ownerKey(),
+                keyspace.assignmentKey(),
+                keyspace.inFlightKey(),
+                executorId.trim(),
+                effective.leaseId(),
+                Long.toString(effective.fencingToken()),
+                Long.toString(acknowledgedAtEpochMillis),
+                taskId);
+    }
+
+    static String acknowledgeScript() {
+        return ACK;
+    }
+
 
     private static String load(String resource) {
         try (InputStream input = RedisGrpcTaskStreamScripts.class.getResourceAsStream(resource)) {

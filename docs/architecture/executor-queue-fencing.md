@@ -96,9 +96,15 @@ This remains an isolated primitive, not a broker rollout. The current Redis
 broker still uses its legacy keys and its consumer does not yet poll the v2
 partitions. Do not route assignments through this script until the consumer has
 been moved to the same v2 keyspace; otherwise work would be written to an inbox
-that the current consumer never reads. Fenced streaming remains disabled until
-exact lease/token validation, ACK, completion, cleanup, and recovery are
-implemented and tested together.
+that the current consumer never reads. The `grpc-task-stream-ack.lua` script now adds an atomic ACK primitive. It
+compares the owner key and the assignment envelope's executor, lease ID, and
+exact fencing-token string before adding the task to the executor's in-flight
+sorted set. A stale lease/token or different executor is rejected without
+changing the in-flight index. The owner, assignment, and in-flight keys share
+the task partition hash tag.
+
+Fenced streaming remains disabled until ownership-aware completion, cleanup,
+recovery, and the partition-aware consumer are implemented and tested together.
 
 
 ### Partition inbox discovery
