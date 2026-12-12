@@ -2,12 +2,14 @@ package tech.kayys.gamelan.dispatcher;
 
 import io.smallrye.mutiny.Uni;
 import tech.kayys.gamelan.engine.node.NodeExecutionTask;
+import tech.kayys.gamelan.engine.execution.TaskDispatchContext;
+import tech.kayys.gamelan.engine.execution.TaskDispatchPort;
 import tech.kayys.gamelan.engine.executor.ExecutorInfo;
 
 /**
  * Contract for dispatching tasks to executors
  */
-public interface TaskDispatcher {
+public interface TaskDispatcher extends TaskDispatchPort {
 
     /**
      * Dispatch a task to an executor
@@ -26,6 +28,25 @@ public interface TaskDispatcher {
     default Uni<Void> dispatch(NodeExecutionTask task, ExecutorInfo executor, DispatchContext context) {
         DispatchContext effectiveContext = context != null ? context : DispatchContext.unfenced();
         if (effectiveContext.fenced()) {
+            return Uni.createFrom().failure(new UnsupportedOperationException(
+                    "Dispatcher " + getClass().getName()
+                            + " does not support queue fencing metadata; refusing fenced task dispatch"));
+        }
+        return dispatch(task, executor);
+    }
+
+    /**
+     * Portable SPI bridge. Legacy runtime dispatchers remain compatible for
+     * unfenced work; fenced work is rejected unless the implementation explicitly
+     * carries the ownership metadata.
+     */
+    @Override
+    default Uni<Void> dispatch(
+            NodeExecutionTask task,
+            ExecutorInfo executor,
+            TaskDispatchContext context) {
+        TaskDispatchContext effective = context != null ? context : TaskDispatchContext.unfenced();
+        if (effective.fenced()) {
             return Uni.createFrom().failure(new UnsupportedOperationException(
                     "Dispatcher " + getClass().getName()
                             + " does not support queue fencing metadata; refusing fenced task dispatch"));
