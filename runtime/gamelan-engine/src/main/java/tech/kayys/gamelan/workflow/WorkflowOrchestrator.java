@@ -76,6 +76,7 @@ public class WorkflowOrchestrator {
     ExecutorRegistryService executorRegistry;
 
     @Inject
+    @tech.kayys.gamelan.dispatcher.TaskDispatchCoordinator
     tech.kayys.gamelan.dispatcher.TaskDispatcherAggregator taskDispatcher;
 
     @Inject

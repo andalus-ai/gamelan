@@ -21,6 +21,7 @@ import tech.kayys.gamelan.engine.executor.ExecutorInfo;
 import tech.kayys.gamelan.engine.node.NodeExecutionTask;
 
 @ApplicationScoped
+@TaskDispatchCoordinator
 public class TaskDispatcherAggregator implements TaskDispatcher {
 
     private static final Logger LOG = LoggerFactory.getLogger(TaskDispatcherAggregator.class);

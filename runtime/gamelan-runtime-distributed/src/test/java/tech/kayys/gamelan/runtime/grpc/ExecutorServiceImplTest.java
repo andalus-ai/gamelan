@@ -53,6 +53,9 @@ class ExecutorServiceImplTest {
         runManager = new RecordingRunManager();
         registry = new RecordingRegistry();
         service = new ExecutorServiceImpl();
+        // These tests exercise service behavior after the RPC security interceptor
+        // has authenticated the caller. Authentication claim parsing and ownership
+        // enforcement are covered by AuthenticatedExecutorIdentity tests.
         service.executorIdentity = new AuthenticatedExecutorIdentity() {
             @Override
             public String requireExecutorId() {
