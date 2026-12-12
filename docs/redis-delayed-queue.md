@@ -19,7 +19,7 @@ The default for `gamelan.task-queue.redis.delayed.enabled` is `false`. V1 keys r
 ## Runtime behavior
 
 - A fenced defer validates the current Redis consumer and fencing token, stores the exact serialized task payload, records its due time, acknowledges the original stream entry, and clears its fencing state in one Lua operation.
-- The promoter polls on a dedicated daemon scheduler and submits a bounded batch to Redis. It does not occupy a TaskWorker slot while waiting for the due time.
+- The promoter polls on a dedicated daemon scheduler and submits a bounded batch to Redis. It does not occupy a TaskWorker slot while waiting for the due time. Shutdown stops the scheduler and cancels the active Mutiny subscription; a Redis script already accepted by the server may still finish atomically.
 - Promotion is atomic within Redis. Multiple runtime instances may poll the same queue safely; the Lua script serializes promotion and removes each due index/payload pair once.
 - The default interval and batch size are 250 ms and 100 records. Batch sizes are constrained to 1..10000.
 - Missing payloads are removed from the delayed index and counted in the promotion result so one corrupt record does not block later due records.
