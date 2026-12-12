@@ -334,3 +334,12 @@ The initial dependency table and source inventory above describe an earlier repo
 Do not add a sample that mocks `WorkflowEngine` or only asserts lifecycle transitions. First introduce a portable, constructor-wired orchestration driver and a runtime-side adapter for event-bus/startup wiring. Then extract run submission and local dispatch/result delivery behind explicit contracts. The plain-JVM example follows only when it can execute the same workflow model and state transitions as the Quarkus runtime.
 
 Validation evidence for this checkpoint: source and dependency declarations were inspected on main after PRs #164 and #166. No plain-JVM end-to-end execution test has been run yet.
+
+
+## R1 queue contract extraction (in progress)
+
+- The queue API now has a portable SPI home at `tech.kayys.gamelan.engine.queue.TaskQueuePort`.
+- Delivery ownership (message ID, lease ID, lease expiry, fencing token), delivery-attempt metadata, defer/acknowledge/renew operations, and queue statistics are part of that contract.
+- Runtime queue implementations remain adapters. The old `tech.kayys.gamelan.scheduler.TaskQueue` and `TaskQueueMetadata` types are compatibility aliases/facades; new consumers should depend on the SPI package.
+- `TaskWorker` and the queue stats resource consume the portable port. This does not yet make the worker portable: its scheduling, executor selection, dead-letter policy, lifecycle, and Quarkus configuration still live in the runtime.
+- Follow-up: add a portable worker coordinator and adapter conformance tests without moving Redis, filesystem, JSON serialization, CDI, or Quarkus concerns into SPI.
