@@ -11,7 +11,6 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import io.smallrye.mutiny.subscription.Cancellable;
 import io.vertx.mutiny.redis.client.RedisAPI;
 import io.vertx.redis.client.Response;
 import jakarta.annotation.PostConstruct;
@@ -36,6 +35,9 @@ public class RedisDelayedTaskPromoter {
 
     @Inject
     RedisAPI redisApi;
+
+    @Inject
+    RedisDelayedTaskPromotionMetrics metrics;
 
     @ConfigProperty(name = "gamelan.task-queue.redis.delayed.enabled", defaultValue = "false")
     boolean enabled;
@@ -98,26 +100,38 @@ public class RedisDelayedTaskPromoter {
         }
 
         int batchSize = promotionBatchSize > 0 ? promotionBatchSize : DEFAULT_BATCH_SIZE;
+        long startedAtNanos = System.nanoTime();
         redisApi.eval(RedisTaskQueueScripts.promoteDelayedCommand(
                         keyspace, System.currentTimeMillis(), batchSize))
                 .subscribe().with(
-                        this::recordPromotion,
+                        response -> recordPromotion(response, startedAtNanos),
                         error -> {
+                            metrics.recordFailure(System.nanoTime() - startedAtNanos);
                             LOG.warn("Redis delayed task promotion failed: {}", error.getMessage());
                             LOG.debug("Redis delayed task promotion failure", error);
                             promotionInProgress.set(false);
                         });
     }
 
-    private void recordPromotion(Response response) {
+    private void recordPromotion(Response response, long startedAtNanos) {
+        long elapsedNanos = System.nanoTime() - startedAtNanos;
         try {
-            long promoted = response != null && response.get(0) != null ? response.get(0).toLong() : 0L;
-            long missingPayloads = response != null && response.get(1) != null ? response.get(1).toLong() : 0L;
+            if (response == null || response.size() < 2
+                    || response.get(0) == null || response.get(1) == null) {
+                throw new IllegalStateException("promotion result must contain promoted and missing-payload counts");
+            }
+            long promoted = response.get(0).toLong();
+            long missingPayloads = response.get(1).toLong();
+            if (promoted < 0 || missingPayloads < 0) {
+                throw new IllegalStateException("promotion result counts cannot be negative");
+            }
+            metrics.recordSuccess(promoted, missingPayloads, elapsedNanos);
             if (promoted > 0 || missingPayloads > 0) {
                 LOG.info("Redis delayed task promotion completed: queue={}, promoted={}, missingPayloads={}",
                         queueName, promoted, missingPayloads);
             }
         } catch (RuntimeException error) {
+            metrics.recordFailure(elapsedNanos);
             LOG.warn("Redis delayed task promotion returned an unreadable result: {}", error.getMessage());
             LOG.debug("Redis delayed task promotion result parsing failure", error);
         } finally {
