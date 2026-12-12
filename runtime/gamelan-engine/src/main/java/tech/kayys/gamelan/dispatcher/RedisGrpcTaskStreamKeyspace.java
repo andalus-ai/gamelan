@@ -18,6 +18,7 @@ public record RedisGrpcTaskStreamKeyspace(
         String streamKey,
         String ownerKey,
         String messageKey,
+        String assignmentKey,
         String inFlightKey) {
 
     public static final int DEFAULT_PARTITION_COUNT = 64;
@@ -31,11 +32,13 @@ public record RedisGrpcTaskStreamKeyspace(
         requireText(streamKey, "streamKey");
         requireText(ownerKey, "ownerKey");
         requireText(messageKey, "messageKey");
+        requireText(assignmentKey, "assignmentKey");
         requireText(inFlightKey, "inFlightKey");
         String expectedTag = "{" + hashTag + "}";
         if (!containsTag(streamKey, expectedTag)
                 || !containsTag(ownerKey, expectedTag)
                 || !containsTag(messageKey, expectedTag)
+                || !containsTag(assignmentKey, expectedTag)
                 || !containsTag(inFlightKey, expectedTag)) {
             throw new IllegalArgumentException("All gRPC stream keys must share the same Redis hash tag");
         }
@@ -59,6 +62,7 @@ public record RedisGrpcTaskStreamKeyspace(
                 executorStreamKey(executorId, partition),
                 taskOwnerKey(taskId, partition),
                 taskMessageKey(taskId, partition),
+                taskAssignmentKey(taskId, partition),
                 executorInFlightKey(executorId, partition));
     }
 
@@ -84,6 +88,11 @@ public record RedisGrpcTaskStreamKeyspace(
     public static String taskMessageKey(String taskId, int partition) {
         requireText(taskId, "taskId");
         return partitionRoot(partition) + "task:" + encode(taskId) + ":message";
+    }
+
+    public static String taskAssignmentKey(String taskId, int partition) {
+        requireText(taskId, "taskId");
+        return partitionRoot(partition) + "task:" + encode(taskId) + ":assignment";
     }
 
     private static String partitionRoot(int partition) {
