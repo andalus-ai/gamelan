@@ -1,0 +1,85 @@
+package tech.kayys.gamelan.dispatcher;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import java.util.Objects;
+
+/**
+ * Redis Cluster-compatible key layout for one gRPC streamed task assignment.
+ *
+ * <p>All keys for a task use the same Redis hash tag, allowing assignment,
+ * ownership validation, acknowledgement and completion scripts to execute
+ * atomically in Redis Cluster. The partition count is part of the persisted
+ * layout and must not be changed in place.</p>
+ */
+public record RedisGrpcTaskStreamKeyspace(
+        int partition,
+        String hashTag,
+        String streamKey,
+        String ownerKey,
+        String messageKey,
+        String inFlightKey) {
+
+    public static final int DEFAULT_PARTITION_COUNT = 64;
+    private static final String PREFIX = "gamelan:grpc-stream:v2:";
+
+    public RedisGrpcTaskStreamKeyspace {
+        if (partition < 0) {
+            throw new IllegalArgumentException("partition cannot be negative");
+        }
+        requireText(hashTag, "hashTag");
+        requireText(streamKey, "streamKey");
+        requireText(ownerKey, "ownerKey");
+        requireText(messageKey, "messageKey");
+        requireText(inFlightKey, "inFlightKey");
+        String expectedTag = "{" + hashTag + "}";
+        if (!containsTag(streamKey, expectedTag)
+                || !containsTag(ownerKey, expectedTag)
+                || !containsTag(messageKey, expectedTag)
+                || !containsTag(inFlightKey, expectedTag)) {
+            throw new IllegalArgumentException("All gRPC stream keys must share the same Redis hash tag");
+        }
+    }
+
+    public static RedisGrpcTaskStreamKeyspace forTask(
+            String taskId,
+            String executorId,
+            int partitionCount) {
+        requireText(taskId, "taskId");
+        requireText(executorId, "executorId");
+        if (partitionCount <= 0) {
+            throw new IllegalArgumentException("partitionCount must be positive");
+        }
+
+        int partition = Math.floorMod(taskId.hashCode(), partitionCount);
+        String tag = "p" + partition;
+        String root = PREFIX + "{" + tag + "}:";
+        String encodedExecutor = encode(executorId);
+        return new RedisGrpcTaskStreamKeyspace(
+                partition,
+                tag,
+                root + "executor:" + encodedExecutor + ":tasks",
+                root + "task:" + encode(taskId) + ":owner",
+                root + "task:" + encode(taskId) + ":message",
+                root + "executor:" + encodedExecutor + ":in-flight");
+    }
+
+    private static String encode(String value) {
+        return Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(value.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static boolean containsTag(String key, String expectedTag) {
+        int open = key.indexOf('{');
+        int close = key.indexOf('}', open + 1);
+        return open >= 0 && close > open && expectedTag.equals(key.substring(open, close + 1));
+    }
+
+    private static String requireText(String value, String name) {
+        Objects.requireNonNull(value, name + " cannot be null");
+        if (value.isBlank()) {
+            throw new IllegalArgumentException(name + " cannot be blank");
+        }
+        return value;
+    }
+}
