@@ -114,6 +114,12 @@ Goal: "simple release" still means a restart does not lose the run, including wa
 - Make restart recovery a tested contract: runs waiting on a user task, a signal, a timer or an
   external callback are re-attached; timers fire at-most-once per fire time after a restart (document
   what "late" means); in-flight tasks are retried under their task idempotency key.
+- Node-level waiting (started): an executor reports `WAITING` for a running node
+  (`SimpleNodeExecutionResult.waiting`); only that node waits, the run stays `RUNNING` and its other
+  branches keep going, and a `Signal` that targets the node finishes it with the payload as output.
+  The state is replayed from events, so it survives a restart. Still open: the gRPC `TaskStatus` enum has
+  no WAITING value (the in-process and event-bus result paths carry it), a timeout or deadline for a wait,
+  and listing the runs that wait on a given node.
 - Expose the in-process wait/complete API a host needs: "list runs waiting for X", "complete task Y with
   result Z", "signal run R", idempotent and tenant-scoped.
 - Conformance suite: one set of behavioural tests every persistence adapter (memory, file, embedded SQL,
