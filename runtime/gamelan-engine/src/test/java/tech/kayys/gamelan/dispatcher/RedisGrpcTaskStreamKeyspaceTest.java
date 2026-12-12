@@ -46,6 +46,42 @@ class RedisGrpcTaskStreamKeyspaceTest {
     }
 
     @Test
+    void executorCanDeriveEveryPartitionInboxWithoutChangingTaskPlacement() {
+        String executor = "executor-{west}";
+        String task = "task-123";
+        RedisGrpcTaskStreamKeyspace assigned =
+                RedisGrpcTaskStreamKeyspace.forTask(task, executor, 64);
+
+        for (int partition = 0; partition < 64; partition++) {
+            String stream = RedisGrpcTaskStreamKeyspace.executorStreamKey(executor, partition);
+            String inFlight = RedisGrpcTaskStreamKeyspace.executorInFlightKey(executor, partition);
+            String expectedTag = "{p" + partition + "}";
+
+            assertTrue(stream.contains(expectedTag));
+            assertTrue(inFlight.contains(expectedTag));
+            assertEquals(stream, RedisGrpcTaskStreamKeyspace.executorStreamKey(executor, partition));
+        }
+
+        assertEquals(
+                RedisGrpcTaskStreamKeyspace.executorStreamKey(executor, assigned.partition()),
+                assigned.streamKey());
+        assertEquals(
+                RedisGrpcTaskStreamKeyspace.executorInFlightKey(executor, assigned.partition()),
+                assigned.inFlightKey());
+    }
+
+    @Test
+    void taskMetadataKeysArePartitionScopedAndShareExecutorInboxSlot() {
+        int partition = 17;
+        String tag = "{p17}";
+
+        assertTrue(RedisGrpcTaskStreamKeyspace.taskOwnerKey("task:{x}", partition).contains(tag));
+        assertTrue(RedisGrpcTaskStreamKeyspace.taskMessageKey("task:{x}", partition).contains(tag));
+        assertTrue(RedisGrpcTaskStreamKeyspace.executorStreamKey("executor", partition).contains(tag));
+        assertTrue(RedisGrpcTaskStreamKeyspace.executorInFlightKey("executor", partition).contains(tag));
+    }
+
+    @Test
     void rejectsInvalidInputs() {
         assertThrows(IllegalArgumentException.class,
                 () -> RedisGrpcTaskStreamKeyspace.forTask("task", "executor", 0));
