@@ -167,7 +167,7 @@ public class TaskWorker {
                 .indefinitely();
     }
 
-    Multi<Void> processTasks(Multi<TaskQueue.QueuedTask> queuedTasks, int concurrency) {
+    Multi<Void> processTasks(Multi<TaskQueuePort.QueuedTask> queuedTasks, int concurrency) {
         Objects.requireNonNull(queuedTasks, "queuedTasks cannot be null");
         return queuedTasks
             .emitOn(Infrastructure.getDefaultWorkerPool())
@@ -184,7 +184,7 @@ public class TaskWorker {
      * directly subscribed child keeps its lifecycle independent of cancellation
      * of the Mutiny merge subscription.</p>
      */
-    private Uni<Void> processTaskDetached(TaskQueue.QueuedTask queuedTask) {
+    private Uni<Void> processTaskDetached(TaskQueuePort.QueuedTask queuedTask) {
         // Register synchronously while handling the queue item. If shutdown starts
         // immediately afterwards, drain() must already see this accepted task.
         InFlightTask inFlightTask = registerInFlight(queuedTask);
@@ -204,6 +204,7 @@ public class TaskWorker {
         stopping.set(true);
         stopWorkerSubscription();
         awaitInFlightDrain();
+        leaseRenewalCoordinator.shutdown();
     }
 
     public WorkerControlResult pause() {
@@ -269,7 +270,7 @@ public class TaskWorker {
         workerLoopActive.set(false);
     }
 
-    Uni<Void> processTask(TaskQueue.QueuedTask queuedTask) {
+    Uni<Void> processTask(TaskQueuePort.QueuedTask queuedTask) {
         return Uni.createFrom().deferred(() -> {
             if (stopping.get()) {
                 skippedDueToStoppingCount.incrementAndGet();
@@ -283,7 +284,7 @@ public class TaskWorker {
         });
     }
 
-    private Uni<Void> processTrackedTask(TaskQueue.QueuedTask queuedTask, InFlightTask inFlightTask) {
+    private Uni<Void> processTrackedTask(TaskQueuePort.QueuedTask queuedTask, InFlightTask inFlightTask) {
         return Uni.createFrom().deferred(() -> processTaskInternal(queuedTask))
                 .onFailure().invoke(err -> {
                     recordTaskFailure(err);
@@ -391,7 +392,7 @@ public class TaskWorker {
                 inFlightTaskStatuses(observedAt, 10));
     }
 
-    private Uni<Void> processTaskInternal(TaskQueue.QueuedTask queuedTask) {
+    private Uni<Void> processTaskInternal(TaskQueuePort.QueuedTask queuedTask) {
         Objects.requireNonNull(queuedTask, "queuedTask cannot be null");
         NodeExecutionTask task = queuedTask.task();
         LOG.debug("Processing task: {} (run={})", task.nodeId().value(), task.runId().value());
@@ -470,7 +471,7 @@ public class TaskWorker {
     }
 
     private Uni<Void> deadLetter(
-            TaskQueue.QueuedTask queuedTask,
+            TaskQueuePort.QueuedTask queuedTask,
             NoExecutorTaskDecision decision,
             ExecutorSelectionReport report) {
         TaskDeadLetterQueue.DeadLetterTask deadLetter = new TaskDeadLetterQueue.DeadLetterTask(
@@ -498,21 +499,6 @@ public class TaskWorker {
                         queuedTask.fencingToken())));
     }
 
-
-    private Uni<Void> withDispatchTimeout(
-            Uni<Void> dispatch,
-            TaskQueue.QueuedTask queuedTask,
-            ExecutorInfo executor) {
-        Duration timeout = dispatchTimeout();
-        if (timeout == null) {
-            return dispatch;
-        }
-        return dispatch.ifNoItem().after(timeout).failWith(() -> new TaskDispatchTimeoutException(
-                "Task dispatch timed out after " + timeout
-                        + " for message " + safeMessageId(queuedTask)
-                        + " executor=" + (executor != null ? executor.executorId() : "<null>")));
-    }
-
     private static Duration positiveDuration(Duration value, Duration fallback) {
         Duration effectiveFallback = Objects.requireNonNull(fallback, "fallback cannot be null");
         return value != null && !value.isZero() && !value.isNegative()
@@ -520,7 +506,7 @@ public class TaskWorker {
                 : effectiveFallback;
     }
 
-    private InFlightTask registerInFlight(TaskQueue.QueuedTask queuedTask) {
+    private InFlightTask registerInFlight(TaskQueuePort.QueuedTask queuedTask) {
         InFlightTask task = InFlightTask.from(queuedTask, acceptedTaskCount.incrementAndGet());
         inFlightTasks.put(task.key(), task);
         return task;
@@ -566,11 +552,11 @@ public class TaskWorker {
                 : error.getClass().getSimpleName() + ": " + message.replaceAll("\\s+", " ").trim();
     }
 
-    private static String safeMessageId(TaskQueue.QueuedTask queuedTask) {
+    private static String safeMessageId(TaskQueuePort.QueuedTask queuedTask) {
         return queuedTask != null ? queuedTask.messageId() : "<null>";
     }
 
-    private static String safeLeaseId(TaskQueue.QueuedTask queuedTask) {
+    private static String safeLeaseId(TaskQueuePort.QueuedTask queuedTask) {
         return queuedTask != null ? queuedTask.leaseId() : "<null>";
     }
 
@@ -633,7 +619,7 @@ public class TaskWorker {
     }
 
     private Uni<Void> deadLetterDeliveryBudgetExceeded(
-            TaskQueue.QueuedTask queuedTask,
+            TaskQueuePort.QueuedTask queuedTask,
             int effectiveMaxDeliveryAttempts) {
         TaskDeadLetterQueue.DeadLetterTask deadLetter = new TaskDeadLetterQueue.DeadLetterTask(
                 queuedTask.messageId(),
@@ -648,7 +634,7 @@ public class TaskWorker {
     }
 
     private Map<String, Object> deliveryBudgetDiagnostics(
-            TaskQueue.QueuedTask queuedTask,
+            TaskQueuePort.QueuedTask queuedTask,
             int effectiveMaxDeliveryAttempts) {
         Map<String, Object> diagnostics = new LinkedHashMap<>();
         diagnostics.put(NoExecutorTaskDecision.DIAGNOSTIC_WORKER_DECISION,
@@ -706,7 +692,7 @@ public class TaskWorker {
             String nodeId,
             Instant startedAt) {
 
-        private static InFlightTask from(TaskQueue.QueuedTask queuedTask, long sequence) {
+        private static InFlightTask from(TaskQueuePort.QueuedTask queuedTask, long sequence) {
             NodeExecutionTask task = queuedTask != null ? queuedTask.task() : null;
             String messageId = queuedTask != null ? queuedTask.messageId() : "<null>";
             String leaseId = queuedTask != null ? queuedTask.leaseId() : "<null>";
