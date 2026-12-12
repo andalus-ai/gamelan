@@ -84,10 +84,20 @@ records. A future migration must use an explicit versioned keyspace and move
 consumer groups and pending entries safely; it must not silently change the
 partition count.
 
-This helper is a key-layout foundation only. The current Redis broker still uses
-its legacy keys and does not advertise fenced streaming. Integration into the
-broker must happen together with atomic assignment, exact lease/token validation,
-ACK, completion, cleanup, and recovery scripts.
+The `grpc-task-stream-assign.lua` script now provides an atomic, idempotent
+assignment primitive for v2. It checks the task owner, appends the serialized
+payload to the partition inbox, and records the executor owner and message ID
+in one Redis script invocation. All three keys must share the partition hash
+tag. A duplicate task assignment returns a no-op result and does not append a
+second stream entry.
+
+This is an isolated primitive, not a broker rollout. The current Redis broker
+still uses its legacy keys and its consumer does not yet poll the v2 partitions.
+Do not route assignments through this script until the consumer has been moved
+to the same v2 keyspace; otherwise work would be written to an inbox that the
+current consumer never reads. Fenced streaming remains disabled until exact
+lease/token validation, ACK, completion, cleanup, and recovery are implemented
+and tested together.
 
 
 ### Partition inbox discovery
