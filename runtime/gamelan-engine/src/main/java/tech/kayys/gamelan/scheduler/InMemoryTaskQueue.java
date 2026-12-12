@@ -25,7 +25,6 @@ import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
 
 import tech.kayys.gamelan.engine.node.NodeExecutionTask;
-
 /**
  * In-memory Task Queue for standalone/local mode.
  * Active by default; replaced by durable queue implementations in distributed deployments.
