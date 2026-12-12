@@ -521,6 +521,14 @@ public class WorkflowRun {
     /**
      * Handle node failure
      */
+    /**
+     * Error code of an attempt that was cut short because the executor (or the whole engine process) went away, not because the node
+     * failed. Such an attempt is always retried at once and does not use up the node's {@link RetryPolicy}: the node never got to finish,
+     * and a restart is not the node's fault. A node that was merely waiting for a person, a timer or a message (a long executor call)
+     * is handed out again and recreates its wait.
+     */
+    public static final String EXECUTOR_INTERRUPTED = "EXECUTOR_INTERRUPTED";
+
     public void failNode(NodeId nodeId, int attempt, ErrorInfo error) {
         NodeExecution execution = getNodeExecution(nodeId);
         ErrorInfo safeError = error != null
@@ -544,9 +552,10 @@ public class WorkflowRun {
         RetryPolicy retryPolicy = nodeDef.retryPolicy() != null ? nodeDef.retryPolicy()
                 : definition.defaultRetryPolicy();
 
-        boolean willRetry = retryPolicy.shouldRetry(attempt);
+        boolean interrupted = EXECUTOR_INTERRUPTED.equals(safeError.code());
+        boolean willRetry = interrupted || retryPolicy.shouldRetry(attempt);
         Instant occurredAt = Instant.now();
-        Instant retryAt = willRetry ? retryAtFor(retryPolicy, attempt, occurredAt) : null;
+        Instant retryAt = willRetry ? (interrupted ? occurredAt : retryAtFor(retryPolicy, attempt, occurredAt)) : null;
 
         if (willRetry) {
             execution.scheduleRetry(safeError, retryAt);
