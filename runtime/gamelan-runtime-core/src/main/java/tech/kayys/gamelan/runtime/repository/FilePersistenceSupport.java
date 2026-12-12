@@ -1,5 +1,8 @@
 package tech.kayys.gamelan.runtime.repository;
 
+import io.smallrye.mutiny.Uni;
+import io.smallrye.mutiny.infrastructure.Infrastructure;
+
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
@@ -128,6 +131,17 @@ final class FilePersistenceSupport {
         } catch (IOException error) {
             throw new UncheckedIOException(error);
         }
+    }
+
+    /**
+     * The file and in-memory run repositories take a lock and then {@code await()} inside it, which Mutiny refuses on a thread that must not block
+     * (a Vert.x event loop: "The current thread cannot be blocked"). The engine's orchestrator reaches them from event-bus handlers, which run on the
+     * event loop, so a subscription from such a thread is moved to a worker thread. A subscription from a thread that may block runs as it is: moving
+     * it would also move the calls an action makes while it holds the lock onto other threads, and the lock is held per thread.
+     */
+    static <T> Uni<T> offEventLoop(Uni<T> lazy) {
+        return Uni.createFrom().deferred(() -> Infrastructure.canCallerThreadBeBlocked() ? lazy
+                : lazy.runSubscriptionOn(Infrastructure.getDefaultWorkerPool()));
     }
 
     static <T> T withFileLock(Path root, Path path, LockedFileOperation<T> operation) {

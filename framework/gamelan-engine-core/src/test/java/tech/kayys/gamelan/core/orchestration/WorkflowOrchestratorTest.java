@@ -9,7 +9,14 @@ import java.util.function.Function;
 
 import org.junit.jupiter.api.Test;
 
+import static org.mockito.Mockito.mock;
+
 import io.smallrye.mutiny.Uni;
+import tech.kayys.gamelan.core.engine.WorkflowEngine;
+import tech.kayys.gamelan.engine.context.EngineContext;
+import tech.kayys.gamelan.engine.workflow.WorkflowDefinitionService;
+import tech.kayys.gamelan.engine.workflow.WorkflowRunManager;
+import tech.kayys.gamelan.engine.saga.CompensationService;
 import tech.kayys.gamelan.engine.callback.CallbackRegistration;
 import tech.kayys.gamelan.engine.event.WorkflowRunUpdateEvent;
 import tech.kayys.gamelan.engine.execution.ExecutionToken;
@@ -37,8 +44,7 @@ class WorkflowOrchestratorTest {
     void onWorkflowRunUpdated_usesTenantScopedLookupForStructuredPayload() {
         WorkflowRun run = WorkflowRun.create(TENANT, workflow(), Map.of());
         RecordingWorkflowRunRepository repository = new RecordingWorkflowRunRepository(run);
-        WorkflowOrchestrator orchestrator = new WorkflowOrchestrator();
-        orchestrator.runRepository = repository;
+        WorkflowOrchestrator orchestrator = newOrchestrator(repository);
         WorkflowRunUpdateEvent update = WorkflowRunUpdateEvent.of(run.getId(), TENANT, "test");
         orchestrator.onWorkflowRunUpdated(update).await().indefinitely();
 
@@ -51,8 +57,7 @@ class WorkflowOrchestratorTest {
     void onWorkflowRunUpdated_supportsLegacyStringPayload() {
         WorkflowRun run = WorkflowRun.create(TENANT, workflow(), Map.of());
         RecordingWorkflowRunRepository repository = new RecordingWorkflowRunRepository(run);
-        WorkflowOrchestrator orchestrator = new WorkflowOrchestrator();
-        orchestrator.runRepository = repository;
+        WorkflowOrchestrator orchestrator = newOrchestrator(repository);
 
         orchestrator.onWorkflowRunUpdated("  " + run.getId().value() + "  ").await().indefinitely();
 
@@ -63,13 +68,22 @@ class WorkflowOrchestratorTest {
     @Test
     void onWorkflowRunUpdated_ignoresBlankPayload() {
         RecordingWorkflowRunRepository repository = new RecordingWorkflowRunRepository(null);
-        WorkflowOrchestrator orchestrator = new WorkflowOrchestrator();
-        orchestrator.runRepository = repository;
+        WorkflowOrchestrator orchestrator = newOrchestrator(repository);
 
         orchestrator.onWorkflowRunUpdated(" ").await().indefinitely();
 
         assertEquals(0, repository.findCount.get());
         assertEquals(0, repository.tenantFindCount.get());
+    }
+
+    private static WorkflowOrchestrator newOrchestrator(WorkflowRunRepository repository) {
+        return new WorkflowOrchestrator(
+                mock(WorkflowEngine.class),
+                mock(EngineContext.class),
+                repository,
+                mock(WorkflowDefinitionService.class),
+                mock(WorkflowRunManager.class),
+                mock(CompensationService.class));
     }
 
     private static WorkflowDefinition workflow() {

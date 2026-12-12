@@ -284,3 +284,53 @@ The replacement `QuarkusRequestContextTaskDecorator` is located in `runtime/game
 The adapter also provides `withContext(snapshot, pipeline)` for Mutiny `Uni` pipelines. The runtime engine includes `quarkus-smallrye-context-propagation` so Arc/CDI context is propagated through Mutiny operator callbacks while the request scope remains alive until terminal cleanup. Tests cover thread hops, success, failure, and cancellation in addition to nested scope restoration, worker-thread reuse, and concurrent tenant isolation. The task wrappers remain available for executor callbacks outside a Mutiny subscription.
 
 See [request-context-propagation.md](request-context-propagation.md) for the runtime contract and usage.
+
+
+## Implementation progress — remove Quarkus runtime dependencies from engine core
+
+The engine-core source inventory no longer imports Quarkus or Vert.x implementation
+types. The module now keeps the Jakarta CDI and MicroProfile Config APIs it uses
+for its existing managed-bean integration, but no longer declares Quarkus Arc or
+Quarkus Vert.x as compile/runtime dependencies.
+
+- Removed `quarkus-arc` and `quarkus-vertx` from the Maven dependency graph.
+- Removed the matching Gradle API dependencies so consumers do not inherit either
+  runtime implementation from engine-core.
+- Kept Quarkus JUnit test dependencies because the existing integration tests
+  intentionally run under Quarkus. This is a test-host dependency, not a runtime
+  dependency of the published core artifact.
+
+This is a dependency-boundary increment only. It does not yet make the entire
+framework Quarkus-free: other framework modules and SDKs still need their own
+source and dependency audits, and the plain-JVM end-to-end acceptance example
+remains outstanding.
+
+
+## R1 implementation checkpoint — 2026-12-10
+
+The initial dependency table and source inventory above describe an earlier repository snapshot. The following is the current state after PRs #164 and #166 and supersedes conflicting dependency claims in the earlier sections.
+
+### Current engine-core dependency boundary
+
+| Concern | Current state | Remaining work |
+|---|---|---|
+| Quarkus Arc implementation | Removed from engine-core Maven and Gradle compile dependencies | Keep CDI implementation in runtime host only |
+| Quarkus Vert.x implementation | Removed from engine-core Maven and Gradle compile dependencies | Keep Vert.x transport and hosting in runtime adapters |
+| Jakarta CDI API | Still a direct engine-core dependency; source includes CDI annotations and field injection | Replace framework bean discovery/injection with explicit construction; move producers/observers to runtime |
+| MicroProfile Config API | Still a direct engine-core dependency | Replace provider access with portable configuration SPI; keep MP adapter in runtime |
+| Mutiny | Still part of SPI/core async API | Deliberate portability decision; do not claim a JDK-only dependency surface |
+| Quarkus test libraries | Remain test-scoped in engine-core | Later move integration-only tests to runtime adapter modules where practical |
+
+### Concrete orchestration blockers
+
+1. `framework/gamelan-engine-core/.../core/orchestration/WorkflowOrchestrator` is in the framework artifact but uses `@ApplicationScoped` and field-level `@Inject`. It reads run updates and drives node execution, so its orchestration role is not merely an optional web adapter.
+2. `runtime/gamelan-engine/.../workflow/WorkflowOrchestrator` is a second implementation. It uses Quarkus `@Startup`, CDI, Vert.x event-bus consumers and runtime dispatch/admission services. The two classes have overlapping names and responsibilities; establish one portable orchestration driver and keep transport/event subscriptions as adapters.
+3. `runtime/gamelan-engine/.../engine/impl/DefaultWorkflowRunManager` implements the SPI run manager but is CDI-managed and relies on Vert.x Mutiny event bus, runtime commit services, CDI-managed repositories/services, Micrometer and retry management. It is not currently a plain-JVM composition root.
+4. `DefaultEngineContext` is a runtime CDI implementation and calls `CDI.current()` for service lookup. It must remain in the Quarkus adapter; embedded mode must use the explicit `EmbeddedEngineContext` service registry.
+5. `EmbeddedEngine` only initializes a supplied `WorkflowEngine` and stops started plugins. It does not currently submit a workflow, run the orchestrator, or own a local task/result loop. Treat it as a lifecycle seam, not proof of embedded workflow execution.
+
+### Required next extraction
+
+Do not add a sample that mocks `WorkflowEngine` or only asserts lifecycle transitions. First introduce a portable, constructor-wired orchestration driver and a runtime-side adapter for event-bus/startup wiring. Then extract run submission and local dispatch/result delivery behind explicit contracts. The plain-JVM example follows only when it can execute the same workflow model and state transitions as the Quarkus runtime.
+
+Validation evidence for this checkpoint: source and dependency declarations were inspected on main after PRs #164 and #166. No plain-JVM end-to-end execution test has been run yet.
