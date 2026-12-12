@@ -61,7 +61,7 @@ public class TaskWorker {
     TaskQueuePort taskQueue;
 
     @Inject
-    TaskLeaseRenewalCoordinator leaseRenewalCoordinator;
+    TaskLeaseRenewalCoordinator leaseRenewalCoordinator = new TaskLeaseRenewalCoordinator();
 
     @Inject
     ExecutorRegistryService executorRegistry;
