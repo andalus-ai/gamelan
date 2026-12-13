@@ -117,10 +117,10 @@ Goal: "simple release" still means a restart does not lose the run, including wa
 - Node-level waiting (started): an executor reports `WAITING` for a running node
   (`SimpleNodeExecutionResult.waiting`); only that node waits, the run stays `RUNNING` and its other
   branches keep going, and a targeted `Signal` completes that node. The state replays from events and
-  the gRPC `TaskStatus` protocol carries WAITING additively (enum value 8). The durable deadline,
-  timeout/signal race, recovery scan and tenant-scoped query contract are specified in
-  [node-wait-deadline-contract.md](architecture/node-wait-deadline-contract.md); implementation remains
-  open. The external ticket/task record (assignee, form, token and business due time) remains the host
+  the gRPC `TaskStatus` protocol carries WAITING additively (enum value 8). The deadline is now represented on the node execution and carried by the WAITING event and
+  snapshot mappings (memory, file and PostgreSQL); expiry transitions, atomic signal/timeout
+  arbitration, recovery scans and tenant-scoped due-wait queries remain open. The required semantics
+  are specified in [node-wait-deadline-contract.md](architecture/node-wait-deadline-contract.md). The external ticket/task record (assignee, form, token and business due time) remains the host
   application's durability responsibility.
 - Expose the in-process wait/complete API a host needs: "list runs waiting for X", "complete task Y with
   result Z", "signal run R", idempotent and tenant-scoped.
