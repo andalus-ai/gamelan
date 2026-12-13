@@ -481,7 +481,7 @@ public class WorkflowRun {
     }
 
     /**
-     * Event type of the generic event recorded when a node starts waiting; its metadata holds {@code nodeId} and {@code attempt}.
+     * Event type of the generic event recorded when a node starts waiting; its metadata holds nodeId, attempt and optional deadlineAt.
      */
     public static final String NODE_WAITING_EVENT = "NodeWaiting";
 
@@ -492,6 +492,11 @@ public class WorkflowRun {
      * A report for a node that is not running (already waiting, finished, or a stale attempt) is ignored.
      */
     public void waitNode(NodeId nodeId, int attempt) {
+        waitNode(nodeId, attempt, null);
+    }
+
+    /** Mark a running node as waiting with an optional absolute UTC deadline. */
+    public void waitNode(NodeId nodeId, int attempt, Instant deadlineAt) {
         NodeExecution execution = getNodeExecution(nodeId);
 
         if (execution.getAttempt() != attempt) {
@@ -507,17 +512,23 @@ public class WorkflowRun {
             return;
         }
 
-        execution.markWaiting();
+        execution.markWaiting(deadlineAt);
         removePending(nodeId);
         updateTimestamp();
 
+        Map<String, Object> metadata = new HashMap<>();
+        metadata.put("nodeId", nodeId.value());
+        metadata.put("attempt", attempt);
+        if (deadlineAt != null) {
+            metadata.put("deadlineAt", deadlineAt);
+        }
         raiseEvent(new GenericExecutionEvent(
                 UUID.randomUUID().toString(),
                 id,
                 NODE_WAITING_EVENT,
                 "Node " + nodeId.value() + " is waiting",
                 Instant.now(),
-                Map.of("nodeId", nodeId.value(), "attempt", attempt)));
+                metadata));
     }
 
     /**
@@ -1231,7 +1242,10 @@ public class WorkflowRun {
                 NodeId waitingId = NodeId.of(String.valueOf(node));
                 NodeExecution execution = replayNodeExecution(waitingId);
                 execution.setAttempt(number.intValue());
-                execution.markWaiting();
+                Object deadline = generic.metadata().get("deadlineAt");
+                Instant deadlineAt = deadline instanceof Instant instant ? instant
+                        : deadline instanceof String value ? Instant.parse(value) : null;
+                execution.markWaiting(deadlineAt);
                 pendingNodes.remove(waitingId);
             }
             lastUpdatedAt = generic.occurredAt();
