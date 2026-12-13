@@ -561,16 +561,16 @@ public class WorkflowRun {
     }
 
     /**
-     * Handle node failure
-     */
-    /**
      * Error code of an attempt that was cut short because the executor (or the whole engine process) went away, not because the node
      * failed. Such an attempt is always retried at once and does not use up the node's {@link RetryPolicy}: the node never got to finish,
      * and a restart is not the node's fault. A node that was merely waiting for a person, a timer or a message (a long executor call)
-     * is handed out again and recreates its wait.
+     * is handed out again and asks for its wait again.
      */
     public static final String EXECUTOR_INTERRUPTED = "EXECUTOR_INTERRUPTED";
 
+    /**
+     * Handle node failure
+     */
     public void failNode(NodeId nodeId, int attempt, ErrorInfo error) {
         NodeExecution execution = getNodeExecution(nodeId);
         ErrorInfo safeError = error != null
