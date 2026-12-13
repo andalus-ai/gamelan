@@ -116,11 +116,12 @@ Goal: "simple release" still means a restart does not lose the run, including wa
   what "late" means); in-flight tasks are retried under their task idempotency key.
 - Node-level waiting (started): an executor reports `WAITING` for a running node
   (`SimpleNodeExecutionResult.waiting`); only that node waits, the run stays `RUNNING` and its other
-  branches keep going, and a `Signal` that targets the node finishes it with the payload as output.
-  The state is replayed from events, so it survives a restart. The gRPC `TaskStatus` protocol now carries
-  WAITING additively (enum value 8), allowing remote executors to report it as well. Still open: a timeout
-  or deadline for a wait, and listing the runs that wait on a given node. The external ticket/task record
-  (assignee, form, token and due time) remains the host application's durability responsibility.
+  branches keep going, and a targeted `Signal` completes that node. The state replays from events and
+  the gRPC `TaskStatus` protocol carries WAITING additively (enum value 8). The durable deadline,
+  timeout/signal race, recovery scan and tenant-scoped query contract are specified in
+  [node-wait-deadline-contract.md](architecture/node-wait-deadline-contract.md); implementation remains
+  open. The external ticket/task record (assignee, form, token and business due time) remains the host
+  application's durability responsibility.
 - Expose the in-process wait/complete API a host needs: "list runs waiting for X", "complete task Y with
   result Z", "signal run R", idempotent and tenant-scoped.
 - Conformance suite: one set of behavioural tests every persistence adapter (memory, file, embedded SQL,
