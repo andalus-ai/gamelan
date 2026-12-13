@@ -1139,6 +1139,7 @@ public class WorkflowRun {
         copy.setStartedAt(source.getStartedAt());
         copy.setCompletedAt(source.getCompletedAt());
         copy.setRetryAt(source.getRetryAt());
+        copy.setWaitDeadlineAt(source.getWaitDeadlineAt());
         copy.setOutput(source.getOutput());
         copy.setLastError(source.getLastError());
         return copy;
