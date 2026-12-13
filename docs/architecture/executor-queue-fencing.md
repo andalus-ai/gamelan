@@ -71,11 +71,11 @@ persistence and atomic ownership checks are implemented.
 
 ## Redis streaming keyspace v2 design
 
-`RedisGrpcTaskStreamKeyspace` defines the next Redis broker layout. It places
-the executor inbox stream, task owner, stream message ID, and executor in-flight
-index under one task-derived Redis hash tag. The assignment and lifecycle Lua
-scripts can therefore validate ownership and mutate these records atomically
-without crossing Redis Cluster hash slots.
+`RedisGrpcTaskStreamKeyspace` defines the Redis v2 layout. It places the executor
+inbox stream, task owner, stream message ID, assignment envelope, and executor
+in-flight index under one task-derived Redis hash tag. Lifecycle Lua scripts can
+therefore validate ownership and mutate these records atomically without
+crossing Redis Cluster hash slots.
 
 The partition is derived deterministically from the task ID and a configured
 partition count. The count is a persistent layout parameter: changing it in
@@ -84,28 +84,45 @@ records. A future migration must use an explicit versioned keyspace and move
 consumer groups and pending entries safely; it must not silently change the
 partition count.
 
+### Assignment
+
 The `grpc-task-stream-assign.lua` script provides an atomic, idempotent
-assignment primitive for v2. It checks the task owner, appends the serialized
-payload to the partition inbox, and records owner, message ID, and the complete
-assignment envelope (executor ID, lease ID, and exact fencing-token string) in
-one Redis script invocation. The token is never converted to a Lua number, so
-the full signed Java long range remains exact. Unfenced assignments explicitly
-persist an empty lease ID and token `0`.
+assignment primitive. It appends the serialized payload to the partition inbox
+and records owner, message ID, and the complete assignment envelope (executor
+ID, lease ID, exact fencing-token string, and task ID) in one Redis script
+invocation. The token is never converted to a Lua number, so the full signed
+Java long range remains exact. Unfenced assignments explicitly persist an empty
+lease ID and token `0`.
 
-This remains an isolated primitive, not a broker rollout. The current Redis
-broker still uses its legacy keys and its consumer does not yet poll the v2
-partitions. Do not route assignments through this script until the consumer has
-been moved to the same v2 keyspace; otherwise work would be written to an inbox
-that the current consumer never reads. The `grpc-task-stream-ack.lua` script now adds an atomic ACK primitive. It
-compares the owner key and the assignment envelope's executor, lease ID, and
-exact fencing-token string before adding the task to the executor's in-flight
-sorted set. A stale lease/token or different executor is rejected without
-changing the in-flight index. The owner, assignment, and in-flight keys share
-the task partition hash tag.
+### Ownership verification and acknowledgement
 
-Fenced streaming remains disabled until ownership-aware completion, cleanup,
-recovery, and the partition-aware consumer are implemented and tested together.
+The `grpc-task-stream-verify.lua` script atomically compares the owner key and
+assignment envelope against the supplied executor, lease ID, and exact token.
+The `grpc-task-stream-ack.lua` script performs the same validation and records
+the acknowledgement timestamp in the executor's in-flight sorted set. ACK also
+checks the task ID persisted in the envelope, preventing a valid assignment
+context from being used to add an unrelated task ID to the in-flight index.
+Mismatched ownership is rejected before any index mutation.
 
+### Completion
+
+The `grpc-task-stream-complete.lua` script validates executor, lease ID, exact
+token, task ID, and the message-ID index before mutating state. It then performs
+`XACK`, removes the in-flight member, and deletes the owner, message, and
+assignment keys in one Redis script invocation. A stale context is rejected
+before the pending entry or ownership indexes are changed. The script requires
+the consumer group to exist and all five keys to share the task's partition hash
+tag.
+
+### Rollout boundary
+
+These scripts remain isolated primitives, not a broker rollout. The current
+Redis broker still uses its legacy keys and its consumer does not yet poll the v2
+partitions. Do not route assignments through the v2 scripts until the consumer
+has been moved to the same keyspace; otherwise work would be written to an inbox
+that the current consumer never reads. Recovery, cleanup of abandoned leases,
+and partition-aware consumption still need to be implemented and tested before
+the Redis broker can advertise fenced streaming.
 
 ### Partition inbox discovery
 
