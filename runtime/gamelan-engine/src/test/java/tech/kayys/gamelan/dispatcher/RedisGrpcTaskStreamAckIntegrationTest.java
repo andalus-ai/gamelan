@@ -70,7 +70,8 @@ class RedisGrpcTaskStreamAckIntegrationTest {
                 "payload",
                 EXECUTOR,
                 LEASE_ID,
-                FENCING_TOKEN);
+                FENCING_TOKEN,
+                TASK_ID);
     }
 
     private String acknowledge(String executor, String leaseId, String token) throws Exception {
