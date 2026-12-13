@@ -157,6 +157,7 @@ public class NodeExecution {
         this.status = NodeExecutionStatus.FAILED;
         this.lastError = error;
         this.retryAt = null;
+        this.waitDeadlineAt = null;
         this.completedAt = Instant.now();
     }
 
