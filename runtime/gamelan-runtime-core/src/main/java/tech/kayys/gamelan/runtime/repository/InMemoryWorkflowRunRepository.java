@@ -252,6 +252,7 @@ public class InMemoryWorkflowRunRepository implements WorkflowRunRepository {
         execution.setStartedAt(snapshot.startedAt());
         execution.setCompletedAt(snapshot.completedAt());
         execution.setRetryAt(snapshot.retryAt());
+        execution.setWaitDeadlineAt(snapshot.waitDeadlineAt());
         execution.setOutput(snapshot.output());
         execution.setLastError(toErrorInfo(snapshot.error()));
     }
