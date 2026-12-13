@@ -3,12 +3,28 @@ package tech.kayys.gamelan.engine.node;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
 class NodeExecutionTest {
+
+    @Test
+    void waitDeadlineBelongsToCurrentAttemptAndIsCopied() {
+        NodeExecution execution = NodeExecution.create(NodeId.of("node-1"), taskNode());
+        Instant deadline = Instant.parse("2026-12-13T10:00:00Z");
+        execution.markWaiting(deadline);
+
+        NodeExecution copy = NodeExecution.copyOf(execution);
+        assertEquals(NodeExecutionStatus.WAITING, copy.getStatus());
+        assertEquals(deadline, copy.getWaitDeadlineAt());
+
+        copy.complete(Map.of("approved", true));
+        assertEquals(null, copy.getWaitDeadlineAt());
+        assertEquals(deadline, execution.getWaitDeadlineAt());
+    }
 
     @Test
     @SuppressWarnings("unchecked")
