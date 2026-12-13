@@ -1,11 +1,12 @@
 -- Atomic, idempotent assignment for one task's v2 partition.
--- KEYS[1] executor inbox stream; KEYS[2] task owner; KEYS[3] task message id.
+-- KEYS[1] executor inbox stream; KEYS[2] task owner; KEYS[3] task message ID.
 -- KEYS[4] assignment envelope hash. All keys share the partition hash tag.
 -- ARGV[1] serialized payload; ARGV[2] executor ID; ARGV[3] lease ID;
--- ARGV[4] fencing token as an exact decimal string (never converted to a Lua number).
+-- ARGV[4] exact decimal fencing token; ARGV[5] task ID.
 local executorId = ARGV[2]
 local leaseId = ARGV[3]
 local fencingToken = ARGV[4]
+local taskId = ARGV[5]
 if not executorId or executorId == '' then
     return redis.error_reply('executor id is required')
 end
@@ -18,6 +19,9 @@ end
 if fencingToken ~= '0' and leaseId == '' then
     return redis.error_reply('fenced assignment requires a lease id')
 end
+if not taskId or taskId == '' then
+    return redis.error_reply('task id is required')
+end
 if redis.call('EXISTS', KEYS[2]) == 1 then
     return {0, ''}
 end
@@ -29,5 +33,6 @@ redis.call('HSET', KEYS[4],
     'executorId', executorId,
     'leaseId', leaseId,
     'fencingToken', fencingToken,
-    'messageId', messageId)
+    'messageId', messageId,
+    'taskId', taskId)
 return {1, messageId}
