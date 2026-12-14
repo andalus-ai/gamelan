@@ -531,6 +531,41 @@ public class WorkflowRun {
                 metadata));
     }
 
+    /** Stable error code used when a node's persisted wait deadline expires. */
+    public static final String NODE_WAIT_TIMEOUT = "NODE_WAIT_TIMEOUT";
+
+    /**
+     * Expire a waiting node if its deadline has elapsed. The caller must invoke this
+     * command under the same aggregate/repository mutation boundary used by
+     * {@link #applySignal(Signal)} so a signal and timeout cannot both win.
+     *
+     * @return true when this command committed the timeout failure; false when the
+     *         node is not waiting, the attempt is stale, no deadline exists, or the
+     *         deadline has not yet elapsed.
+     */
+    public boolean expireWaitingNode(NodeId nodeId, int attempt, Instant now) {
+        Objects.requireNonNull(now, "Current time cannot be null");
+        NodeExecution execution = nodeExecutions.get(nodeId);
+        if (execution == null
+                || execution.getStatus() != NodeExecutionStatus.WAITING
+                || execution.getAttempt() != attempt) {
+            return false;
+        }
+
+        Instant deadlineAt = execution.getWaitDeadlineAt();
+        if (deadlineAt == null || deadlineAt.isAfter(now)) {
+            return false;
+        }
+
+        failNode(nodeId, attempt, new ErrorInfo(
+                NODE_WAIT_TIMEOUT,
+                "Node wait deadline expired",
+                "",
+                Map.of("deadlineAt", deadlineAt.toString())),
+                now);
+        return true;
+    }
+
     /**
      * Handle node completion
      */
@@ -583,6 +618,10 @@ public class WorkflowRun {
      * Handle node failure
      */
     public void failNode(NodeId nodeId, int attempt, ErrorInfo error) {
+        failNode(nodeId, attempt, error, Instant.now());
+    }
+
+    private void failNode(NodeId nodeId, int attempt, ErrorInfo error, Instant occurredAt) {
         NodeExecution execution = getNodeExecution(nodeId);
         ErrorInfo safeError = error != null
                 ? error
@@ -607,7 +646,6 @@ public class WorkflowRun {
 
         boolean interrupted = EXECUTOR_INTERRUPTED.equals(safeError.code());
         boolean willRetry = interrupted || retryPolicy.shouldRetry(attempt);
-        Instant occurredAt = Instant.now();
         Instant retryAt = willRetry ? (interrupted ? occurredAt : retryAtFor(retryPolicy, attempt, occurredAt)) : null;
 
         if (willRetry) {
