@@ -25,6 +25,12 @@ public class RedisDelayedTaskPromotionMetrics {
     @Inject
     public RedisDelayedTaskPromotionMetrics(MeterRegistry registry) {
         this.registry = registry;
+        // Publish zero-valued instruments before the first promotion event so
+        // dashboards can distinguish an idle promoter from a missing metric.
+        registry.counter(PROMOTED);
+        registry.counter(MISSING_PAYLOADS);
+        registry.counter(FAILURES);
+        registry.timer(DURATION);
     }
 
     public void recordSuccess(long promoted, long missingPayloads, long elapsedNanos) {
