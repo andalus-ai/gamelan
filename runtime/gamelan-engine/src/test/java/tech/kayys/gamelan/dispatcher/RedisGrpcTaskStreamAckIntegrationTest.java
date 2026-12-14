@@ -38,7 +38,7 @@ class RedisGrpcTaskStreamAckIntegrationTest {
     @Test
     void acknowledgementAtomicallyValidatesOwnershipAndRecordsInFlightLease() throws Exception {
         assertEquals("1", acknowledge(EXECUTOR, LEASE_ID, FENCING_TOKEN).trim());
-        assertEquals(Double.toString((double) ACKNOWLEDGED_AT),
+        assertEquals(Long.toString(ACKNOWLEDGED_AT),
                 redis("ZSCORE", keyspace.inFlightKey(), TASK_ID).trim());
     }
 
@@ -90,10 +90,15 @@ class RedisGrpcTaskStreamAckIntegrationTest {
     }
 
     private static String redis(String... args) throws IOException, InterruptedException {
-        String[] command = new String[args.length + 2];
+        String[] safeArgs = args;
+        if (args.length > 2 && "EVAL".equals(args[0]) && args[2].startsWith("--")) {
+            safeArgs = args.clone();
+            safeArgs[2] = "\n" + safeArgs[2];
+        }
+        String[] command = new String[safeArgs.length + 2];
         command[0] = "redis-cli";
         command[1] = "--raw";
-        System.arraycopy(args, 0, command, 2, args.length);
+        System.arraycopy(safeArgs, 0, command, 2, safeArgs.length);
         var result = REDIS.execInContainer(command);
         assertEquals(0, result.getExitCode(), result.getStderr());
         return result.getStdout();
