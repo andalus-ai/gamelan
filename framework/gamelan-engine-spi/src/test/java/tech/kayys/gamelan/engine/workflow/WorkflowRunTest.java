@@ -169,6 +169,34 @@ class WorkflowRunTest {
     }
 
     @Test
+    void waitNode_persistsAbsoluteDeadlineInEventAndRestoresIt() {
+        NodeDefinition ask = node("ask");
+        WorkflowDefinition definition = workflow(
+                "wait-deadline-replay", List.of(ask), Map.of(), CompensationPolicy.disabled());
+        WorkflowRun original = WorkflowRun.create(TENANT, definition, Map.of());
+        Instant deadline = Instant.parse("2026-12-13T12:30:00Z");
+
+        original.start();
+        original.startNode(ask.id(), 1);
+        original.waitNode(ask.id(), 1, deadline);
+
+        assertEquals(deadline, original.getNodeExecution(ask.id()).getWaitDeadlineAt());
+        GenericExecutionEvent waitingEvent = (GenericExecutionEvent) original.getUncommittedEvents().stream()
+                .filter(event -> event instanceof GenericExecutionEvent generic
+                        && WorkflowRun.NODE_WAITING_EVENT.equals(generic.eventType()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(deadline, waitingEvent.metadata().get("deadlineAt"));
+
+        WorkflowRun replayed = WorkflowRun.fromEvents(
+                original.getId(), TENANT, definition, List.copyOf(original.getUncommittedEvents()));
+        assertEquals(deadline, replayed.getNodeExecution(ask.id()).getWaitDeadlineAt());
+
+        WorkflowRun restored = WorkflowRun.restore(original.createSnapshot(), definition);
+        assertEquals(deadline, restored.getNodeExecution(ask.id()).getWaitDeadlineAt());
+    }
+
+    @Test
     void waitNode_otherBranchesKeepRunningAndTheRunCompletesAfterTheSignal() {
         NodeDefinition person = node("person");
         NodeDefinition other = node("other");
