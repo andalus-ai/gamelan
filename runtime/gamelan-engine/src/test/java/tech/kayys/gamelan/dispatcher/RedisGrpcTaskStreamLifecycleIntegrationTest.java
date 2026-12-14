@@ -129,10 +129,17 @@ class RedisGrpcTaskStreamLifecycleIntegrationTest {
     }
 
     private static String redis(String... args) throws IOException, InterruptedException {
-        String[] command = new String[args.length + 2];
+        String[] safeArgs = args;
+        // redis-cli parses a script beginning with '--' as a CLI option unless
+        // it starts with a non-option character.
+        if (args.length > 2 && "EVAL".equals(args[0]) && args[2].startsWith("--")) {
+            safeArgs = args.clone();
+            safeArgs[2] = "\n" + safeArgs[2];
+        }
+        String[] command = new String[safeArgs.length + 2];
         command[0] = "redis-cli";
         command[1] = "--raw";
-        System.arraycopy(args, 0, command, 2, args.length);
+        System.arraycopy(safeArgs, 0, command, 2, safeArgs.length);
         var result = REDIS.execInContainer(command);
         assertEquals(0, result.getExitCode(), result.getStderr());
         return result.getStdout();
