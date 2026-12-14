@@ -3,7 +3,6 @@ package tech.kayys.gamelan.scheduler.redis;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -11,6 +10,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -84,7 +84,7 @@ class RedisDelayedTaskPromoterTest {
         promoter.start();
 
         assertTrue(promotionStarted.await(5, TimeUnit.SECONDS),
-                "startup should begin a Redis promotion");
+                "promoter should have an active Redis request before shutdown");
         promoter.stop();
 
         assertTrue(cancelled.get(), "shutdown must cancel the active Redis subscription");
@@ -92,33 +92,31 @@ class RedisDelayedTaskPromoterTest {
 
     @Test
     void synchronousRedisFailureReleasesTheSingleFlightGuard() throws Exception {
-        CountDownLatch attempts = new CountDownLatch(2);
+        CountDownLatch failures = new CountDownLatch(2);
         RedisAPI redisApi = mock(RedisAPI.class);
         when(redisApi.eval(anyList())).thenAnswer(invocation -> {
-            attempts.countDown();
+            failures.countDown();
             throw new IllegalStateException("client unavailable");
         });
         RedisDelayedTaskPromotionMetrics metrics = mock(RedisDelayedTaskPromotionMetrics.class);
         RedisDelayedTaskPromoter promoter = configuredPromoter(redisApi);
         promoter.metrics = metrics;
-        promoter.promotionInterval = Duration.ofMillis(10);
-        promoter.start();
+        promoter.promotionInterval = Duration.ofMillis(25);
 
-        try {
-            assertTrue(attempts.await(5, TimeUnit.SECONDS),
-                    "the promoter should release its single-flight guard after failure");
-        } finally {
-            promoter.stop();
-        }
+        promoter.start();
+        assertTrue(failures.await(5, TimeUnit.SECONDS),
+                "a synchronous failure must release the guard for the next scheduled poll");
+        promoter.stop();
 
         verify(redisApi, times(2)).eval(anyList());
-        verify(metrics, times(2)).recordFailure(anyLong());
+        verify(metrics, times(2)).recordFailure(org.mockito.ArgumentMatchers.anyLong());
     }
 
     private RedisDelayedTaskPromoter configuredPromoter(RedisAPI redisApi) {
         RedisDelayedTaskPromoter promoter = new RedisDelayedTaskPromoter();
         promoter.redisApi = redisApi;
         promoter.metrics = mock(RedisDelayedTaskPromotionMetrics.class);
+        promoter.consumerGroupOverride = Optional.empty();
         promoter.enabled = true;
         promoter.promotionInterval = Duration.ofMillis(250);
         promoter.promotionBatchSize = 10;
