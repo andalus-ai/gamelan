@@ -20,7 +20,7 @@ class RedisGrpcTaskStreamAssignmentIntegrationTest {
 
     private static final String EXECUTOR = "executor/a";
     private static final String TASK_ID = "workflow-1:node-2:1";
-    private static final long LARGE_FENCING_TOKEN = 9_007_199_254_740_993L;
+    private static final String FENCING_TOKEN = "9223372036854775807";
 
     @Container
     static final GenericContainer<?> REDIS =
@@ -49,6 +49,11 @@ class RedisGrpcTaskStreamAssignmentIntegrationTest {
                 redis("HGET", keyspace.assignmentKey(), "fencingToken").trim());
         assertEquals(messageId, redis("HGET", keyspace.assignmentKey(), "messageId").trim());
         assertEquals("1", redis("XLEN", keyspace.streamKey()).trim());
+        assertEquals(EXECUTOR, redis("HGET", keyspace.assignmentKey(), "executorId").trim());
+        assertEquals("lease-42", redis("HGET", keyspace.assignmentKey(), "leaseId").trim());
+        assertEquals(FENCING_TOKEN, redis("HGET", keyspace.assignmentKey(), "fencingToken").trim());
+        assertEquals(messageId, redis("HGET", keyspace.assignmentKey(), "messageId").trim());
+        assertEquals(TASK_ID, redis("HGET", keyspace.assignmentKey(), "taskId").trim());
     }
 
     @Test
@@ -63,9 +68,20 @@ class RedisGrpcTaskStreamAssignmentIntegrationTest {
         assertEquals(Long.toString(LARGE_FENCING_TOKEN),
                 redis("HGET", keyspace.assignmentKey(), "fencingToken").trim());
         assertEquals("1", redis("XLEN", keyspace.streamKey()).trim());
+        assertEquals("lease-42", redis("HGET", keyspace.assignmentKey(), "leaseId").trim());
+        assertEquals(FENCING_TOKEN, redis("HGET", keyspace.assignmentKey(), "fencingToken").trim());
+        assertEquals(TASK_ID, redis("HGET", keyspace.assignmentKey(), "taskId").trim());
     }
 
-    private String assign(String payload, String executor, String leaseId, long token) throws Exception {
+    @Test
+    void unfencedAssignmentPersistsExplicitLegacyContext() throws Exception {
+        assign("payload-one", EXECUTOR, "", "0");
+
+        assertEquals("", redis("HGET", keyspace.assignmentKey(), "leaseId").trim());
+        assertEquals("0", redis("HGET", keyspace.assignmentKey(), "fencingToken").trim());
+    }
+
+    private String assign(String payload, String executor, String leaseId, String fencingToken) throws Exception {
         return redis(
                 "EVAL",
                 RedisGrpcTaskStreamScripts.assignScript(),
@@ -77,7 +93,8 @@ class RedisGrpcTaskStreamAssignmentIntegrationTest {
                 payload,
                 executor,
                 leaseId,
-                Long.toString(token)).trim();
+                fencingToken,
+                TASK_ID).trim();
     }
 
     private static String redis(String... args) throws IOException, InterruptedException {

@@ -248,10 +248,17 @@ public final class NodeExecutionResults {
             ErrorCode errorCode) {
 
         String label = subject != null && !subject.isBlank() ? subject : "NodeExecutionResult";
-        if (status != NodeExecutionStatus.COMPLETED && status != NodeExecutionStatus.FAILED) {
+        if (status != NodeExecutionStatus.COMPLETED
+                && status != NodeExecutionStatus.FAILED
+                && status != NodeExecutionStatus.WAITING) {
             throw new GamelanException(
                     errorCode,
-                    label + " status must be COMPLETED or FAILED: " + status);
+                    label + " status must be COMPLETED, FAILED or WAITING: " + status);
+        }
+        if (status == NodeExecutionStatus.WAITING && error != null) {
+            throw new GamelanException(
+                    errorCode,
+                    "Waiting " + label + " cannot include error");
         }
         if (status == NodeExecutionStatus.COMPLETED && error != null) {
             throw new GamelanException(

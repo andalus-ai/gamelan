@@ -97,7 +97,8 @@ final class WorkflowRunEntityMapper {
                 execution.getCompletedAt(),
                 execution.getRetryAt(),
                 execution.getOutput(),
-                toErrorSnapshot(execution.getLastError()))));
+                toErrorSnapshot(execution.getLastError()),
+                execution.getWaitDeadlineAt())));
         return nodeSnapshots;
     }
 
@@ -122,6 +123,7 @@ final class WorkflowRunEntityMapper {
             execution.setStartedAt(snapshot.startedAt());
             execution.setCompletedAt(snapshot.completedAt());
             execution.setRetryAt(snapshot.retryAt());
+            execution.setWaitDeadlineAt(snapshot.waitDeadlineAt());
             execution.setOutput(snapshot.output());
             execution.setLastError(toErrorInfo(snapshot.error()));
             executions.put(nodeId, execution);

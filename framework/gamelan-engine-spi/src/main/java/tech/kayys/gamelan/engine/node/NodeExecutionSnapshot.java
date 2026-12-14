@@ -19,6 +19,7 @@ public class NodeExecutionSnapshot {
     private final Instant startedAt;
     private final Instant completedAt;
     private final Instant retryAt;
+    private final Instant waitDeadlineAt;
     private final Map<String, Object> output;
     private final ErrorSnapshot error;
 
@@ -31,15 +32,29 @@ public class NodeExecutionSnapshot {
             @JsonProperty("completedAt") Instant completedAt,
             @JsonProperty("retryAt") Instant retryAt,
             @JsonProperty("output") Map<String, Object> output,
-            @JsonProperty("error") ErrorSnapshot error) {
+            @JsonProperty("error") ErrorSnapshot error,
+            @JsonProperty("waitDeadlineAt") Instant waitDeadlineAt) {
         this.nodeId = nodeId;
         this.status = status;
         this.attempt = attempt;
         this.startedAt = startedAt;
         this.completedAt = completedAt;
         this.retryAt = retryAt;
+        this.waitDeadlineAt = waitDeadlineAt;
         this.output = ExecutionPayloads.immutableMap(output);
         this.error = error;
+    }
+
+    public NodeExecutionSnapshot(
+            String nodeId,
+            String status,
+            int attempt,
+            Instant startedAt,
+            Instant completedAt,
+            Instant retryAt,
+            Map<String, Object> output,
+            ErrorSnapshot error) {
+        this(nodeId, status, attempt, startedAt, completedAt, retryAt, output, error, null);
     }
 
     public String nodeId() {
@@ -90,6 +105,14 @@ public class NodeExecutionSnapshot {
         return retryAt;
     }
 
+    public Instant waitDeadlineAt() {
+        return waitDeadlineAt;
+    }
+
+    public Instant getWaitDeadlineAt() {
+        return waitDeadlineAt;
+    }
+
     public Map<String, Object> output() {
         return output;
     }
@@ -116,12 +139,13 @@ public class NodeExecutionSnapshot {
         return attempt == that.attempt && Objects.equals(nodeId, that.nodeId) && Objects.equals(status, that.status)
                 && Objects.equals(startedAt, that.startedAt) && Objects.equals(completedAt, that.completedAt)
                 && Objects.equals(retryAt, that.retryAt)
+                && Objects.equals(waitDeadlineAt, that.waitDeadlineAt)
                 && Objects.equals(output, that.output) && Objects.equals(error, that.error);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(nodeId, status, attempt, startedAt, completedAt, retryAt, output, error);
+        return Objects.hash(nodeId, status, attempt, startedAt, completedAt, retryAt, waitDeadlineAt, output, error);
     }
 
     @Override
@@ -133,6 +157,7 @@ public class NodeExecutionSnapshot {
                 ", startedAt=" + startedAt +
                 ", completedAt=" + completedAt +
                 ", retryAt=" + retryAt +
+                ", waitDeadlineAt=" + waitDeadlineAt +
                 ", output=" + output +
                 ", error=" + error +
                 '}';

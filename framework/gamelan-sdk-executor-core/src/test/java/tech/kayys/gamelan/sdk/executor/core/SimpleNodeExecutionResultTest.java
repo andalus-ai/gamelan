@@ -50,6 +50,15 @@ class SimpleNodeExecutionResultTest {
     }
 
     @Test
+    void waitingResultCarriesNoOutputAndNoError() {
+        NodeExecutionResult result = SimpleNodeExecutionResult.waiting(RUN_ID, NODE_ID, 1, token());
+
+        assertEquals(NodeExecutionStatus.WAITING, result.status());
+        assertEquals(Map.of(), result.output());
+        assertEquals(null, result.error());
+    }
+
+    @Test
     void constructorRejectsNonPositiveAttempt() {
         GamelanException error = assertThrows(GamelanException.class, () -> new SimpleNodeExecutionResult(
                 RUN_ID,
@@ -106,7 +115,7 @@ class SimpleNodeExecutionResultTest {
                 Map.of()));
 
         assertEquals(ErrorCode.VALIDATION_FAILED, error.getErrorCode());
-        assertEquals("NodeExecutionResult status must be COMPLETED or FAILED: RETRYING", error.getSafeMessage());
+        assertEquals("NodeExecutionResult status must be COMPLETED, FAILED or WAITING: RETRYING", error.getSafeMessage());
     }
 
     @Test
