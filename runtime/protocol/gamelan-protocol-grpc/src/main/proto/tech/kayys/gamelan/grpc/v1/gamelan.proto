@@ -381,6 +381,8 @@ enum TaskStatus {
   TASK_STATUS_SKIPPED = 5;
   TASK_STATUS_RETRYING = 6;
   TASK_STATUS_CANCELLED = 7;
+  // The executor has started the node, but completion will arrive through a targeted signal.
+  TASK_STATUS_WAITING = 8;
 }
 
 // ============================================================================

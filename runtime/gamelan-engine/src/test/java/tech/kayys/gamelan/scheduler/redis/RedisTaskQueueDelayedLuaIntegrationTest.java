@@ -4,6 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -139,6 +145,88 @@ class RedisTaskQueueDelayedLuaIntegrationTest {
         assertEquals("1", redis("ZCARD", DELAYED_INDEX).trim());
         assertEquals("1", redis("HLEN", DELAYED_PAYLOAD).trim());
         assertEquals("0", redis("XLEN", STREAM).trim());
+    }
+
+
+    @Test
+    void delayedRecordsRemainRecoverableWhenPromoterClientsAreRecreated() throws Exception {
+        redis("HSET", DELAYED_PAYLOAD, "after-restart", "durable-payload");
+        redis("ZADD", DELAYED_INDEX, "2000", "after-restart");
+
+        // The first poller exits before the record is due. No scheduling state is held
+        // in that process; a newly created client can resume from the Redis keyspace.
+        assertEquals(String.format("%d%n%d", 0, 0), promote("1999", "10"));
+        assertEquals("1", redis("ZCARD", DELAYED_INDEX).trim());
+        assertEquals("durable-payload", redis("HGET", DELAYED_PAYLOAD, "after-restart").trim());
+
+        // A separate redis-cli process represents a fresh promoter/client lifecycle.
+        assertEquals("PONG", redis("PING").trim());
+        assertEquals(String.format("%d%n%d", 1, 0), promote("2000", "10"));
+        assertEquals("1", redis("XLEN", STREAM).trim());
+        assertTrue(redis("XRANGE", STREAM, "-", "+").contains("durable-payload"));
+        assertEquals("0", redis("ZCARD", DELAYED_INDEX).trim());
+        assertEquals("0", redis("HLEN", DELAYED_PAYLOAD).trim());
+    }
+
+    @Test
+    void concurrentPromotersPromoteEachDueRecordExactlyOnceWithinBatchBounds() throws Exception {
+        int recordCount = 73;
+        int promoterCount = 8;
+        int batchSize = 10;
+        String[] hashArgs = new String[recordCount * 2 + 2];
+        hashArgs[0] = "HSET";
+        hashArgs[1] = DELAYED_PAYLOAD;
+        String[] indexArgs = new String[recordCount * 2 + 2];
+        indexArgs[0] = "ZADD";
+        indexArgs[1] = DELAYED_INDEX;
+        for (int i = 0; i < recordCount; i++) {
+            hashArgs[2 + i * 2] = "record-" + i;
+            hashArgs[3 + i * 2] = "payload-" + i;
+            indexArgs[2 + i * 2] = Long.toString(100L + i);
+            indexArgs[3 + i * 2] = "record-" + i;
+        }
+        redis(hashArgs);
+        redis(indexArgs);
+
+        ExecutorService promoters = Executors.newFixedThreadPool(promoterCount);
+        try {
+            List<Callable<String>> polls = new ArrayList<>();
+            for (int i = 0; i < promoterCount; i++) {
+                polls.add(() -> promote("1000", Integer.toString(batchSize)));
+            }
+            List<Future<String>> results = promoters.invokeAll(polls);
+            int totalPromoted = 0;
+            for (Future<String> result : results) {
+                String[] counts = result.get().trim().split("\\R");
+                int promoted = Integer.parseInt(counts[0]);
+                assertTrue(promoted <= batchSize, "each promoter invocation must respect its batch limit");
+                totalPromoted += promoted;
+                assertEquals("0", counts[1], "no payload should be missing");
+            }
+
+            assertEquals(recordCount, totalPromoted);
+            assertEquals(Integer.toString(recordCount), redis("XLEN", STREAM).trim());
+            assertEquals("0", redis("ZCARD", DELAYED_INDEX).trim());
+            assertEquals("0", redis("HLEN", DELAYED_PAYLOAD).trim());
+
+            String streamEntries = redis("XRANGE", STREAM, "-", "+");
+            for (int i = 0; i < recordCount; i++) {
+                assertEquals(1, exactLineOccurrences(streamEntries, "payload-" + i),
+                        "each delayed payload must be promoted exactly once: " + i);
+            }
+        } finally {
+            promoters.shutdownNow();
+        }
+    }
+
+    private static int exactLineOccurrences(String value, String expectedLine) {
+        int count = 0;
+        for (String line : value.split("\\R")) {
+            if (expectedLine.equals(line)) {
+                count++;
+            }
+        }
+        return count;
     }
 
     private String defer(

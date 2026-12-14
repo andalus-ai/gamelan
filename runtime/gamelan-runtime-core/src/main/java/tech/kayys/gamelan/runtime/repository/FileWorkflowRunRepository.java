@@ -1,5 +1,7 @@
 package tech.kayys.gamelan.runtime.repository;
 
+import tech.kayys.gamelan.engine.repository.DueNodeWait;
+
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -184,6 +186,22 @@ public class FileWorkflowRunRepository implements WorkflowRunRepository {
                     .toList();
             return WorkflowRunRecoveryPage.keyset(page, safeSize);
         });
+    }
+
+    @Override
+    public Uni<List<DueNodeWait>> queryDueNodeWaits(TenantId tenantId, Instant now, int page, int size) {
+        Objects.requireNonNull(tenantId, "TenantId cannot be null");
+        Objects.requireNonNull(now, "Current time cannot be null");
+        int safePage = Math.max(0, page);
+        int safeSize = size > 0 ? size : 100;
+        return FilePersistenceSupport.offEventLoop(Uni.createFrom().item(() -> listRuns(tenantId).stream()
+                .filter(stored -> stored.status() != null && stored.status().isActive())
+                .sorted(java.util.Comparator.comparing(stored -> stored.id().value()))
+                .skip((long) safePage * safeSize)
+                .limit(safeSize)
+                .flatMap(stored -> DueNodeWait.fromSnapshots(
+                        tenantId, stored.id(), stored.nodeExecutions(), now).stream())
+                .toList()));
     }
 
     @Override
@@ -380,7 +398,8 @@ public class FileWorkflowRunRepository implements WorkflowRunRepository {
                 execution.getCompletedAt(),
                 execution.getRetryAt(),
                 execution.getOutput(),
-                toErrorSnapshot(execution.getLastError()))));
+                toErrorSnapshot(execution.getLastError()),
+                execution.getWaitDeadlineAt())));
         return snapshots;
     }
 
@@ -403,6 +422,7 @@ public class FileWorkflowRunRepository implements WorkflowRunRepository {
             execution.setStartedAt(snapshot.startedAt());
             execution.setCompletedAt(snapshot.completedAt());
             execution.setRetryAt(snapshot.retryAt());
+            execution.setWaitDeadlineAt(snapshot.waitDeadlineAt());
             execution.setOutput(snapshot.output());
             execution.setLastError(toErrorInfo(snapshot.error()));
             executions.put(nodeId, execution);

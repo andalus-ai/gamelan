@@ -7,6 +7,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+
 import tech.kayys.gamelan.engine.error.ErrorCode;
 import tech.kayys.gamelan.engine.error.GamelanException;
 import tech.kayys.gamelan.engine.node.NodeId;
@@ -274,6 +276,7 @@ public record CompensationState(
     /**
      * Check if compensation is complete
      */
+    @JsonIgnore
     public boolean isComplete() {
         return status == CompensationStatus.COMPLETED;
     }
@@ -281,6 +284,7 @@ public record CompensationState(
     /**
      * Check if compensation has failed
      */
+    @JsonIgnore
     public boolean isFailed() {
         return status == CompensationStatus.FAILED;
     }
@@ -288,6 +292,7 @@ public record CompensationState(
     /**
      * Get the next node to compensate
      */
+    @JsonIgnore
     public NodeId getNextNodeToCompensate() {
         if (nodesToCompensate.isEmpty()) {
             return null;
@@ -298,6 +303,7 @@ public record CompensationState(
     /**
      * Get total number of nodes to compensate
      */
+    @JsonIgnore
     public int getTotalNodesToCompensate() {
         return nodesToCompensate.size() + compensatedNodes.size();
     }
@@ -305,6 +311,7 @@ public record CompensationState(
     /**
      * Get number of nodes already compensated
      */
+    @JsonIgnore
     public int getCompensatedCount() {
         return compensatedNodes.size();
     }
@@ -312,6 +319,7 @@ public record CompensationState(
     /**
      * Get percentage of compensation completed
      */
+    @JsonIgnore
     public double getCompletionPercentage() {
         int total = getTotalNodesToCompensate();
         if (total == 0) {

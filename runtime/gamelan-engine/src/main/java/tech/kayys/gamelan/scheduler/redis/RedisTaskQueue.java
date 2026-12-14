@@ -30,7 +30,7 @@ import jakarta.inject.Inject;
 
 import tech.kayys.gamelan.engine.node.NodeExecutionTask;
 import tech.kayys.gamelan.scheduler.TaskQueue;
-import tech.kayys.gamelan.scheduler.TaskQueueMetadata;
+import tech.kayys.gamelan.engine.queue.TaskQueueMetadata;
 
 /**
  * High-performance Task Queue using Redis Streams
@@ -84,6 +84,9 @@ public class RedisTaskQueue implements TaskQueue {
 
     @ConfigProperty(name = "gamelan.task-queue.redis.reclaim-batch-size", defaultValue = "100")
     int reclaimBatchSize;
+
+    @ConfigProperty(name = "gamelan.task-queue.redis.delayed.enabled", defaultValue = "false")
+    boolean delayedQueueEnabled;
 
     @PostConstruct
     void init() {
@@ -190,6 +193,32 @@ public class RedisTaskQueue implements TaskQueue {
         Duration effectiveDelay = delay != null && !delay.isNegative()
                 ? delay
                 : Duration.ZERO;
+        if (delayedQueueEnabled) {
+            final long dueAtEpochMillis;
+            try {
+                dueAtEpochMillis = Math.addExact(System.currentTimeMillis(), effectiveDelay.toMillis());
+            } catch (ArithmeticException error) {
+                return Uni.createFrom().failure(new IllegalArgumentException(
+                        "Redis delayed task due time exceeds the supported epoch-millisecond range", error));
+            }
+            return redisApi.eval(RedisTaskQueueScripts.deferDelayedFencedCommand(
+                            keyspace,
+                            queuedTask.messageId(),
+                            CONSUMER_NAME,
+                            queuedTask.fencingToken(),
+                            safeDuration(reclaimIdleTimeout, DEFAULT_RECLAIM_IDLE_TIMEOUT),
+                            dueAtEpochMillis,
+                            java.util.UUID.randomUUID().toString(),
+                            serializedPayload))
+                    .flatMap(response -> {
+                        if (scriptSucceeded(response)) {
+                            return Uni.createFrom().voidItem();
+                        }
+                        return Uni.createFrom().failure(new IllegalStateException(
+                                "Redis delayed defer rejected: delivery ownership or fencing token is stale"));
+                    });
+        }
+
         Uni<Void> wait = Uni.createFrom().voidItem();
         if (!effectiveDelay.isZero()) {
             wait = wait.onItem().delayIt().by(effectiveDelay);

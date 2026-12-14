@@ -11,6 +11,7 @@ import io.smallrye.mutiny.Uni;
 import jakarta.inject.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import tech.kayys.gamelan.dispatcher.DispatchContext;
 import tech.kayys.gamelan.dispatcher.GrpcTaskStreamBroker;
 import tech.kayys.gamelan.engine.protocol.CommunicationType;
 import tech.kayys.gamelan.engine.executor.ExecutorInfo;
@@ -98,14 +99,16 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
         }
 
         return taskStreamBroker.stream(request.getExecutorId(), request.getMaxConcurrent())
-                .onItem().transform(task -> mapper.toProtoExecutionTask(task.taskId(), task.task()));
+                .onItem().transform(task -> mapper.toProtoExecutionTask(
+                        task.taskId(), task.task(), task.context().leaseId(), task.context().fencingToken()));
     }
     @ExecutorRoleRequired
     @Override
     public Uni<Empty> acknowledgeTask(TaskAcknowledgement request) {
         String executorId = executorIdentity.requireExecutorId();
         LOG.trace("Task acknowledged: {}", request.getTaskId());
-        return acknowledgeTask(request.getTaskId(), executorId)
+        DispatchContext context = new DispatchContext(request.getQueueLeaseId(), request.getQueueFencingToken());
+        return acknowledgeTask(request.getTaskId(), executorId, context)
                 .replaceWith(Empty.getDefaultInstance());
     }
     @ExecutorRoleRequired
@@ -130,7 +133,10 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
             }
             if (message.hasAck()) {
                 LOG.trace("Task acknowledged: {}", message.getAck().getTaskId());
-                return acknowledgeTask(message.getAck().getTaskId(), executorId)
+                TaskAcknowledgement acknowledgement = message.getAck();
+                DispatchContext context = new DispatchContext(
+                        acknowledgement.getQueueLeaseId(), acknowledgement.getQueueFencingToken());
+                return acknowledgeTask(acknowledgement.getTaskId(), executorId, context)
                         .replaceWith(EngineMessage.getDefaultInstance());
             }
             return Uni.createFrom().item(EngineMessage.getDefaultInstance());
@@ -153,9 +159,10 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
 
     private Uni<Void> handleTaskResult(TaskResult result, String authenticatedExecutorId) {
         NodeExecutionResult domainResult = mapper.toDomainNodeResult(result);
+        DispatchContext context = dispatchContext(result);
         Uni<Void> ownership = taskStreamBroker != null
-                ? taskStreamBroker.verifyOwnership(authenticatedExecutorId, mapper.toTaskId(result))
-                : Uni.createFrom().voidItem();
+                ? taskStreamBroker.verifyOwnership(authenticatedExecutorId, mapper.toTaskId(result), context)
+                : requireBrokerForFencedResult(result);
         return ownership.chain(() -> {
             Uni<NodeResultHandlingOutcome> completion = mapper.toTenantId(result)
                     .map(tenantId -> runManager.onNodeExecutionCompletedWithOutcome(
@@ -178,9 +185,13 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
                 .onFailure().invoke(error -> LOG.error("Failed to process result: {}", result.getTaskId(), error));
     }
 
-    private Uni<Void> acknowledgeTask(String taskId, String executorId) {
-        return taskStreamBroker != null
-                ? taskStreamBroker.acknowledge(executorId, taskId)
+    private Uni<Void> acknowledgeTask(String taskId, String executorId, DispatchContext context) {
+        if (taskStreamBroker != null) {
+            return taskStreamBroker.acknowledge(executorId, taskId, context);
+        }
+        return context.fenced()
+                ? Uni.createFrom().failure(new SecurityException(
+                        "Cannot acknowledge a fenced streamed task without its broker"))
                 : Uni.createFrom().voidItem();
     }
 
@@ -188,7 +199,18 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
         if (taskStreamBroker == null) {
             return Uni.createFrom().voidItem();
         }
-        return taskStreamBroker.complete(executorId, mapper.toTaskId(result));
+        return taskStreamBroker.complete(executorId, mapper.toTaskId(result), dispatchContext(result));
+    }
+
+    private DispatchContext dispatchContext(TaskResult result) {
+        return new DispatchContext(result.getQueueLeaseId(), result.getQueueFencingToken());
+    }
+
+    private Uni<Void> requireBrokerForFencedResult(TaskResult result) {
+        return dispatchContext(result).fenced()
+                ? Uni.createFrom().failure(new SecurityException(
+                        "Cannot accept a fenced streamed task result without its broker"))
+                : Uni.createFrom().voidItem();
     }
 
     private String executorType(RegisterExecutorRequest request) {

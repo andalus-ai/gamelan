@@ -114,6 +114,17 @@ Goal: "simple release" still means a restart does not lose the run, including wa
 - Make restart recovery a tested contract: runs waiting on a user task, a signal, a timer or an
   external callback are re-attached; timers fire at-most-once per fire time after a restart (document
   what "late" means); in-flight tasks are retried under their task idempotency key.
+- Node-level waiting (started): an executor reports `WAITING` for a running node
+  (`SimpleNodeExecutionResult.waiting`); only that node waits, the run stays `RUNNING` and its other
+  branches keep going, and a targeted `Signal` completes that node. The state replays from events and
+  the gRPC `TaskStatus` protocol carries WAITING additively (enum value 8). The deadline is now represented on the node execution and carried by the WAITING event and
+  snapshot mappings (memory, file and PostgreSQL). The aggregate now exposes an explicit
+  deadline-expiry transition, and repositories expose a tenant-scoped, paged due-wait candidate scan
+  across in-memory, file and PostgreSQL stores. Candidates are advisory: the caller must reload and
+  expire under the same run lock as signal handling. A scheduler, restart recovery sweep, and a
+  database-level due-wait index/projection remain open. The required semantics are specified in
+  [node-wait-deadline-contract.md](architecture/node-wait-deadline-contract.md). The external ticket/task record (assignee, form, token and business due time) remains the host
+  application's durability responsibility.
 - Expose the in-process wait/complete API a host needs: "list runs waiting for X", "complete task Y with
   result Z", "signal run R", idempotent and tenant-scoped.
 - Conformance suite: one set of behavioural tests every persistence adapter (memory, file, embedded SQL,
@@ -319,3 +330,15 @@ The following repository changes have landed since the original snapshot above:
 4. Add the `examples/embedded-plain-jvm` module only after steps 1–3 can execute a real workflow. Its acceptance tests must cover start, submit, successful task, failed task, cancellation, shutdown, and classpath/socket checks.
 
 The existing Quarkus standalone and distributed runtimes must continue to compose the same portable contracts; this work must not create a second workflow semantics implementation.
+
+
+### R1 progress — portable queue contract
+
+- **[implemented, CI pending]** Queue operations and delivery ownership now have a framework SPI contract (`TaskQueuePort`), with a compatibility alias for existing runtime integrations. Worker and queue-stat resource consumers have begun depending on the SPI contract.
+- **[verify]** Confirm Maven and Gradle compile the compatibility bridge and all local, Redis, and file queue implementations. This extraction alone does not make task consumption portable; worker lifecycle and dispatch orchestration remain runtime concerns.
+
+
+### R1 progress — worker lifecycle decomposition
+
+- **[implemented, CI pending]** Extracted lease renewal and dispatch timeout into `TaskLeaseRenewalCoordinator`; `TaskWorker` delegates per-delivery dispatch and lease ownership handling. Shutdown preserves the required order: stop consumption, drain accepted work, then stop lease renewal.
+- **[next]** Extract executor selection and dead-letter decision handling into separate runtime collaborators, then introduce a portable worker lifecycle only after the remaining runtime ports and scheduling semantics are explicit.

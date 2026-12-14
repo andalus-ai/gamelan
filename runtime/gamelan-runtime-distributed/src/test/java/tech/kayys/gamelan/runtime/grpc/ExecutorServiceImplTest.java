@@ -1,6 +1,7 @@
 package tech.kayys.gamelan.runtime.grpc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
@@ -19,6 +20,7 @@ import com.google.protobuf.Value;
 
 import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
+import tech.kayys.gamelan.dispatcher.DispatchContext;
 import tech.kayys.gamelan.dispatcher.GrpcTaskStreamBroker;
 import tech.kayys.gamelan.dispatcher.InMemoryGrpcTaskStreamBroker;
 import tech.kayys.gamelan.engine.execution.ExecutionToken;
@@ -99,6 +101,37 @@ class ExecutorServiceImplTest {
         assertEquals("token-1", streamed.getFirst().getExecutionToken());
         assertEquals("tenant-a", streamed.getFirst().getTenantId());
         assertEquals(30, streamed.getFirst().getTimeoutSeconds());
+    }
+
+    @Test
+    void streamTasks_preservesQueueFencingMetadata() {
+        DispatchContext context = new DispatchContext("lease-1", 42L);
+        service.taskStreamBroker.assign("executor-1", task(), context).await().indefinitely();
+
+        List<ExecutionTask> streamed = service.streamTasks(StreamTasksRequest.newBuilder()
+                        .setExecutorId("executor-1")
+                        .setMaxConcurrent(1)
+                        .build())
+                .select().first(1)
+                .collect().asList()
+                .await().atMost(Duration.ofSeconds(2));
+
+        assertEquals("lease-1", streamed.getFirst().getQueueLeaseId());
+        assertEquals(42L, streamed.getFirst().getQueueFencingToken());
+    }
+
+    @Test
+    void reportResults_rejectsStaleQueueFencingMetadata() {
+        service.taskStreamBroker.assign(
+                "executor-1", task(), new DispatchContext("lease-current", 42L)).await().indefinitely();
+        TaskResult staleResult = completedResult("run-1:node-1:1").toBuilder()
+                .setQueueLeaseId("lease-old")
+                .setQueueFencingToken(41L)
+                .build();
+
+        assertThrows(RuntimeException.class,
+                () -> service.reportResults(Multi.createFrom().item(staleResult)).await().indefinitely());
+        assertEquals(0, runManager.outcomeCalls);
     }
 
     @Test

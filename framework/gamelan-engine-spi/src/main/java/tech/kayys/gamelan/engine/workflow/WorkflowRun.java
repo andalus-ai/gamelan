@@ -22,6 +22,7 @@ import tech.kayys.gamelan.engine.event.CompensationCompletedEvent;
 import tech.kayys.gamelan.engine.event.CompensationFailedEvent;
 import tech.kayys.gamelan.engine.event.CompensationStartedEvent;
 import tech.kayys.gamelan.engine.event.ExecutionEvent;
+import tech.kayys.gamelan.engine.event.GenericExecutionEvent;
 import tech.kayys.gamelan.engine.event.NodeCompletedEvent;
 import tech.kayys.gamelan.engine.event.NodeFailedEvent;
 import tech.kayys.gamelan.engine.event.NodeScheduledEvent;
@@ -433,6 +434,7 @@ public class WorkflowRun {
 
         if (execution.getStatus() == NodeExecutionStatus.RUNNING ||
                 execution.getStatus() == NodeExecutionStatus.EXECUTING ||
+                execution.getStatus() == NodeExecutionStatus.WAITING ||
                 execution.getStatus().isTerminal()) {
             removePending(nodeId);
             return;
@@ -479,6 +481,92 @@ public class WorkflowRun {
     }
 
     /**
+     * Event type of the generic event recorded when a node starts waiting; its metadata holds nodeId, attempt and optional deadlineAt.
+     */
+    public static final String NODE_WAITING_EVENT = "NodeWaiting";
+
+    /**
+     * The executor of a running node reports that the node now waits for something outside the engine (a person, a timer, a
+     * message). Unlike {@link #suspend}, only this node waits: the run stays RUNNING and its other branches keep going. The node is
+     * finished later by a {@link Signal} that targets it ({@link #applySignal}) or by {@link #completeNode}/{@link #failNode}.
+     * A report for a node that is not running (already waiting, finished, or a stale attempt) is ignored.
+     */
+    public void waitNode(NodeId nodeId, int attempt) {
+        waitNode(nodeId, attempt, null);
+    }
+
+    /** Mark a running node as waiting with an optional absolute UTC deadline. */
+    public void waitNode(NodeId nodeId, int attempt, Instant deadlineAt) {
+        NodeExecution execution = getNodeExecution(nodeId);
+
+        if (execution.getAttempt() != attempt) {
+            throw new GamelanException(
+                    ErrorCode.TASK_VALIDATION_FAILED,
+                    "Attempt mismatch: expected " + execution.getAttempt() +
+                            " but got " + attempt);
+        }
+
+        if (execution.getStatus() != NodeExecutionStatus.RUNNING
+                && execution.getStatus() != NodeExecutionStatus.EXECUTING) {
+            removePending(nodeId);
+            return;
+        }
+
+        execution.markWaiting(deadlineAt);
+        removePending(nodeId);
+        updateTimestamp();
+
+        Map<String, Object> metadata = new HashMap<>();
+        metadata.put("nodeId", nodeId.value());
+        metadata.put("attempt", attempt);
+        if (deadlineAt != null) {
+            metadata.put("deadlineAt", deadlineAt);
+        }
+        raiseEvent(new GenericExecutionEvent(
+                UUID.randomUUID().toString(),
+                id,
+                NODE_WAITING_EVENT,
+                "Node " + nodeId.value() + " is waiting",
+                Instant.now(),
+                metadata));
+    }
+
+    /** Stable error code used when a node's persisted wait deadline expires. */
+    public static final String NODE_WAIT_TIMEOUT = "NODE_WAIT_TIMEOUT";
+
+    /**
+     * Expire a waiting node if its deadline has elapsed. The caller must invoke this
+     * command under the same aggregate/repository mutation boundary used by
+     * {@link #applySignal(Signal)} so a signal and timeout cannot both win.
+     *
+     * @return true when this command committed the timeout failure; false when the
+     *         node is not waiting, the attempt is stale, no deadline exists, or the
+     *         deadline has not yet elapsed.
+     */
+    public boolean expireWaitingNode(NodeId nodeId, int attempt, Instant now) {
+        Objects.requireNonNull(now, "Current time cannot be null");
+        NodeExecution execution = nodeExecutions.get(nodeId);
+        if (execution == null
+                || execution.getStatus() != NodeExecutionStatus.WAITING
+                || execution.getAttempt() != attempt) {
+            return false;
+        }
+
+        Instant deadlineAt = execution.getWaitDeadlineAt();
+        if (deadlineAt == null || deadlineAt.isAfter(now)) {
+            return false;
+        }
+
+        failNode(nodeId, attempt, new ErrorInfo(
+                NODE_WAIT_TIMEOUT,
+                "Node wait deadline expired",
+                "",
+                Map.of("deadlineAt", deadlineAt.toString())),
+                now);
+        return true;
+    }
+
+    /**
      * Handle node completion
      */
     public void completeNode(NodeId nodeId, int attempt, Map<String, Object> output) {
@@ -519,9 +607,21 @@ public class WorkflowRun {
     }
 
     /**
+     * Error code of an attempt that was cut short because the executor (or the whole engine process) went away, not because the node
+     * failed. Such an attempt is always retried at once and does not use up the node's {@link RetryPolicy}: the node never got to finish,
+     * and a restart is not the node's fault. A node that was merely waiting for a person, a timer or a message (a long executor call)
+     * is handed out again and asks for its wait again.
+     */
+    public static final String EXECUTOR_INTERRUPTED = "EXECUTOR_INTERRUPTED";
+
+    /**
      * Handle node failure
      */
     public void failNode(NodeId nodeId, int attempt, ErrorInfo error) {
+        failNode(nodeId, attempt, error, Instant.now());
+    }
+
+    private void failNode(NodeId nodeId, int attempt, ErrorInfo error, Instant occurredAt) {
         NodeExecution execution = getNodeExecution(nodeId);
         ErrorInfo safeError = error != null
                 ? error
@@ -544,9 +644,9 @@ public class WorkflowRun {
         RetryPolicy retryPolicy = nodeDef.retryPolicy() != null ? nodeDef.retryPolicy()
                 : definition.defaultRetryPolicy();
 
-        boolean willRetry = retryPolicy.shouldRetry(attempt);
-        Instant occurredAt = Instant.now();
-        Instant retryAt = willRetry ? retryAtFor(retryPolicy, attempt, occurredAt) : null;
+        boolean interrupted = EXECUTOR_INTERRUPTED.equals(safeError.code());
+        boolean willRetry = interrupted || retryPolicy.shouldRetry(attempt);
+        Instant retryAt = willRetry ? (interrupted ? occurredAt : retryAtFor(retryPolicy, attempt, occurredAt)) : null;
 
         if (willRetry) {
             execution.scheduleRetry(safeError, retryAt);
@@ -655,6 +755,25 @@ public class WorkflowRun {
 
     public boolean applySignal(Signal signal) {
         Objects.requireNonNull(signal, "Signal cannot be null");
+
+        // A terminal run cannot accept or buffer new signals, including signals
+        // arriving after a waiting node has timed out.
+        if (status.isTerminal()) {
+            return false;
+        }
+
+        if (signal.targetNodeId() != null) {
+            NodeExecution target = nodeExecutions.get(signal.targetNodeId());
+            if (target != null && target.getStatus() == NodeExecutionStatus.WAITING) {
+                // finishes the waiting node with the signal's payload as its output; the run is not suspended
+                completeNode(signal.targetNodeId(), target.getAttempt(), signal.payload());
+                return true;
+            }
+            if (target != null && target.getStatus().isTerminal()) {
+                // the node is already finished: a late or repeated signal changes nothing and is not kept
+                return false;
+            }
+        }
 
         if (status != RunStatus.SUSPENDED) {
             if (signalPayloadAlreadyApplied(signal)) {
@@ -1075,6 +1194,7 @@ public class WorkflowRun {
         copy.setStartedAt(source.getStartedAt());
         copy.setCompletedAt(source.getCompletedAt());
         copy.setRetryAt(source.getRetryAt());
+        copy.setWaitDeadlineAt(source.getWaitDeadlineAt());
         copy.setOutput(source.getOutput());
         copy.setLastError(source.getLastError());
         return copy;
@@ -1159,6 +1279,20 @@ public class WorkflowRun {
                 addExecutionPath(failed.nodeId().value() + ":FAILED");
             }
             lastUpdatedAt = failed.occurredAt();
+        } else if (event instanceof GenericExecutionEvent generic && NODE_WAITING_EVENT.equals(generic.eventType())) {
+            Object node = generic.metadata().get("nodeId");
+            Object attempt = generic.metadata().get("attempt");
+            if (node != null && attempt instanceof Number number) {
+                NodeId waitingId = NodeId.of(String.valueOf(node));
+                NodeExecution execution = replayNodeExecution(waitingId);
+                execution.setAttempt(number.intValue());
+                Object deadline = generic.metadata().get("deadlineAt");
+                Instant deadlineAt = deadline instanceof Instant instant ? instant
+                        : deadline instanceof String value ? Instant.parse(value) : null;
+                execution.markWaiting(deadlineAt);
+                pendingNodes.remove(waitingId);
+            }
+            lastUpdatedAt = generic.occurredAt();
         } else if (event instanceof WorkflowSuspendedEvent suspended) {
             status = RunStatus.SUSPENDED;
             suspensionInfo = new SuspensionInfo(suspended.reason(), suspended.waitingOnNodeId(), suspended.occurredAt());

@@ -67,3 +67,91 @@ The Redis broker has not yet implemented this ownership contract. It therefore
 continues to fail closed for fenced stream assignments through the interface
 default; do not enable Redis-backed streaming for fenced tasks until its metadata
 persistence and atomic ownership checks are implemented.
+
+
+## Redis streaming keyspace v2 design
+
+`RedisGrpcTaskStreamKeyspace` defines the Redis v2 layout. It places the executor
+inbox stream, task owner, stream message ID, assignment envelope, and executor
+in-flight index under one task-derived Redis hash tag. Lifecycle Lua scripts can
+therefore validate ownership and mutate these records atomically without
+crossing Redis Cluster hash slots.
+
+The partition is derived deterministically from the task ID and a configured
+partition count. The count is a persistent layout parameter: changing it in
+place would route the same task to a different hash slot and orphan its existing
+records. A future migration must use an explicit versioned keyspace and move
+consumer groups and pending entries safely; it must not silently change the
+partition count.
+
+### Assignment
+
+The `grpc-task-stream-assign.lua` script provides an atomic, idempotent
+assignment primitive. It appends the serialized payload to the partition inbox
+and records owner, message ID, and the complete assignment envelope (executor
+ID, lease ID, exact fencing-token string, and task ID) in one Redis script
+invocation. The token is never converted to a Lua number, so the full signed
+Java long range remains exact. Unfenced assignments explicitly persist an empty
+lease ID and token `0`.
+
+### Ownership verification and acknowledgement
+
+The `grpc-task-stream-verify.lua` script atomically compares the owner key and
+assignment envelope against the supplied executor, lease ID, and exact token.
+The `grpc-task-stream-ack.lua` script performs the same validation and records
+the acknowledgement timestamp in the executor's in-flight sorted set. ACK also
+checks the task ID persisted in the envelope, preventing a valid assignment
+context from being used to add an unrelated task ID to the in-flight index.
+Mismatched ownership is rejected before any index mutation.
+
+### Completion
+
+The `grpc-task-stream-complete.lua` script validates executor, lease ID, exact
+token, task ID, and the message-ID index before mutating state. It then performs
+`XACK`, removes the in-flight member, and deletes the owner, message, and
+assignment keys in one Redis script invocation. A stale context is rejected
+before the pending entry or ownership indexes are changed. The script requires
+the consumer group to exist and all five keys to share the task's partition hash
+tag.
+
+### Rollout boundary
+
+These scripts remain isolated primitives, not a broker rollout. The current
+Redis broker still uses its legacy keys and its consumer does not yet poll the v2
+partitions. Do not route assignments through the v2 scripts until the consumer
+has been moved to the same keyspace; otherwise work would be written to an inbox
+that the current consumer never reads. Recovery, cleanup of abandoned leases,
+and partition-aware consumption still need to be implemented and tested before
+the Redis broker can advertise fenced streaming.
+
+### Partition inbox discovery
+
+The v2 keyspace exposes deterministic inbox and in-flight keys for an
+executor/partition pair. Task placement is derived from the task ID, not from
+the executor ID. Consequently, a Redis streaming consumer must poll all
+configured partitions (64 by default) for its executor; polling only one
+partition would strand tasks assigned to the others. Each partition's stream,
+in-flight index, and per-task ownership metadata share that partition's hash
+tag, so lifecycle scripts remain single-slot operations.
+
+The partition count must be identical across all broker instances and retained
+for the lifetime of the v2 keyspace. Partition fan-out and backpressure should
+be implemented as an explicit consumer coordinator rather than hidden inside
+the key derivation helper.
+
+
+### Bounded partition poll planning
+
+`RedisGrpcTaskStreamPartitionCoordinator` provides a pure, deterministic poll
+planner for the v2 executor inboxes. It rotates the first partition between
+poll cycles, limits the number of partitions selected in one cycle, and
+distributes the requested task budget across the selected partitions. Its
+output contains the partition-specific stream and in-flight keys so a future
+consumer coordinator can keep polling and lease accounting aligned.
+
+The planner deliberately performs no Redis I/O and does not own subscriptions,
+timers, or task lifecycle state. This keeps fairness and capacity allocation
+unit-testable without coupling them to Mutiny or Quarkus. It is not yet wired
+into `RedisGrpcTaskStreamBroker`: production migration still requires
+partition-aware pending-entry recovery, lease reclaim with ownership fencing,
+and cancellation/backpressure integration as one end-to-end consumer lifecycle.

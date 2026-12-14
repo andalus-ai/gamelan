@@ -13,6 +13,9 @@ import tech.kayys.gamelan.sdk.executor.core.ExecutorTransport;
 import tech.kayys.gamelan.sdk.executor.core.WorkflowExecutor;
 
 import java.time.Duration;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Local executor runtime for same-JVM execution
@@ -26,6 +29,15 @@ public class LocalExecutorRuntime extends BaseExecutorRuntime {
 
     @Inject
     LocalExecutorTransportFactory transportFactory;
+
+    /**
+     * How often the registered executors report that they are alive. The engine's health monitor marks an executor that was silent for 30 s
+     * unhealthy, and an unhealthy executor is not chosen for tasks; the remote runtime sends heartbeats, so the local one must too.
+     */
+    @org.eclipse.microprofile.config.inject.ConfigProperty(name = "gamelan.executor.local.heartbeat-interval", defaultValue = "10s")
+    Duration heartbeatInterval;
+
+    private ScheduledExecutorService heartbeat;
 
     @Override
     protected ExecutorTransport createTransport() {
@@ -62,6 +74,18 @@ public class LocalExecutorRuntime extends BaseExecutorRuntime {
                         error -> LOG.error("Failed to register executors", error));
 
         LOG.info("Registered executors: {}", executors.keySet());
+
+        Duration interval = heartbeatInterval != null && !heartbeatInterval.isZero() && !heartbeatInterval.isNegative() ? heartbeatInterval
+                : Duration.ofSeconds(10);
+        heartbeat = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "gamelan-local-executor-heartbeat");
+            t.setDaemon(true);
+            return t;
+        });
+        heartbeat.scheduleAtFixedRate(() -> transport.sendHeartbeat().subscribe().with(
+                v -> LOG.trace("Local executor heartbeat sent"),
+                error -> LOG.warn("Local executor heartbeat failed: {}", error.toString())),
+                interval.toMillis(), interval.toMillis(), TimeUnit.MILLISECONDS);
     }
 
     /**
@@ -71,6 +95,10 @@ public class LocalExecutorRuntime extends BaseExecutorRuntime {
     @Override
     public void stop() {
         LOG.info("Stopping Local Executor Runtime");
+        if (heartbeat != null) {
+            heartbeat.shutdownNow();
+            heartbeat = null;
+        }
         super.stop();
     }
 

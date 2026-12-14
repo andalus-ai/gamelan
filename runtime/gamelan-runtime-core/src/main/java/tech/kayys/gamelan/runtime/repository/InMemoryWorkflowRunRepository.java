@@ -1,5 +1,7 @@
 package tech.kayys.gamelan.runtime.repository;
 
+import tech.kayys.gamelan.engine.repository.DueNodeWait;
+
 import io.quarkus.arc.DefaultBean;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -30,6 +32,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
@@ -127,6 +130,23 @@ public class InMemoryWorkflowRunRepository implements WorkflowRunRepository {
                     .toList();
             return WorkflowRunRecoveryPage.keyset(page, safeSize);
         });
+    }
+
+    @Override
+    public Uni<List<DueNodeWait>> queryDueNodeWaits(TenantId tenantId, Instant now, int page, int size) {
+        Objects.requireNonNull(tenantId, "TenantId cannot be null");
+        Objects.requireNonNull(now, "Current time cannot be null");
+        int safePage = Math.max(0, page);
+        int safeSize = size > 0 ? size : 100;
+        return Uni.createFrom().item(runs.values().stream()
+                .filter(run -> tenantId.equals(run.getTenantId()))
+                .filter(run -> run.getStatus() != null && run.getStatus().isActive())
+                .sorted(Comparator.comparing(run -> run.getId().value()))
+                .skip((long) safePage * safeSize)
+                .limit(safeSize)
+                .flatMap(run -> DueNodeWait.fromSnapshots(
+                        tenantId, run.getId(), run.createSnapshot().nodeExecutions(), now).stream())
+                .toList());
     }
 
     @Override
@@ -252,6 +272,7 @@ public class InMemoryWorkflowRunRepository implements WorkflowRunRepository {
         execution.setStartedAt(snapshot.startedAt());
         execution.setCompletedAt(snapshot.completedAt());
         execution.setRetryAt(snapshot.retryAt());
+        execution.setWaitDeadlineAt(snapshot.waitDeadlineAt());
         execution.setOutput(snapshot.output());
         execution.setLastError(toErrorInfo(snapshot.error()));
     }
