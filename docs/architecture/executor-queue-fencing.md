@@ -138,3 +138,20 @@ The partition count must be identical across all broker instances and retained
 for the lifetime of the v2 keyspace. Partition fan-out and backpressure should
 be implemented as an explicit consumer coordinator rather than hidden inside
 the key derivation helper.
+
+
+### Bounded partition poll planning
+
+`RedisGrpcTaskStreamPartitionCoordinator` provides a pure, deterministic poll
+planner for the v2 executor inboxes. It rotates the first partition between
+poll cycles, limits the number of partitions selected in one cycle, and
+distributes the requested task budget across the selected partitions. Its
+output contains the partition-specific stream and in-flight keys so a future
+consumer coordinator can keep polling and lease accounting aligned.
+
+The planner deliberately performs no Redis I/O and does not own subscriptions,
+timers, or task lifecycle state. This keeps fairness and capacity allocation
+unit-testable without coupling them to Mutiny or Quarkus. It is not yet wired
+into `RedisGrpcTaskStreamBroker`: production migration still requires
+partition-aware pending-entry recovery, lease reclaim with ownership fencing,
+and cancellation/backpressure integration as one end-to-end consumer lifecycle.
