@@ -123,6 +123,9 @@ Protocol evolution rules:
 - Do not change field types, cardinality, oneof membership, or message/service
   identity when doing so would break existing wire clients.
 - Preserve enum numeric assignments and existing RPC method contracts.
+- Add new enum values only at unused numeric values; older clients may surface an unknown value and
+  must not reinterpret it as success or failure. Document the minimum client version needed to act on
+  newly introduced statuses.
 - Treat package and service renames as breaking changes.
 - Keep old fields readable for a migration window when a protocol migration
   requires introducing a replacement field.

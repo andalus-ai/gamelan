@@ -27,12 +27,14 @@ class NodeExecutionSnapshotTest {
                 Instant.EPOCH.plusSeconds(1),
                 Instant.EPOCH.plusSeconds(2),
                 output,
-                null);
+                null,
+                Instant.parse("2026-12-13T10:00:00Z"));
 
         output.put("late", "ignored");
         nested.put("answer", 99);
 
         assertEquals(Instant.EPOCH.plusSeconds(2), snapshot.retryAt());
+        assertEquals(Instant.parse("2026-12-13T10:00:00Z"), snapshot.waitDeadlineAt());
         assertEquals(42, ((Map<String, Object>) snapshot.output().get("nested")).get("answer"));
         assertThrows(UnsupportedOperationException.class, () -> snapshot.output().put("x", "y"));
         assertThrows(UnsupportedOperationException.class,

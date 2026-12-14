@@ -19,6 +19,7 @@ public class NodeExecution {
     private Instant startedAt;
     private Instant completedAt;
     private Instant retryAt;
+    private Instant waitDeadlineAt;
     private Map<String, Object> output;
     private ErrorInfo lastError;
 
@@ -74,6 +75,15 @@ public class NodeExecution {
         return retryAt;
     }
 
+    /** Absolute UTC deadline for the current WAITING attempt; null means no deadline. */
+    public Instant getWaitDeadlineAt() {
+        return waitDeadlineAt;
+    }
+
+    public void setWaitDeadlineAt(Instant waitDeadlineAt) {
+        this.waitDeadlineAt = waitDeadlineAt;
+    }
+
     public void setRetryAt(Instant retryAt) {
         this.retryAt = retryAt;
     }
@@ -107,6 +117,7 @@ public class NodeExecution {
         copy.startedAt = source.startedAt;
         copy.completedAt = source.completedAt;
         copy.retryAt = source.retryAt;
+        copy.waitDeadlineAt = source.waitDeadlineAt;
         copy.output = ExecutionPayloads.mutableMap(source.output);
         copy.lastError = source.lastError;
         return copy;
@@ -116,13 +127,29 @@ public class NodeExecution {
         this.status = NodeExecutionStatus.RUNNING;
         this.attempt = attempt;
         this.retryAt = null;
+        this.waitDeadlineAt = null;
         this.startedAt = Instant.now();
+    }
+
+    /**
+     * The node's executor has started the node and now waits for something outside the engine (a person, a timer, a
+     * message). The node stays active, keeps its attempt, and is finished later by {@link #complete(Map)}.
+     */
+    public void markWaiting() {
+        markWaiting(null);
+    }
+
+    public void markWaiting(Instant deadlineAt) {
+        this.status = NodeExecutionStatus.WAITING;
+        this.retryAt = null;
+        this.waitDeadlineAt = deadlineAt;
     }
 
     public void complete(Map<String, Object> output) {
         this.status = NodeExecutionStatus.COMPLETED;
         this.output = ExecutionPayloads.mutableMap(output);
         this.retryAt = null;
+        this.waitDeadlineAt = null;
         this.completedAt = Instant.now();
     }
 
@@ -130,6 +157,7 @@ public class NodeExecution {
         this.status = NodeExecutionStatus.FAILED;
         this.lastError = error;
         this.retryAt = null;
+        this.waitDeadlineAt = null;
         this.completedAt = Instant.now();
     }
 
@@ -141,6 +169,7 @@ public class NodeExecution {
         this.status = NodeExecutionStatus.RETRYING;
         this.lastError = error;
         this.retryAt = retryAt;
+        this.waitDeadlineAt = null;
         this.attempt++;
     }
 

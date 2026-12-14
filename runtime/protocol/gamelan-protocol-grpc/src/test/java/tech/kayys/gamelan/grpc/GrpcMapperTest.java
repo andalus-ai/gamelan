@@ -177,6 +177,39 @@ class GrpcMapperTest {
     }
 
     @Test
+    void toDomainNodeResultMapsWaitingStatusWithoutTreatingItAsFailure() {
+        TaskResult result = TaskResult.newBuilder()
+                .setRunId("run-1")
+                .setNodeId("node-1")
+                .setAttempt(1)
+                .setStatus(TaskStatus.TASK_STATUS_WAITING)
+                .build();
+
+        NodeExecutionResult domain = mapper.toDomainNodeResult(result);
+
+        assertEquals(tech.kayys.gamelan.engine.node.NodeExecutionStatus.WAITING, domain.status());
+        assertNull(domain.error());
+    }
+
+    @Test
+    void toDomainNodeResultRejectsWaitingStatusWithAnError() {
+        TaskResult result = TaskResult.newBuilder()
+                .setRunId("run-1")
+                .setNodeId("node-1")
+                .setAttempt(1)
+                .setStatus(TaskStatus.TASK_STATUS_WAITING)
+                .setError(tech.kayys.gamelan.grpc.v1.ErrorInfo.newBuilder()
+                        .setCode("INVALID_WAIT")
+                        .setMessage("waiting result cannot carry an error"))
+                .build();
+
+        GamelanException error = assertThrows(GamelanException.class, () -> mapper.toDomainNodeResult(result));
+
+        assertEquals(ErrorCode.VALIDATION_FAILED, error.getErrorCode());
+        assertEquals("Waiting TaskResult cannot include error", error.getSafeMessage());
+    }
+
+    @Test
     void toDomainNodeResultPreservesTenantOnExecutionToken() {
         TaskResult result = TaskResult.newBuilder()
                 .setRunId("run-1")
