@@ -2,8 +2,8 @@ package tech.kayys.gamelan.scheduler.redis;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -51,7 +51,7 @@ class RedisDelayedTaskPromoterTest {
         CountDownLatch promotionStarted = new CountDownLatch(1);
         AtomicBoolean cancelled = new AtomicBoolean();
         RedisAPI redisApi = mock(RedisAPI.class);
-        when(redisApi.eval(anyString())).thenReturn(
+        when(redisApi.eval(anyList())).thenReturn(
                 Uni.createFrom().<Response>emitter(emitter -> {
                     promotionStarted.countDown();
                     emitter.onTermination(() -> cancelled.set(true));
@@ -72,7 +72,7 @@ class RedisDelayedTaskPromoterTest {
     void stopCancelsAnInFlightRedisPromotion() {
         AtomicBoolean cancelled = new AtomicBoolean();
         RedisAPI redisApi = mock(RedisAPI.class);
-        when(redisApi.eval(anyString())).thenReturn(
+        when(redisApi.eval(anyList())).thenReturn(
                 Uni.createFrom().<Response>emitter(emitter ->
                         emitter.onTermination(() -> cancelled.set(true))));
 
@@ -86,7 +86,7 @@ class RedisDelayedTaskPromoterTest {
     @Test
     void synchronousRedisFailureReleasesTheSingleFlightGuard() {
         RedisAPI redisApi = mock(RedisAPI.class);
-        when(redisApi.eval(anyString())).thenThrow(new IllegalStateException("client unavailable"));
+        when(redisApi.eval(anyList())).thenThrow(new IllegalStateException("client unavailable"));
         RedisDelayedTaskPromotionMetrics metrics = mock(RedisDelayedTaskPromotionMetrics.class);
         RedisDelayedTaskPromoter promoter = configuredPromoter(redisApi);
         promoter.metrics = metrics;
@@ -94,7 +94,7 @@ class RedisDelayedTaskPromoterTest {
         promoter.triggerPromotion();
         promoter.triggerPromotion();
 
-        verify(redisApi, times(2)).eval(anyString());
+        verify(redisApi, times(2)).eval(anyList());
         verify(metrics, times(2)).recordFailure(anyLong());
     }
 
