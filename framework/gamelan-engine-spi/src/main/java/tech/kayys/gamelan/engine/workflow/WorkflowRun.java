@@ -756,7 +756,13 @@ public class WorkflowRun {
     public boolean applySignal(Signal signal) {
         Objects.requireNonNull(signal, "Signal cannot be null");
 
-        if (signal.targetNodeId() != null && !status.isTerminal()) {
+        // A terminal run cannot accept or buffer new signals, including signals
+        // arriving after a waiting node has timed out.
+        if (status.isTerminal()) {
+            return false;
+        }
+
+        if (signal.targetNodeId() != null) {
             NodeExecution target = nodeExecutions.get(signal.targetNodeId());
             if (target != null && target.getStatus() == NodeExecutionStatus.WAITING) {
                 // finishes the waiting node with the signal's payload as its output; the run is not suspended
