@@ -71,11 +71,11 @@ persistence and atomic ownership checks are implemented.
 
 ## Redis streaming keyspace v2 design
 
-`RedisGrpcTaskStreamKeyspace` defines the Redis v2 layout. It places the executor
-inbox stream, task owner, stream message ID, assignment envelope, and executor
-in-flight index under one task-derived Redis hash tag. Lifecycle Lua scripts can
-therefore validate ownership and mutate these records atomically without
-crossing Redis Cluster hash slots.
+`RedisGrpcTaskStreamKeyspace` defines the next Redis broker layout. It places
+the executor inbox stream, task owner, stream message ID, assignment metadata,
+and executor in-flight index under one task-derived Redis hash tag. The
+assignment and lifecycle Lua scripts can therefore validate ownership and
+mutate these records atomically without crossing Redis Cluster hash slots.
 
 The partition is derived deterministically from the task ID and a configured
 partition count. The count is a persistent layout parameter: changing it in

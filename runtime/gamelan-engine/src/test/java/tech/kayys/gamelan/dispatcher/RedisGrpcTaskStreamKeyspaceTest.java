@@ -18,6 +18,7 @@ class RedisGrpcTaskStreamKeyspaceTest {
         assertTrue(keys.streamKey().contains(tag));
         assertTrue(keys.ownerKey().contains(tag));
         assertTrue(keys.messageKey().contains(tag));
+        assertTrue(keys.assignmentKey().contains(tag));
         assertTrue(keys.inFlightKey().contains(tag));
         assertTrue(keys.hashTag().matches("p[0-9]+"));
     }
@@ -77,6 +78,7 @@ class RedisGrpcTaskStreamKeyspaceTest {
 
         assertTrue(RedisGrpcTaskStreamKeyspace.taskOwnerKey("task:{x}", partition).contains(tag));
         assertTrue(RedisGrpcTaskStreamKeyspace.taskMessageKey("task:{x}", partition).contains(tag));
+        assertTrue(RedisGrpcTaskStreamKeyspace.taskAssignmentKey("task:{x}", partition).contains(tag));
         assertTrue(RedisGrpcTaskStreamKeyspace.executorStreamKey("executor", partition).contains(tag));
         assertTrue(RedisGrpcTaskStreamKeyspace.executorInFlightKey("executor", partition).contains(tag));
     }
@@ -99,6 +101,7 @@ class RedisGrpcTaskStreamKeyspaceTest {
                         "gamelan:{p1}:stream",
                         "gamelan:{p2}:owner",
                         "gamelan:{p1}:message",
+                        "gamelan:{p1}:assignment",
                         "gamelan:{p1}:in-flight"));
     }
 }

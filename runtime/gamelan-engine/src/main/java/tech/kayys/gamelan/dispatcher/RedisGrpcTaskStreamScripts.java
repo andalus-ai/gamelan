@@ -31,6 +31,7 @@ final class RedisGrpcTaskStreamScripts {
             DispatchContext context,
             String taskId) {
         Objects.requireNonNull(keyspace, "keyspace cannot be null");
+        Objects.requireNonNull(context, "context cannot be null");
         if (serializedPayload == null || serializedPayload.isEmpty()) {
             throw new IllegalArgumentException("serializedPayload cannot be empty");
         }
