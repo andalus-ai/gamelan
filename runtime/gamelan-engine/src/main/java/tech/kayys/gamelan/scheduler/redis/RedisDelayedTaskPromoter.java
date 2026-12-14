@@ -63,7 +63,7 @@ public class RedisDelayedTaskPromoter {
     private final AtomicBoolean stopping = new AtomicBoolean();
     private final AtomicReference<Cancellable> activePromotion = new AtomicReference<>();
     private volatile ScheduledExecutorService scheduler;
-    private volatile RedisTaskQueueKeyspace keyspace;
+    volatile RedisTaskQueueKeyspace keyspace; // package-private for the promoter tests
 
     @PostConstruct
     void start() {
@@ -99,7 +99,7 @@ public class RedisDelayedTaskPromoter {
                 queueName, interval, batchSize);
     }
 
-    private void triggerPromotion() {
+    void triggerPromotion() { // package-private for the promoter tests
         if (!enabled || stopping.get() || !promotionInProgress.compareAndSet(false, true)) {
             return;
         }
