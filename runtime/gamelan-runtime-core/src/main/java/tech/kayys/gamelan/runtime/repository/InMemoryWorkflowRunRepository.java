@@ -145,7 +145,7 @@ public class InMemoryWorkflowRunRepository implements WorkflowRunRepository {
                 .skip((long) safePage * safeSize)
                 .limit(safeSize)
                 .flatMap(run -> DueNodeWait.fromExecutions(
-                        tenantId, run.getId(), run.getNodeExecutions(), now).stream())
+                        tenantId, run.getId(), run.getAllNodeExecutions(), now).stream())
                 .toList();
         return Uni.createFrom().item(dueWaits);
     }
