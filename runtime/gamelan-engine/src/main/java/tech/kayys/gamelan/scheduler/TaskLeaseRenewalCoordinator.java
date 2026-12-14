@@ -96,6 +96,26 @@ public class TaskLeaseRenewalCoordinator {
         });
     }
 
+    /** Whether lease renewal is switched on (status output of {@code TaskWorker}). */
+    public boolean isEnabled() {
+        return leaseRenewalEnabled;
+    }
+
+    /** The dispatch timeout in effect: the configured one, or the default when it is unset, zero or negative. */
+    public Duration dispatchTimeoutValue() {
+        return positiveDuration(dispatchTimeout, DEFAULT_DISPATCH_TIMEOUT);
+    }
+
+    /** The renewal interval in effect: the configured one, or the default when it is unset, zero or negative. */
+    public Duration renewalInterval() {
+        return positiveDuration(leaseRenewalInterval, DEFAULT_INTERVAL);
+    }
+
+    /** The renewal duration in effect: the configured one, or the default when it is unset, zero or negative. */
+    public Duration renewalDuration() {
+        return effectiveRenewalDuration();
+    }
+
     public boolean isSchedulerRunning() {
         ScheduledExecutorService current = scheduler;
         return current != null && !current.isShutdown();
