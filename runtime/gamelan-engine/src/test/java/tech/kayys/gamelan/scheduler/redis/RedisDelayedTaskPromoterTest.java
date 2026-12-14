@@ -2,8 +2,8 @@ package tech.kayys.gamelan.scheduler.redis;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -51,7 +51,7 @@ class RedisDelayedTaskPromoterTest {
         CountDownLatch promotionStarted = new CountDownLatch(1);
         AtomicBoolean cancelled = new AtomicBoolean();
         RedisAPI redisApi = mock(RedisAPI.class);
-        when(redisApi.eval(anyString())).thenReturn(
+        when(redisApi.eval(anyList())).thenReturn(
                 Uni.createFrom().<Response>emitter(emitter -> {
                     promotionStarted.countDown();
                     emitter.onTermination(() -> cancelled.set(true));
@@ -69,32 +69,49 @@ class RedisDelayedTaskPromoterTest {
     }
 
     @Test
-    void stopCancelsAnInFlightRedisPromotion() {
+    void stopCancelsAnInFlightRedisPromotion() throws Exception {
+        CountDownLatch promotionStarted = new CountDownLatch(1);
         AtomicBoolean cancelled = new AtomicBoolean();
         RedisAPI redisApi = mock(RedisAPI.class);
-        when(redisApi.eval(anyString())).thenReturn(
-                Uni.createFrom().<Response>emitter(emitter ->
-                        emitter.onTermination(() -> cancelled.set(true))));
+        when(redisApi.eval(anyList())).thenReturn(
+                Uni.createFrom().<Response>emitter(emitter -> {
+                    promotionStarted.countDown();
+                    emitter.onTermination(() -> cancelled.set(true));
+                }));
 
         RedisDelayedTaskPromoter promoter = configuredPromoter(redisApi);
-        promoter.triggerPromotion();
+        promoter.promotionInterval = Duration.ofHours(1);
+        promoter.start();
+
+        assertTrue(promotionStarted.await(5, TimeUnit.SECONDS),
+                "startup should begin a Redis promotion");
         promoter.stop();
 
         assertTrue(cancelled.get(), "shutdown must cancel the active Redis subscription");
     }
 
     @Test
-    void synchronousRedisFailureReleasesTheSingleFlightGuard() {
+    void synchronousRedisFailureReleasesTheSingleFlightGuard() throws Exception {
+        CountDownLatch attempts = new CountDownLatch(2);
         RedisAPI redisApi = mock(RedisAPI.class);
-        when(redisApi.eval(anyString())).thenThrow(new IllegalStateException("client unavailable"));
+        when(redisApi.eval(anyList())).thenAnswer(invocation -> {
+            attempts.countDown();
+            throw new IllegalStateException("client unavailable");
+        });
         RedisDelayedTaskPromotionMetrics metrics = mock(RedisDelayedTaskPromotionMetrics.class);
         RedisDelayedTaskPromoter promoter = configuredPromoter(redisApi);
         promoter.metrics = metrics;
+        promoter.promotionInterval = Duration.ofMillis(10);
+        promoter.start();
 
-        promoter.triggerPromotion();
-        promoter.triggerPromotion();
+        try {
+            assertTrue(attempts.await(5, TimeUnit.SECONDS),
+                    "the promoter should release its single-flight guard after failure");
+        } finally {
+            promoter.stop();
+        }
 
-        verify(redisApi, times(2)).eval(anyString());
+        verify(redisApi, times(2)).eval(anyList());
         verify(metrics, times(2)).recordFailure(anyLong());
     }
 
@@ -107,7 +124,6 @@ class RedisDelayedTaskPromoterTest {
         promoter.promotionBatchSize = 10;
         promoter.keyspaceVersion = "v2";
         promoter.queueName = "lifecycle-test";
-        promoter.keyspace = RedisTaskQueueKeyspace.resolve("v2", "lifecycle-test", null);
         return promoter;
     }
 }
