@@ -7,21 +7,20 @@ if redis.call('GET', KEYS[1]) ~= ARGV[1] then
     return redis.error_reply('stream task owner mismatch')
 end
 
-local assignment = redis.call('HMGET', KEYS[2], 'executorId', 'leaseId', 'fencingToken')
-if not assignment[1] or not assignment[2] or not assignment[3] then
+local assignment = redis.call('HMGET', KEYS[2],
+    'executorId', 'leaseId', 'fencingToken', 'taskId')
+if not assignment[1] or not assignment[2] or not assignment[3] or not assignment[4] then
     return redis.error_reply('stream task assignment envelope is missing')
 end
 if assignment[1] ~= ARGV[1]
         or assignment[2] ~= ARGV[2]
-        or assignment[3] ~= ARGV[3] then
+        or assignment[3] ~= ARGV[3]
+        or assignment[4] ~= ARGV[5] then
     return redis.error_reply('stream task assignment context mismatch')
 end
 
 if not string.match(ARGV[4], '^%d+$') then
     return redis.error_reply('acknowledgement timestamp must be a non-negative integer')
-end
-if not ARGV[5] or ARGV[5] == '' then
-    return redis.error_reply('task id is required')
 end
 
 redis.call('ZADD', KEYS[3], ARGV[4], ARGV[5])

@@ -44,6 +44,7 @@ class RedisGrpcTaskStreamAssignmentIntegrationTest {
         assertEquals("lease-42", redis("HGET", keyspace.assignmentKey(), "leaseId").trim());
         assertEquals(FENCING_TOKEN, redis("HGET", keyspace.assignmentKey(), "fencingToken").trim());
         assertEquals(messageId, redis("HGET", keyspace.assignmentKey(), "messageId").trim());
+        assertEquals(TASK_ID, redis("HGET", keyspace.assignmentKey(), "taskId").trim());
     }
 
     @Test
@@ -57,6 +58,7 @@ class RedisGrpcTaskStreamAssignmentIntegrationTest {
         assertEquals("1", redis("XLEN", keyspace.streamKey()).trim());
         assertEquals("lease-42", redis("HGET", keyspace.assignmentKey(), "leaseId").trim());
         assertEquals(FENCING_TOKEN, redis("HGET", keyspace.assignmentKey(), "fencingToken").trim());
+        assertEquals(TASK_ID, redis("HGET", keyspace.assignmentKey(), "taskId").trim());
     }
 
     @Test
@@ -79,7 +81,8 @@ class RedisGrpcTaskStreamAssignmentIntegrationTest {
                 payload,
                 executor,
                 leaseId,
-                fencingToken).trim();
+                fencingToken,
+                TASK_ID).trim();
     }
 
     private static String redis(String... args) throws IOException, InterruptedException {
