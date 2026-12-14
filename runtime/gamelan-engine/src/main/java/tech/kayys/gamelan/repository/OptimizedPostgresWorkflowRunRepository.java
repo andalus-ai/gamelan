@@ -31,6 +31,7 @@ import tech.kayys.gamelan.engine.execution.BearerTokenHash;
 import tech.kayys.gamelan.engine.execution.ExecutionToken;
 import tech.kayys.gamelan.engine.execution.ExecutionTokenHash;
 import tech.kayys.gamelan.engine.repository.WorkflowDefinitionRepository;
+import tech.kayys.gamelan.engine.repository.DueNodeWait;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRepository;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRecoveryCursor;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRecoveryPage;
@@ -350,6 +351,27 @@ public class OptimizedPostgresWorkflowRunRepository implements WorkflowRunReposi
                                                 .list();
                 return page.flatMap(this::toDomains)
                                 .map(runs -> WorkflowRunRecoveryPage.keyset(runs, safeSize));
+        }
+
+        @Override
+        public Uni<List<DueNodeWait>> queryDueNodeWaits(TenantId tenantId, Instant now, int page, int size) {
+                if (tenantId == null || now == null) {
+                        return Uni.createFrom().failure(
+                                        new IllegalArgumentException("Tenant and current time are required"));
+                }
+                int safePage = Math.max(0, page);
+                int safeSize = size > 0 ? size : 100;
+                return find("tenantId = ?1 and status in ?2 order by runId",
+                                tenantId.value(), RunStatus.activeStatuses())
+                                .page(safePage, safeSize)
+                                .list()
+                                .map(entities -> entities.stream()
+                                                .flatMap(entity -> DueNodeWait.fromSnapshots(
+                                                                tenantId,
+                                                                WorkflowRunId.of(entity.getRunId()),
+                                                                entity.getNodeExecutions(),
+                                                                now).stream())
+                                                .toList());
         }
 
         @Override
