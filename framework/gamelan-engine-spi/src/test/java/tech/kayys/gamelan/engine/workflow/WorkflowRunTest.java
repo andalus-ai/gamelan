@@ -169,6 +169,58 @@ class WorkflowRunTest {
     }
 
     @Test
+    void expireWaitingNode_requiresAnElapsedDeadlineAndMatchingAttempt() {
+        NodeDefinition ask = node("ask");
+        WorkflowRun run = WorkflowRun.create(
+                TENANT, workflow("wait-expiry-guards", List.of(ask), Map.of(), CompensationPolicy.disabled()), Map.of());
+        Instant deadline = Instant.parse("2026-12-14T10:00:00Z");
+
+        run.start();
+        run.startNode(ask.id(), 1);
+        run.waitNode(ask.id(), 1, deadline);
+
+        assertFalse(run.expireWaitingNode(ask.id(), 1, deadline.minusNanos(1)));
+        assertFalse(run.expireWaitingNode(ask.id(), 2, deadline));
+        assertEquals(NodeExecutionStatus.WAITING, run.getNodeExecution(ask.id()).getStatus());
+
+        assertTrue(run.expireWaitingNode(ask.id(), 1, deadline));
+        assertEquals(NodeExecutionStatus.FAILED, run.getNodeExecution(ask.id()).getStatus());
+        assertEquals(WorkflowRun.NODE_WAIT_TIMEOUT, run.getNodeExecution(ask.id()).getLastError().code());
+        assertFalse(run.expireWaitingNode(ask.id(), 1, deadline.plusSeconds(1)));
+    }
+
+    @Test
+    void expireWaitingNode_timeoutAndSignalAreMutuallyExclusiveAndTimeoutReplays() {
+        NodeDefinition signalFirstNode = node("signal-first");
+        WorkflowDefinition signalFirstDefinition = workflow(
+                "wait-signal-first", List.of(signalFirstNode), Map.of(), CompensationPolicy.disabled());
+        WorkflowRun signalFirst = WorkflowRun.create(TENANT, signalFirstDefinition, Map.of());
+        Instant deadline = Instant.parse("2026-12-14T10:00:00Z");
+        signalFirst.start();
+        signalFirst.startNode(signalFirstNode.id(), 1);
+        signalFirst.waitNode(signalFirstNode.id(), 1, deadline);
+        assertTrue(signalFirst.applySignal(new Signal("approved", signalFirstNode.id(), Map.of(), deadline)));
+        assertFalse(signalFirst.expireWaitingNode(signalFirstNode.id(), 1, deadline));
+
+        NodeDefinition timeoutFirstNode = node("timeout-first");
+        WorkflowDefinition timeoutFirstDefinition = workflow(
+                "wait-timeout-first", List.of(timeoutFirstNode), Map.of(), CompensationPolicy.disabled());
+        WorkflowRun timeoutFirst = WorkflowRun.create(TENANT, timeoutFirstDefinition, Map.of());
+        timeoutFirst.start();
+        timeoutFirst.startNode(timeoutFirstNode.id(), 1);
+        timeoutFirst.waitNode(timeoutFirstNode.id(), 1, deadline);
+        assertTrue(timeoutFirst.expireWaitingNode(timeoutFirstNode.id(), 1, deadline));
+        assertFalse(timeoutFirst.applySignal(new Signal("late", timeoutFirstNode.id(), Map.of(), deadline)));
+
+        WorkflowRun replayed = WorkflowRun.fromEvents(
+                timeoutFirst.id(), TENANT, timeoutFirstDefinition,
+                List.copyOf(timeoutFirst.getUncommittedEvents()));
+        assertEquals(NodeExecutionStatus.FAILED, replayed.getNodeExecution(timeoutFirstNode.id()).getStatus());
+        assertEquals(WorkflowRun.NODE_WAIT_TIMEOUT,
+                replayed.getNodeExecution(timeoutFirstNode.id()).getLastError().code());
+    }
+
+    @Test
     void waitNode_persistsAbsoluteDeadlineInEventAndRestoresIt() {
         NodeDefinition ask = node("ask");
         WorkflowDefinition definition = workflow(
