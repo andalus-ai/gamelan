@@ -39,6 +39,7 @@ import tech.kayys.gamelan.engine.workflow.WorkflowDefinitionId;
 import tech.kayys.gamelan.engine.workflow.WorkflowRun;
 import tech.kayys.gamelan.engine.workflow.WorkflowRunId;
 import tech.kayys.gamelan.engine.workflow.WorkflowRunSnapshot;
+import tech.kayys.gamelan.engine.repository.DueNodeWait;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRepository;
 
 @ApplicationScoped
@@ -192,6 +193,27 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
                                                 .list();
                 return page.flatMap(this::toDomains)
                                 .map(runs -> WorkflowRunRecoveryPage.keyset(runs, safeSize));
+        }
+
+        @Override
+        public Uni<List<DueNodeWait>> queryDueNodeWaits(TenantId tenantId, Instant now, int page, int size) {
+                if (tenantId == null || now == null) {
+                        return Uni.createFrom().failure(
+                                        new IllegalArgumentException("Tenant and current time are required"));
+                }
+                int safePage = Math.max(0, page);
+                int safeSize = size > 0 ? size : 100;
+                return find("tenantId = ?1 and status in ?2 order by runId",
+                                tenantId.value(), RunStatus.activeStatuses())
+                                .page(safePage, safeSize)
+                                .list()
+                                .map(entities -> entities.stream()
+                                                .flatMap(entity -> DueNodeWait.fromSnapshots(
+                                                                tenantId,
+                                                                WorkflowRunId.of(entity.getRunId()),
+                                                                entity.getNodeExecutions(),
+                                                                now).stream())
+                                                .toList());
         }
 
         @Override
