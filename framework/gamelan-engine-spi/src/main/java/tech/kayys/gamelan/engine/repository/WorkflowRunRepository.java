@@ -1,5 +1,6 @@
 package tech.kayys.gamelan.engine.repository;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Objects;
@@ -91,6 +92,19 @@ public interface WorkflowRunRepository {
         int safeSize = size > 0 ? size : 100;
         return queryActiveRunsForRecovery(safeCursor.page(), safeSize)
                 .map(runs -> WorkflowRunRecoveryPage.offset(runs, safeCursor, safeSize));
+    }
+
+    /**
+     * Finds due wait candidates for one tenant from a bounded page of active runs.
+     *
+     * <p>The page is over runs, not individual nodes. Returned rows are advisory
+     * candidates only; callers must revalidate under {@link #withLock} before
+     * expiring a wait. Implementations that do not support deadline scans remain
+     * source-compatible and opt out by returning an empty list.</p>
+     */
+    default Uni<List<DueNodeWait>> queryDueNodeWaits(
+            TenantId tenantId, Instant now, int page, int size) {
+        return Uni.createFrom().item(List.of());
     }
 
     Uni<Long> countActiveRuns(TenantId tenantId);
