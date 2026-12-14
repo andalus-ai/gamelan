@@ -7,7 +7,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+import tech.kayys.gamelan.engine.node.NodeExecution;
 import tech.kayys.gamelan.engine.node.NodeExecutionSnapshot;
+import tech.kayys.gamelan.engine.node.NodeExecutionStatus;
 import tech.kayys.gamelan.engine.node.NodeId;
 import tech.kayys.gamelan.engine.tenant.TenantId;
 import tech.kayys.gamelan.engine.workflow.WorkflowRunId;
@@ -63,4 +65,37 @@ public record DueNodeWait(
         due.sort(Comparator.comparing(wait -> wait.nodeId().value()));
         return List.copyOf(due);
     }
+    /**
+     * Discovers due waits directly from the live aggregate representation.
+     * The returned values remain advisory; callers must revalidate under the run lock.
+     */
+    public static List<DueNodeWait> fromExecutions(
+            TenantId tenantId,
+            WorkflowRunId runId,
+            Map<NodeId, NodeExecution> executions,
+            Instant now) {
+        Objects.requireNonNull(now, "Current time cannot be null");
+        if (executions == null || executions.isEmpty()) {
+            return List.of();
+        }
+
+        List<DueNodeWait> due = new ArrayList<>();
+        for (NodeExecution execution : executions.values()) {
+            if (execution == null
+                    || execution.getStatus() != NodeExecutionStatus.WAITING
+                    || execution.getWaitDeadlineAt() == null
+                    || execution.getWaitDeadlineAt().isAfter(now)) {
+                continue;
+            }
+            due.add(new DueNodeWait(
+                    tenantId,
+                    runId,
+                    execution.getNodeId(),
+                    execution.getAttempt(),
+                    execution.getWaitDeadlineAt()));
+        }
+        due.sort(Comparator.comparing(wait -> wait.nodeId().value()));
+        return List.copyOf(due);
+    }
+
 }

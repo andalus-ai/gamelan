@@ -138,15 +138,16 @@ public class InMemoryWorkflowRunRepository implements WorkflowRunRepository {
         Objects.requireNonNull(now, "Current time cannot be null");
         int safePage = Math.max(0, page);
         int safeSize = size > 0 ? size : 100;
-        return Uni.createFrom().item(runs.values().stream()
+        List<DueNodeWait> dueWaits = runs.values().stream()
                 .filter(run -> tenantId.equals(run.getTenantId()))
                 .filter(run -> run.getStatus() != null && run.getStatus().isActive())
                 .sorted(Comparator.comparing(run -> run.getId().value()))
                 .skip((long) safePage * safeSize)
                 .limit(safeSize)
-                .flatMap(run -> DueNodeWait.fromSnapshots(
-                        tenantId, run.getId(), run.createSnapshot().nodeExecutions(), now).stream())
-                .toList());
+                .flatMap(run -> DueNodeWait.fromExecutions(
+                        tenantId, run.getId(), run.getAllNodeExecutions(), now).stream())
+                .toList();
+        return Uni.createFrom().item(dueWaits);
     }
 
     @Override
