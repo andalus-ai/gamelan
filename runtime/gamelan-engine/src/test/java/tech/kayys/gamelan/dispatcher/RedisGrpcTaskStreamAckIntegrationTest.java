@@ -91,7 +91,7 @@ class RedisGrpcTaskStreamAckIntegrationTest {
 
     private static String redis(String... args) throws IOException, InterruptedException {
         String[] safeArgs = args;
-        if (args.length > 2 && "EVAL".equals(args[0]) && args[2].startsWith("--")) {
+        if (args.length > 1 && "EVAL".equals(args[0]) && args[1].startsWith("--")) {
             safeArgs = args.clone();
             safeArgs[2] = "\n" + safeArgs[2];
         }

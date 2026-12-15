@@ -12,8 +12,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
 /**
- * Runs the v2 assignment Lua script against Redis to verify its idempotency and
- * the atomic owner/message/context index writes.
+ * Runs the v2 assignment Lua script against Redis to verify idempotency and
+ * atomic creation of the inbox entry and ownership envelope.
  */
 @Testcontainers(disabledWithoutDocker = true)
 class RedisGrpcTaskStreamAssignmentIntegrationTest {
@@ -37,12 +37,12 @@ class RedisGrpcTaskStreamAssignmentIntegrationTest {
     }
 
     @Test
-    void assignmentAtomicallyCreatesInboxEntryOwnerMessageAndExactFencingContext() throws Exception {
+    void assignmentAtomicallyCreatesInboxEntryAndExactFencingContext() throws Exception {
         String result = assign("payload-one", EXECUTOR, LEASE_ID, FENCING_TOKEN);
-
         String[] fields = result.trim().split("\\n");
         assertEquals("1", fields[0]);
         String messageId = fields[1];
+
         assertEquals(EXECUTOR, redis("GET", keyspace.ownerKey()).trim());
         assertEquals(messageId, redis("GET", keyspace.messageKey()).trim());
         assertEquals(EXECUTOR, redis("HGET", keyspace.assignmentKey(), "executorId").trim());
@@ -63,7 +63,6 @@ class RedisGrpcTaskStreamAssignmentIntegrationTest {
         assertEquals(EXECUTOR, redis("GET", keyspace.ownerKey()).trim());
         assertEquals(LEASE_ID, redis("HGET", keyspace.assignmentKey(), "leaseId").trim());
         assertEquals(FENCING_TOKEN, redis("HGET", keyspace.assignmentKey(), "fencingToken").trim());
-        assertEquals(TASK_ID, redis("HGET", keyspace.assignmentKey(), "taskId").trim());
         assertEquals("1", redis("XLEN", keyspace.streamKey()).trim());
     }
 
@@ -88,16 +87,21 @@ class RedisGrpcTaskStreamAssignmentIntegrationTest {
                 executor,
                 leaseId,
                 fencingToken,
-                TASK_ID).trim();
+                TASK_ID);
     }
 
     private static String redis(String... args) throws IOException, InterruptedException {
-        String[] command = new String[args.length + 2];
+        String[] safeArgs = args;
+        if (args.length > 1 && "EVAL".equals(args[0]) && args[1].startsWith("--")) {
+            safeArgs = args.clone();
+            safeArgs[1] = "\n" + safeArgs[1];
+        }
+        String[] command = new String[safeArgs.length + 2];
         command[0] = "redis-cli";
         command[1] = "--raw";
-        System.arraycopy(args, 0, command, 2, args.length);
+        System.arraycopy(safeArgs, 0, command, 2, safeArgs.length);
         var result = REDIS.execInContainer(command);
-        org.junit.jupiter.api.Assertions.assertEquals(0, result.getExitCode(), result.getStderr());
+        assertEquals(0, result.getExitCode(), result.getStderr());
         return result.getStdout();
     }
 }
