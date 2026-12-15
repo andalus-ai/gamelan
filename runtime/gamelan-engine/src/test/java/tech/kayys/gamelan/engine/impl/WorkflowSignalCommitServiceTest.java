@@ -22,6 +22,8 @@ import org.mockito.InOrder;
 import io.smallrye.mutiny.Uni;
 import tech.kayys.gamelan.engine.execution.ExecutionHistoryRepository;
 import tech.kayys.gamelan.engine.node.NodeDefinition;
+import tech.kayys.gamelan.engine.ExecutionEventTypes;
+import tech.kayys.gamelan.engine.node.NodeExecutionStatus;
 import tech.kayys.gamelan.engine.node.NodeId;
 import tech.kayys.gamelan.engine.node.NodeType;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRepository;
@@ -74,6 +76,39 @@ class WorkflowSignalCommitServiceTest {
                 metadata);
         inOrder.verify(runRepository).update(run);
         inOrder.verify(historyRepository).markExternalSignalProcessed(run.getId(), TENANT, idempotencyKey);
+    }
+
+    @Test
+    void commitAcceptedSignal_recordsTheCompletionOfAWaitingNodeInTheHistory() {
+        WorkflowRunRepository runRepository = mock(WorkflowRunRepository.class);
+        ExecutionHistoryRepository historyRepository = mock(ExecutionHistoryRepository.class);
+        WorkflowSignalCommitService service = new WorkflowSignalCommitService(runRepository, historyRepository);
+        WorkflowRun run = WorkflowRun.create(TENANT, workflow(), Map.of());
+        run.start();
+        run.startNode(NODE_ID, 1);
+        run.waitNode(NODE_ID, 1);
+        run.markEventsAsCommitted();
+        Signal signal = signal();
+        Map<String, Object> metadata = metadata();
+        String idempotencyKey = "signal-1";
+
+        when(historyRepository.appendSignalReceivedAudit(run.getId(), TENANT, idempotencyKey, signal.name(), metadata))
+                .thenReturn(Uni.createFrom().item(true));
+        when(runRepository.update(run)).thenReturn(Uni.createFrom().item(run));
+        when(historyRepository.append(any(), any(), any(), any(), any())).thenReturn(Uni.createFrom().voidItem());
+        when(historyRepository.markExternalSignalProcessed(run.getId(), TENANT, idempotencyKey))
+                .thenReturn(Uni.createFrom().item(true));
+
+        service.commitAcceptedSignal(run, run.getId(), TENANT, signal, idempotencyKey, metadata).await().indefinitely();
+
+        assertEquals(NodeExecutionStatus.COMPLETED, run.getNodeExecution(NODE_ID).getStatus());
+        verify(historyRepository).append(
+                run.getId(),
+                TENANT,
+                ExecutionEventTypes.NODE_COMPLETED,
+                "Node completed by signal",
+                Map.of("nodeId", NODE_ID.value(), "attempt", 1, "success", true, "status", "COMPLETED",
+                        "acceptance", "SIGNAL", "signal", signal.name()));
     }
 
     @Test
