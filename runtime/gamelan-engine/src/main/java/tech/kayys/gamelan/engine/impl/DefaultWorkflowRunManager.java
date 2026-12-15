@@ -1216,11 +1216,14 @@ public class DefaultWorkflowRunManager implements tech.kayys.gamelan.engine.work
                         metadata.put("errorMessage", result.error().message());
                 }
 
+                boolean waiting = result.status() == NodeExecutionStatus.WAITING;
                 return historyRepository.append(
                                 runId,
                                 tenantId,
-                                success ? ExecutionEventTypes.NODE_COMPLETED : ExecutionEventTypes.NODE_FAILED,
-                                success ? "Node completed" : "Node failed",
+                                success ? ExecutionEventTypes.NODE_COMPLETED
+                                                : waiting ? ExecutionEventTypes.NODE_WAITING
+                                                                : ExecutionEventTypes.NODE_FAILED,
+                                success ? "Node completed" : waiting ? "Node waiting" : "Node failed",
                                 metadata);
         }
 

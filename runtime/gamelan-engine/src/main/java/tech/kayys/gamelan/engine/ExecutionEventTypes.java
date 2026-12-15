@@ -10,6 +10,7 @@ public final class ExecutionEventTypes {
     public static final String RUN_FAILED = "RUN_FAILED";
     public static final String NODE_COMPLETED = "NODE_COMPLETED";
     public static final String NODE_FAILED = "NODE_FAILED";
+    public static final String NODE_WAITING = "NODE_WAITING";
     public static final String NODE_RESULT_IGNORED = "NODE_RESULT_IGNORED";
     public static final String SIGNAL_RECEIVED = "SIGNAL_RECEIVED";
     public static final String SIGNAL_IGNORED = "SIGNAL_IGNORED";
