@@ -7,6 +7,8 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class RedisGrpcTaskStreamRecoveryPolicyTest {
+    private record Pending(String id) { }
+
     @Test void boundsRecoveryBatchByCapacityAndConfiguredMaximum() {
         assertEquals(0, RedisGrpcTaskStreamRecoveryPolicy.batchSize(0, 100));
         assertEquals(0, RedisGrpcTaskStreamRecoveryPolicy.batchSize(-1, 100));
@@ -22,18 +24,20 @@ class RedisGrpcTaskStreamRecoveryPolicyTest {
     }
 
     @Test void activeAckLeaseSuppressesReclaimAtAndAfterCutoff() {
-        List<String> pending = List.of("old", "boundary", "active", "unknown");
+        List<Pending> pending = List.of(
+                new Pending("old"), new Pending("boundary"),
+                new Pending("active"), new Pending("unknown"));
         Map<String, Double> scores = Map.of("old", 99.0, "boundary", 100.0, "active", 101.0);
-        assertEquals(List.of("old", "unknown"),
+        assertEquals(List.of(new Pending("old"), new Pending("unknown")),
                 RedisGrpcTaskStreamRecoveryPolicy.excludeActiveAckLeases(
-                        pending, value -> value, scores, 100.0));
+                        pending, Pending::id, scores, 100.0));
     }
 
     @Test void missingLeaseMetadataRemainsRecoverable() {
-        List<String> pending = Arrays.asList("known", null, "missing");
+        List<Pending> pending = List.of(new Pending("known"), new Pending(null), new Pending("missing"));
         assertEquals(pending,
                 RedisGrpcTaskStreamRecoveryPolicy.excludeActiveAckLeases(
-                        pending, value -> value, Map.of("known", 50.0), 100.0));
+                        pending, Pending::id, Map.of("known", 50.0), 100.0));
     }
 
     @Test void distinctTaskIdsPreserveFirstSeenOrder() {
