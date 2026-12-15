@@ -94,7 +94,7 @@ class RedisGrpcTaskStreamAssignmentIntegrationTest {
         String[] safeArgs = args;
         if (args.length > 1 && "EVAL".equals(args[0]) && args[1].startsWith("--")) {
             safeArgs = args.clone();
-            safeArgs[1] = "\\n" + safeArgs[1];
+            safeArgs[1] = "\n" + safeArgs[1];
         }
         String[] command = new String[safeArgs.length + 2];
         command[0] = "redis-cli";
