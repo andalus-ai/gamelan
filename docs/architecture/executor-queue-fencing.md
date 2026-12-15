@@ -155,3 +155,19 @@ unit-testable without coupling them to Mutiny or Quarkus. It is not yet wired
 into `RedisGrpcTaskStreamBroker`: production migration still requires
 partition-aware pending-entry recovery, lease reclaim with ownership fencing,
 and cancellation/backpressure integration as one end-to-end consumer lifecycle.
+
+
+### Partition poll-cycle orchestration
+
+`RedisGrpcTaskStreamPartitionPollCycle` executes the planner's bounded partition
+selection concurrently through an injected asynchronous poll function. Results
+are returned in planner order and each partition result is checked against its
+assigned capacity. A poller that returns more work than its budget fails the
+cycle; the coordinator never truncates a result and silently loses task
+references.
+
+The poll-cycle abstraction deliberately does not implement Redis operations.
+The production adapter must supply group initialization, pending-entry recovery,
+ownership/fencing validation, and bounded stream reads. It also remains
+responsible for propagating cancellation to its Redis operations. The abstraction
+does not make the v2 broker active and must not be treated as a complete consumer.
