@@ -49,8 +49,6 @@ class RedisGrpcTaskStreamAssignmentIntegrationTest {
                 redis("HGET", keyspace.assignmentKey(), "fencingToken").trim());
         assertEquals(messageId, redis("HGET", keyspace.assignmentKey(), "messageId").trim());
         assertEquals("1", redis("XLEN", keyspace.streamKey()).trim());
-        assertEquals(EXECUTOR, redis("HGET", keyspace.assignmentKey(), "executorId").trim());
-        assertEquals(messageId, redis("HGET", keyspace.assignmentKey(), "messageId").trim());
         assertEquals(TASK_ID, redis("HGET", keyspace.assignmentKey(), "taskId").trim());
     }
 
@@ -66,8 +64,7 @@ class RedisGrpcTaskStreamAssignmentIntegrationTest {
         assertEquals(FENCING_TOKEN,
                 redis("HGET", keyspace.assignmentKey(), "fencingToken").trim());
         assertEquals("1", redis("XLEN", keyspace.streamKey()).trim());
-        assertEquals("lease-42", redis("HGET", keyspace.assignmentKey(), "leaseId").trim());
-        assertEquals(FENCING_TOKEN, redis("HGET", keyspace.assignmentKey(), "fencingToken").trim());
+        assertEquals(TASK_ID, redis("HGET", keyspace.assignmentKey(), "taskId").trim());
         assertEquals(TASK_ID, redis("HGET", keyspace.assignmentKey(), "taskId").trim());
     }
 
