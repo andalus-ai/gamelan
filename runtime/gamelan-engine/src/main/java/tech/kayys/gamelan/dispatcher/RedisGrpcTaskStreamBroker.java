@@ -1,7 +1,6 @@
 package tech.kayys.gamelan.dispatcher;
 
 import java.time.Duration;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -200,7 +199,7 @@ public class RedisGrpcTaskStreamBroker implements GrpcTaskStreamBroker {
             String consumerName,
             int capacity) {
 
-        int batchSize = Math.max(1, Math.min(capacity, Math.max(1, reclaimBatchSize)));
+        int batchSize = RedisGrpcTaskStreamRecoveryPolicy.batchSize(capacity, reclaimBatchSize);
         return redis.stream(String.class, String.class, NodeExecutionTask.class)
                 .xautoclaim(streamKey, GROUP_NAME, consumerName, safeReclaimIdleTimeout(), "0-0", batchSize)
                 .map(ClaimedMessages::getMessages)
@@ -276,11 +275,8 @@ public class RedisGrpcTaskStreamBroker implements GrpcTaskStreamBroker {
             return Uni.createFrom().item(List.of());
         }
 
-        List<String> taskIds = messages.stream()
-                .map(this::taskId)
-                .filter(Objects::nonNull)
-                .distinct()
-                .toList();
+        List<String> taskIds = RedisGrpcTaskStreamRecoveryPolicy.distinctTaskIds(
+                messages.stream().map(this::taskId).toList());
         if (taskIds.isEmpty()) {
             return Uni.createFrom().item(messages);
         }
@@ -296,39 +292,18 @@ public class RedisGrpcTaskStreamBroker implements GrpcTaskStreamBroker {
             Map<String, Double> taskScores,
             double activeAfter) {
 
-        return messages.stream()
-                .filter(message -> !hasActiveAckLease(message, taskScores, activeAfter))
-                .toList();
-    }
-
-    private boolean hasActiveAckLease(
-            StreamMessage<String, String, NodeExecutionTask> message,
-            Map<String, Double> taskScores,
-            double activeAfter) {
-
-        String taskId = taskId(message);
-        if (taskId == null) {
-            return false;
+        List<StreamMessage<String, String, NodeExecutionTask>> eligible =
+                RedisGrpcTaskStreamRecoveryPolicy.excludeActiveAckLeases(
+                        messages, this::taskId, taskScores, activeAfter);
+        if (eligible.size() != messages.size()) {
+            LOG.debug("Skipped {} reclaimed gRPC stream tasks with active ACK leases",
+                    messages.size() - eligible.size());
         }
-
-        Double score = taskScores != null ? taskScores.get(taskId) : null;
-        if (score == null || score < activeAfter) {
-            return false;
-        }
-
-        LOG.debug("Skipped Redis reclaimed gRPC stream task {}; ACK lease is still active", taskId);
-        return true;
+        return eligible;
     }
 
     private Map<String, Double> taskScoreMap(List<String> taskIds, List<Double> scores) {
-        Map<String, Double> taskScores = new HashMap<>();
-        for (int i = 0; i < taskIds.size(); i++) {
-            Double score = scores != null && i < scores.size() ? scores.get(i) : null;
-            if (score != null) {
-                taskScores.put(taskIds.get(i), score);
-            }
-        }
-        return taskScores;
+        return RedisGrpcTaskStreamRecoveryPolicy.scoreMap(taskIds, scores);
     }
 
     private String taskId(StreamMessage<String, String, NodeExecutionTask> message) {
