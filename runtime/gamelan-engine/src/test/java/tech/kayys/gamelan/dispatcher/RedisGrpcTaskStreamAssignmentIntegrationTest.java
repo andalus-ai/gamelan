@@ -54,7 +54,7 @@ class RedisGrpcTaskStreamAssignmentIntegrationTest {
     }
 
     @Test
-    void duplicateAssignmentDoesNotAppendOrReplaceOwnershipContext() throws Exception {
+    void duplicateAssignmentDoesNotAppendAnotherInboxEntryOrReplaceOwnershipContext() throws Exception {
         String first = assign("payload-one", EXECUTOR, LEASE_ID, FENCING_TOKEN);
         String second = assign("payload-two", "other-executor", "lease-456", "10");
 
