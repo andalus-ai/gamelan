@@ -171,3 +171,19 @@ The production adapter must supply group initialization, pending-entry recovery,
 ownership/fencing validation, and bounded stream reads. It also remains
 responsible for propagating cancellation to its Redis operations. The abstraction
 does not make the v2 broker active and must not be treated as a complete consumer.
+
+
+### Pending-entry recovery policy extraction
+
+`RedisGrpcTaskStreamRecoveryPolicy` isolates the deterministic parts of pending
+entry recovery from Redis I/O: it caps reclaim batches by available consumer
+capacity, preserves task-ID ordering when pairing lease scores, and excludes
+entries whose ACK lease timestamp is at or beyond the active cutoff. Missing
+lease metadata remains eligible for recovery; it is not treated as proof of an
+active worker.
+
+The policy is shared by the existing Redis stream broker and is independently
+unit-testable. This extraction does not yet make recovery partition-aware and
+does not replace Redis ownership/fencing checks. A future v2 consumer must apply
+the same policy per partition and atomically validate ownership before it makes
+a reclaimed delivery visible to an executor.
