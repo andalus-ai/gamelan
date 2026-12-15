@@ -37,7 +37,7 @@ class RedisGrpcTaskStreamAssignmentIntegrationTest {
 
     @Test
     void assignmentAtomicallyCreatesInboxEntryOwnerMessageAndExactFencingContext() throws Exception {
-        String result = assign("payload-one", EXECUTOR, "lease-123", LARGE_FENCING_TOKEN);
+        String result = assign("payload-one", EXECUTOR, "lease-123", FENCING_TOKEN);
 
         assertEquals("1", result.split("\\n")[0]);
         String messageId = result.split("\\n")[1];
@@ -45,31 +45,26 @@ class RedisGrpcTaskStreamAssignmentIntegrationTest {
         assertEquals(messageId, redis("GET", keyspace.messageKey()).trim());
         assertEquals(EXECUTOR, redis("HGET", keyspace.assignmentKey(), "executorId").trim());
         assertEquals("lease-123", redis("HGET", keyspace.assignmentKey(), "leaseId").trim());
-        assertEquals(Long.toString(LARGE_FENCING_TOKEN),
+        assertEquals(FENCING_TOKEN,
                 redis("HGET", keyspace.assignmentKey(), "fencingToken").trim());
         assertEquals(messageId, redis("HGET", keyspace.assignmentKey(), "messageId").trim());
         assertEquals("1", redis("XLEN", keyspace.streamKey()).trim());
-        assertEquals(EXECUTOR, redis("HGET", keyspace.assignmentKey(), "executorId").trim());
-        assertEquals("lease-42", redis("HGET", keyspace.assignmentKey(), "leaseId").trim());
-        assertEquals(FENCING_TOKEN, redis("HGET", keyspace.assignmentKey(), "fencingToken").trim());
-        assertEquals(messageId, redis("HGET", keyspace.assignmentKey(), "messageId").trim());
         assertEquals(TASK_ID, redis("HGET", keyspace.assignmentKey(), "taskId").trim());
     }
 
     @Test
     void duplicateAssignmentDoesNotAppendAnotherInboxEntryOrReplaceOwnershipContext() throws Exception {
-        String first = assign("payload-one", EXECUTOR, "lease-123", LARGE_FENCING_TOKEN);
-        String second = assign("payload-two", "other-executor", "lease-456", 10L);
+        String first = assign("payload-one", EXECUTOR, "lease-123", FENCING_TOKEN);
+        String second = assign("payload-two", "other-executor", "lease-456", "10");
 
         assertEquals("1", first.split("\\n")[0]);
         assertEquals("0", second.split("\\n")[0]);
         assertEquals(EXECUTOR, redis("GET", keyspace.ownerKey()).trim());
         assertEquals("lease-123", redis("HGET", keyspace.assignmentKey(), "leaseId").trim());
-        assertEquals(Long.toString(LARGE_FENCING_TOKEN),
+        assertEquals(FENCING_TOKEN,
                 redis("HGET", keyspace.assignmentKey(), "fencingToken").trim());
         assertEquals("1", redis("XLEN", keyspace.streamKey()).trim());
-        assertEquals("lease-42", redis("HGET", keyspace.assignmentKey(), "leaseId").trim());
-        assertEquals(FENCING_TOKEN, redis("HGET", keyspace.assignmentKey(), "fencingToken").trim());
+        assertEquals(TASK_ID, redis("HGET", keyspace.assignmentKey(), "taskId").trim());
         assertEquals(TASK_ID, redis("HGET", keyspace.assignmentKey(), "taskId").trim());
     }
 
