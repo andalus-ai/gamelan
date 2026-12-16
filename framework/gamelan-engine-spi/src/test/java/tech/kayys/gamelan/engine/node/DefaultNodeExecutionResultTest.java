@@ -108,6 +108,18 @@ class DefaultNodeExecutionResultTest {
     }
 
     @Test
+    void aWaitingResultKnowsItsTimeoutOnlyWhenOneWasAsFor() {
+        WorkflowRunId run = WorkflowRunId.of("run-1");
+        NodeId node = NodeId.of("node-1");
+        assertEquals(java.time.Duration.ofSeconds(90),
+                new DefaultNodeExecutionResult(run, node, 1, NodeExecutionStatus.WAITING, Map.of(), null, null, 90_000L).waitTimeout());
+        assertEquals(null, new DefaultNodeExecutionResult(run, node, 1, NodeExecutionStatus.WAITING, Map.of(), null, null).waitTimeout(),
+                "the seven-argument constructor means no limit");
+        assertEquals(null, new DefaultNodeExecutionResult(run, node, 1, NodeExecutionStatus.WAITING, Map.of(), null, null, 0L).waitTimeout());
+        assertEquals(null, new DefaultNodeExecutionResult(run, node, 1, NodeExecutionStatus.WAITING, Map.of(), null, null, -5L).waitTimeout());
+    }
+
+    @Test
     void constructorRejectsAWaitingResultThatCarriesAnError() {
         GamelanException error = assertThrows(GamelanException.class, () -> new DefaultNodeExecutionResult(
                 WorkflowRunId.of("run-1"),

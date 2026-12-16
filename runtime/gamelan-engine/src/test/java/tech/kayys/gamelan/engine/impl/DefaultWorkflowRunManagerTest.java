@@ -357,6 +357,35 @@ class DefaultWorkflowRunManagerTest {
     }
 
     @Test
+    void handleNodeResult_waitingWithATimeoutPersistsADeadlineThatFollowsTheRequestedLimit() {
+        WorkflowRun run = runningRun();
+        runRepository.run = run;
+        Instant before = Instant.now();
+        DefaultNodeExecutionResult result = new DefaultNodeExecutionResult(
+                run.getId(), nodeId, 1, NodeExecutionStatus.WAITING, Map.of(), null, null, 90_000L);
+
+        runManager.handleNodeResult(run.getId(), result).await().indefinitely();
+
+        assertEquals(NodeExecutionStatus.WAITING, run.getNodeExecution(nodeId).getStatus());
+        Instant deadline = run.getNodeExecution(nodeId).getWaitDeadlineAt();
+        assertTrue(deadline != null && !deadline.isBefore(before.plusSeconds(90)) && !deadline.isAfter(Instant.now().plusSeconds(90)),
+                "the deadline is about 90 seconds after the wait was reported: " + deadline);
+    }
+
+    @Test
+    void handleNodeResult_waitingWithoutATimeoutHasNoDeadline() {
+        WorkflowRun run = runningRun();
+        runRepository.run = run;
+        DefaultNodeExecutionResult result = new DefaultNodeExecutionResult(
+                run.getId(), nodeId, 1, NodeExecutionStatus.WAITING, Map.of(), null, null);
+
+        runManager.handleNodeResult(run.getId(), result).await().indefinitely();
+
+        assertEquals(NodeExecutionStatus.WAITING, run.getNodeExecution(nodeId).getStatus());
+        assertEquals(null, run.getNodeExecution(nodeId).getWaitDeadlineAt(), "no limit unless the executor asked for one");
+    }
+
+    @Test
     void handleNodeResult_withTenantUsesTenantScopedRunLock() {
         WorkflowRun run = runningRun();
         runRepository.run = run;

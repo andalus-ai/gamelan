@@ -21,6 +21,8 @@ import tech.kayys.gamelan.engine.node.NodeExecutionSnapshot;
 import tech.kayys.gamelan.engine.node.NodeExecutionStatus;
 import tech.kayys.gamelan.engine.node.NodeId;
 import tech.kayys.gamelan.engine.node.NodeType;
+import tech.kayys.gamelan.engine.repository.DueNodeWaitCursor;
+import tech.kayys.gamelan.engine.repository.DueNodeWaitPage;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRepository;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRecoveryCursor;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRecoveryPage;
@@ -156,6 +158,48 @@ class InMemoryWorkflowRunRepositoryTest implements WorkflowRunRepositoryContract
         assertFalse(secondPage.hasMore());
         assertTrue(terminalPage.runs().isEmpty());
         assertFalse(terminalPage.hasMore());
+    }
+
+    @Test
+    void scanDueNodeWaits_keepsKeysetPositionWhenEarlierRunLeavesActiveSet() {
+        InMemoryWorkflowRunRepository repository = new InMemoryWorkflowRunRepository();
+        Instant deadline = Instant.parse("2026-01-01T00:00:00Z");
+        WorkflowRun first = waitingRun(deadline);
+        WorkflowRun second = waitingRun(deadline);
+        WorkflowRun third = waitingRun(deadline);
+        repository.persist(first).await().indefinitely();
+        repository.persist(second).await().indefinitely();
+        repository.persist(third).await().indefinitely();
+
+        List<WorkflowRun> ordered = List.of(first, second, third).stream()
+                .sorted(java.util.Comparator.comparing(run -> run.getId().value()))
+                .toList();
+        WorkflowRun firstScanned = ordered.getFirst();
+        WorkflowRun secondScanned = ordered.get(1);
+
+        DueNodeWaitPage firstPage = repository
+                .scanDueNodeWaits(TENANT, deadline, DueNodeWaitCursor.start(), 1)
+                .await().indefinitely();
+        assertEquals(firstScanned.getId().value(), firstPage.waits().getFirst().runId().value());
+        assertTrue(firstPage.hasMore());
+
+        repository.withLock(firstScanned.getId(), TENANT, run -> {
+            run.expireWaitingNode(NODE_ID, 1, deadline);
+            return Uni.createFrom().item(Boolean.TRUE);
+        }).await().indefinitely();
+
+        DueNodeWaitPage secondPage = repository
+                .scanDueNodeWaits(TENANT, deadline, firstPage.nextCursor(), 1)
+                .await().indefinitely();
+        assertEquals(secondScanned.getId().value(), secondPage.waits().getFirst().runId().value());
+    }
+
+    private static WorkflowRun waitingRun(Instant deadline) {
+        WorkflowRun run = WorkflowRun.create(TENANT, definition(), Map.of());
+        run.start();
+        run.startNode(NODE_ID, 1);
+        run.waitNode(NODE_ID, 1, deadline);
+        return run;
     }
 
     @Test

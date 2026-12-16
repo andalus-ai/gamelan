@@ -31,7 +31,7 @@ import tech.kayys.gamelan.engine.workflow.WorkflowRunId;
  */
 @QuarkusTest
 @TestProfile(RedisDelayedTaskPromoterTestProfile.class)
-@QuarkusTestResource(value = RedisTaskQueueTestResource.class, restrictToAnnotatedClass = true)
+@QuarkusTestResource(value = RedisDelayedTaskPromoterTestResource.class, restrictToAnnotatedClass = true)
 class RedisDelayedTaskPromoterQuarkusTest {
 
     private static final RedisTaskQueueKeyspace KEYSPACE =

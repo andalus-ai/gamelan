@@ -50,4 +50,38 @@ class LocalExecutorTransportResultTest {
         assertEquals("secret", read.executionToken().token());
         assertNull(read.error());
     }
+
+    @Test
+    void aWaitingResultsTimeoutTravelsToTheEngineAndOtherStatusesNeverSendOne() {
+        WorkflowRunId run = WorkflowRunId.of("run-1");
+        NodeId node = NodeId.of("node-1");
+        TenantId tenant = TenantId.of("tenant-1");
+        ExecutionToken token = new ExecutionToken("secret", run, tenant, node, 1, Instant.now().plusSeconds(60));
+
+        NodeExecutionResult waiting = mock(NodeExecutionResult.class);
+        when(waiting.runId()).thenReturn(run);
+        when(waiting.nodeId()).thenReturn(node);
+        when(waiting.attempt()).thenReturn(1);
+        when(waiting.status()).thenReturn(NodeExecutionStatus.WAITING);
+        when(waiting.executionToken()).thenReturn(token);
+        when(waiting.waitTimeout()).thenReturn(java.time.Duration.ofSeconds(90));
+
+        JsonObject json = LocalExecutorTransport.toJson(waiting);
+        assertEquals(90_000L, json.getLong("waitTimeoutMillis"));
+        JsonObject forEngine = json.copy();
+        forEngine.remove("tenantId");
+        assertEquals(java.time.Duration.ofSeconds(90), forEngine.mapTo(DefaultNodeExecutionResult.class).waitTimeout());
+
+        when(waiting.waitTimeout()).thenReturn(null);
+        assertNull(LocalExecutorTransport.toJson(waiting).getLong("waitTimeoutMillis"), "no limit, nothing sent");
+
+        NodeExecutionResult completed = mock(NodeExecutionResult.class);
+        when(completed.runId()).thenReturn(run);
+        when(completed.nodeId()).thenReturn(node);
+        when(completed.attempt()).thenReturn(1);
+        when(completed.status()).thenReturn(NodeExecutionStatus.COMPLETED);
+        when(completed.executionToken()).thenReturn(token);
+        when(completed.waitTimeout()).thenReturn(java.time.Duration.ofSeconds(90));
+        assertNull(LocalExecutorTransport.toJson(completed).getLong("waitTimeoutMillis"), "a timeout only means something for a waiting node");
+    }
 }

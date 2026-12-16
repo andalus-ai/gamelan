@@ -59,6 +59,18 @@ class SimpleNodeExecutionResultTest {
     }
 
     @Test
+    void waitingResultCanAskForATimeoutAndOtherwiseHasNone() {
+        assertEquals(Duration.ofMinutes(5),
+                SimpleNodeExecutionResult.waiting(RUN_ID, NODE_ID, 1, token(), Duration.ofMinutes(5)).waitTimeout());
+        assertEquals(null, SimpleNodeExecutionResult.waiting(RUN_ID, NODE_ID, 1, token()).waitTimeout());
+        assertEquals(null, SimpleNodeExecutionResult.waiting(RUN_ID, NODE_ID, 1, token(), null).waitTimeout());
+        assertEquals(null, SimpleNodeExecutionResult.waiting(RUN_ID, NODE_ID, 1, token(), Duration.ZERO).waitTimeout());
+        assertEquals(null, SimpleNodeExecutionResult.waiting(RUN_ID, NODE_ID, 1, token(), Duration.ofSeconds(-1)).waitTimeout());
+        assertEquals(NodeExecutionStatus.WAITING,
+                SimpleNodeExecutionResult.waiting(RUN_ID, NODE_ID, 1, token(), Duration.ofMinutes(5)).status());
+    }
+
+    @Test
     void constructorRejectsNonPositiveAttempt() {
         GamelanException error = assertThrows(GamelanException.class, () -> new SimpleNodeExecutionResult(
                 RUN_ID,

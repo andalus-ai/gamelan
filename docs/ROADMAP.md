@@ -121,8 +121,10 @@ Goal: "simple release" still means a restart does not lose the run, including wa
   snapshot mappings (memory, file and PostgreSQL). The aggregate now exposes an explicit
   deadline-expiry transition, and repositories expose a tenant-scoped, paged due-wait candidate scan
   across in-memory, file and PostgreSQL stores. Candidates are advisory: the caller must reload and
-  expire under the same run lock as signal handling. A scheduler, restart recovery sweep, and a
-  database-level due-wait index/projection remain open. The required semantics are specified in
+  expire under the same run lock as signal handling. The recovery sweep (startup and periodic) now expires waits whose
+  deadline has elapsed (`NODE_WAIT_TIMEOUT`, under the run lock, node retry policy applies), and an executor can ask for a deadline:
+  `SimpleNodeExecutionResult.waiting(..., Duration timeout)` carries it to the engine, which persists `now + timeout`. The in-process (local)
+  transport carries it; the gRPC protocol does not yet (no WAITING over gRPC at all). A database-level due-wait index/projection remains open. The required semantics are specified in
   [node-wait-deadline-contract.md](architecture/node-wait-deadline-contract.md). The external ticket/task record (assignee, form, token and business due time) remains the host
   application's durability responsibility.
 - Expose the in-process wait/complete API a host needs: "list runs waiting for X", "complete task Y with
