@@ -413,7 +413,9 @@ public class WorkflowRecoveryService {
         }
 
         List<RetrySchedule> retrySchedules = retrySchedulesFor(plan.retryWakeups(), now);
-        int staleRecovered = reapStaleExecutions(run, plan.staleExecutions(), now, retrySchedules);
+        int staleRecovered = reapStaleExecutions(run, plan.staleExecutions(), now, retrySchedules)
+                // waits that reached their own deadline count with the other recovered executions
+                + expireWaits(run, plan.expiredWaits(), now, retrySchedules);
         boolean mutated = staleRecovered > 0;
         RecoveryRunResult result = new RecoveryRunResult(
                 run.getId(),
@@ -524,6 +526,37 @@ public class WorkflowRecoveryService {
                     delayUntil(retryWakeup.retryAt(), now)));
         }
         return schedules;
+    }
+
+    /**
+     * Expires waiting nodes whose persisted deadline has elapsed. Runs under the same run lock as a
+     * targeted signal, so a signal and a timeout cannot both win: {@code expireWaitingNode} only acts on
+     * a node that is still WAITING for the same attempt. The result is a normal node failure with
+     * {@code NODE_WAIT_TIMEOUT}, so the node's retry policy applies.
+     */
+    private int expireWaits(
+            WorkflowRun run,
+            List<WorkflowRecoveryPlan.ExpiredNodeWait> expiredWaits,
+            Instant now,
+            List<RetrySchedule> retrySchedules) {
+        int expired = 0;
+        for (WorkflowRecoveryPlan.ExpiredNodeWait wait : expiredWaits) {
+            if (!run.expireWaitingNode(wait.nodeId(), wait.attempt(), now)) {
+                continue;
+            }
+            expired++;
+            LOG.info("Node wait deadline expired run={}, tenant={}, node={}, attempt={}",
+                    run.getId().value(), run.getTenantId().value(), wait.nodeId().value(), wait.attempt());
+
+            NodeExecution after = run.getAllNodeExecutions().get(wait.nodeId());
+            if (after != null && after.canRetry() && after.getRetryAt() != null) {
+                retrySchedules.add(new RetrySchedule(
+                        wait.nodeId(),
+                        after.getAttempt(),
+                        delayUntil(after.getRetryAt(), now)));
+            }
+        }
+        return expired;
     }
 
     private int reapStaleExecutions(
