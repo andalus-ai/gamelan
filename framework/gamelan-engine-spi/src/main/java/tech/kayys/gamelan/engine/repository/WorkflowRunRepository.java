@@ -124,9 +124,9 @@ public interface WorkflowRunRepository {
      * stable (tenant ID, run ID) tuple, so a host does not need to enumerate
      * tenants separately. Candidates still require locked revalidation.
      */
-    default Uni<DueNodeWaitPage> scanDueNodeWaits(
-            Instant now, DueNodeWaitCursor cursor, int size) {
-        return Uni.createFrom().item(new DueNodeWaitPage(List.of(), cursor, false));
+    default Uni<GlobalDueNodeWaitPage> scanDueNodeWaits(
+            Instant now, GlobalDueNodeWaitCursor cursor, int size) {
+        return Uni.createFrom().item(new GlobalDueNodeWaitPage(List.of(), cursor, false));
     }
 
     Uni<Long> countActiveRuns(TenantId tenantId);
