@@ -412,6 +412,44 @@ public class OptimizedPostgresWorkflowRunRepository implements WorkflowRunReposi
         }
 
         @Override
+        public Uni<DueNodeWaitPage> scanDueNodeWaits(
+                        Instant now, DueNodeWaitCursor cursor, int size) {
+                if (now == null) {
+                        return Uni.createFrom().failure(
+                                        new IllegalArgumentException("Current time is required"));
+                }
+                DueNodeWaitCursor safeCursor = cursor != null ? cursor : DueNodeWaitCursor.start();
+                int safeSize = size > 0 ? size : 100;
+                Uni<List<WorkflowRunEntity>> query = safeCursor.hasGlobalPosition()
+                                ? find("(tenantId > ?1 or (tenantId = ?1 and runId > ?2)) and status in ?3 order by tenantId, runId",
+                                                safeCursor.afterTenantId(), safeCursor.afterRunId(),
+                                                RunStatus.activeStatuses())
+                                                .page(0, safeSize + 1).list()
+                                : find("status in ?1 order by tenantId, runId",
+                                                RunStatus.activeStatuses())
+                                                .page(0, safeSize + 1).list();
+                return query.map(entities -> {
+                        boolean hasMore = entities.size() > safeSize;
+                        List<WorkflowRunEntity> scanned = hasMore
+                                        ? entities.subList(0, safeSize)
+                                        : entities;
+                        List<DueNodeWait> waits = scanned.stream()
+                                        .flatMap(entity -> DueNodeWait.fromSnapshots(
+                                                        TenantId.of(entity.getTenantId()),
+                                                        WorkflowRunId.of(entity.getRunId()),
+                                                        entity.getNodeExecutions(),
+                                                        now).stream())
+                                        .toList();
+                        DueNodeWaitCursor next = scanned.isEmpty()
+                                        ? safeCursor
+                                        : new DueNodeWaitCursor(
+                                                        scanned.getLast().getTenantId(),
+                                                        scanned.getLast().getRunId());
+                        return new DueNodeWaitPage(waits, next, hasMore);
+                });
+        }
+
+        @Override
         public Uni<Long> countActiveRuns(TenantId tenantId) {
                 return count("tenantId = ?1 and status in ?2",
                                 tenantId.value(),

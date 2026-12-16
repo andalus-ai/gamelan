@@ -235,6 +235,41 @@ public class FileWorkflowRunRepository implements WorkflowRunRepository {
     }
 
     @Override
+    public Uni<DueNodeWaitPage> scanDueNodeWaits(Instant now, DueNodeWaitCursor cursor, int size) {
+        Objects.requireNonNull(now, "Current time cannot be null");
+        DueNodeWaitCursor safeCursor = cursor != null ? cursor : DueNodeWaitCursor.start();
+        int safeSize = size > 0 ? size : 100;
+        return FilePersistenceSupport.offEventLoop(Uni.createFrom().item(() -> {
+            List<StoredRun> fetched = listAllRuns().stream()
+                    .filter(stored -> stored.status() != null && stored.status().isActive())
+                    .filter(stored -> !safeCursor.hasGlobalPosition()
+                            || comparePosition(stored.tenantId().value(), stored.id().value(),
+                                    safeCursor.afterTenantId(), safeCursor.afterRunId()) > 0)
+                    .sorted(java.util.Comparator.comparing((StoredRun stored) -> stored.tenantId().value())
+                            .thenComparing(stored -> stored.id().value()))
+                    .limit((long) safeSize + 1)
+                    .toList();
+            boolean hasMore = fetched.size() > safeSize;
+            List<StoredRun> scanned = hasMore ? fetched.subList(0, safeSize) : fetched;
+            List<DueNodeWait> waits = scanned.stream()
+                    .flatMap(stored -> DueNodeWait.fromSnapshots(
+                            stored.tenantId(), stored.id(), stored.nodeExecutions(), now).stream())
+                    .toList();
+            DueNodeWaitCursor next = scanned.isEmpty()
+                    ? safeCursor
+                    : new DueNodeWaitCursor(
+                            scanned.getLast().tenantId().value(),
+                            scanned.getLast().id().value());
+            return new DueNodeWaitPage(waits, next, hasMore);
+        }));
+    }
+
+    private static int comparePosition(String tenantId, String runId, String afterTenantId, String afterRunId) {
+        int tenantComparison = tenantId.compareTo(afterTenantId);
+        return tenantComparison != 0 ? tenantComparison : runId.compareTo(afterRunId);
+    }
+
+    @Override
     public Uni<Long> countActiveRuns(TenantId tenantId) {
         return Uni.createFrom().item(() -> listRuns(tenantId).stream()
                 .filter(stored -> stored.status() != null && stored.status().isActive())
