@@ -1159,8 +1159,13 @@ public class DefaultWorkflowRunManager implements tech.kayys.gamelan.engine.work
                         return;
                 }
                 if (result.status() == NodeExecutionStatus.WAITING) {
-                        // the executor started the node and waits for something outside the engine; a signal finishes it
-                        run.waitNode(result.nodeId(), result.attempt());
+                        // the executor started the node and waits for something outside the engine; a signal finishes it, or the
+                        // deadline the executor asked for (persisted with the node, so it survives a restart) fails it
+                        Duration limit = result.waitTimeout();
+                        Instant deadlineAt = limit != null && !limit.isZero() && !limit.isNegative()
+                                        ? Instant.now().plus(limit)
+                                        : null;
+                        run.waitNode(result.nodeId(), result.attempt(), deadlineAt);
                         return;
                 }
                 run.failNode(result.nodeId(), result.attempt(), result.error());

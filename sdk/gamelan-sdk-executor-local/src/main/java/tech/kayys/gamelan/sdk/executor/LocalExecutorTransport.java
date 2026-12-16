@@ -12,6 +12,7 @@ import jakarta.inject.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tech.kayys.gamelan.engine.node.NodeExecutionResult;
+import tech.kayys.gamelan.engine.node.NodeExecutionStatus;
 import tech.kayys.gamelan.engine.node.NodeExecutionTask;
 import tech.kayys.gamelan.engine.protocol.CommunicationType;
 import tech.kayys.gamelan.sdk.executor.core.ExecutorTransport;
@@ -104,6 +105,9 @@ public class LocalExecutorTransport implements ExecutorTransport {
                 .put("output", result.output() == null ? new io.vertx.core.json.JsonObject() : io.vertx.core.json.JsonObject.mapFrom(result.output()));
         if (result.error() != null) {
             json.put("error", io.vertx.core.json.JsonObject.mapFrom(result.error()));
+        }
+        if (result.status() == NodeExecutionStatus.WAITING && result.waitTimeout() != null) {
+            json.put("waitTimeoutMillis", result.waitTimeout().toMillis()); // the engine turns it into the persisted wait deadline
         }
         if (result.executionToken() != null) {
             var token = result.executionToken();
