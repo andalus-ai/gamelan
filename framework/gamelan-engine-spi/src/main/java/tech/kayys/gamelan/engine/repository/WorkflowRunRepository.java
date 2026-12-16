@@ -115,9 +115,8 @@ public interface WorkflowRunRepository {
      */
     default Uni<DueNodeWaitPage> scanDueNodeWaits(
             TenantId tenantId, Instant now, DueNodeWaitCursor cursor, int size) {
-        DueNodeWaitCursor safeCursor = cursor != null ? cursor : DueNodeWaitCursor.start();
-        return queryDueNodeWaits(tenantId, now, 0, size)
-                .map(waits -> DueNodeWaitPage.keyset(waits, safeCursor.afterRunId(), false));
+        // An offset-only adapter cannot safely implement a keyset scan.
+        return Uni.createFrom().item(new DueNodeWaitPage(List.of(), cursor, false));
     }
 
     Uni<Long> countActiveRuns(TenantId tenantId);
