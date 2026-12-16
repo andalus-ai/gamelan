@@ -32,8 +32,8 @@ public class NodeWaitDeadlineScheduler {
 
     private final AtomicBoolean running = new AtomicBoolean();
     private final AtomicBoolean stopping = new AtomicBoolean();
-    private final AtomicReference<DueNodeWaitCursor> cursor =
-            new AtomicReference<>(DueNodeWaitCursor.start());
+    private final AtomicReference<GlobalDueNodeWaitCursor> cursor =
+            new AtomicReference<>(GlobalDueNodeWaitCursor.start());
     private final AtomicReference<Cancellable> activeSubscription = new AtomicReference<>();
     private final AtomicReference<Instant> lastStartedAt = new AtomicReference<>();
     private final AtomicReference<Instant> lastCompletedAt = new AtomicReference<>();
@@ -138,7 +138,7 @@ public class NodeWaitDeadlineScheduler {
     public record SchedulerStatus(
             boolean enabled,
             boolean running,
-            DueNodeWaitCursor cursor,
+            GlobalDueNodeWaitCursor cursor,
             Instant lastStartedAt,
             Instant lastCompletedAt,
             int lastExpiredCount,
