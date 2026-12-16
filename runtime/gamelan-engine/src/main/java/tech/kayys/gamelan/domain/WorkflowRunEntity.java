@@ -28,6 +28,7 @@ import tech.kayys.gamelan.engine.signal.Signal;
 @Entity
 @Table(name = "workflow_runs", indexes = {
         @Index(name = "idx_tenant_status", columnList = "tenant_id, status"),
+        @Index(name = "idx_tenant_status_run_id", columnList = "tenant_id, status, run_id"),
         @Index(name = "idx_definition_id", columnList = "definition_id"),
         @Index(name = "idx_created_at", columnList = "created_at")
 })
