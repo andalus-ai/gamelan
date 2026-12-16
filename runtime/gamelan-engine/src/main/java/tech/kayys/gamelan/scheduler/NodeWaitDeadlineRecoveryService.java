@@ -32,16 +32,16 @@ public class NodeWaitDeadlineRecoveryService {
     @Inject
     SystemClock clock;
 
-    public Uni<SweepResult> runBatch(DueNodeWaitCursor cursor, int runPageSize, int maxPages) {
+    public Uni<SweepResult> runBatch(GlobalDueNodeWaitCursor cursor, int runPageSize, int maxPages) {
         int safePageSize = runPageSize > 0 ? runPageSize : 100;
         int safeMaxPages = maxPages > 0 ? maxPages : 10;
         Instant scanTime = clock.now();
-        DueNodeWaitCursor startCursor = cursor != null ? cursor : DueNodeWaitCursor.start();
+        GlobalDueNodeWaitCursor startCursor = cursor != null ? cursor : GlobalDueNodeWaitCursor.start();
         return scan(startCursor, scanTime, safePageSize, safeMaxPages, 0, 0);
     }
 
     private Uni<SweepResult> scan(
-            DueNodeWaitCursor cursor,
+            GlobalDueNodeWaitCursor cursor,
             Instant scanTime,
             int pageSize,
             int remainingPages,
@@ -54,7 +54,7 @@ public class NodeWaitDeadlineRecoveryService {
                             int totalPages = pagesScanned + 1;
                             if (!page.hasMore()) {
                                 return Uni.createFrom().item(new SweepResult(
-                                        totalExpired, totalPages, DueNodeWaitCursor.start(), false));
+                                        totalExpired, totalPages, GlobalDueNodeWaitCursor.start(), false));
                             }
                             if (remainingPages <= 1) {
                                 if (page.nextCursor().equals(cursor)) {
@@ -91,7 +91,7 @@ public class NodeWaitDeadlineRecoveryService {
     public record SweepResult(
             int expiredWaits,
             int pagesScanned,
-            DueNodeWaitCursor nextCursor,
+            GlobalDueNodeWaitCursor nextCursor,
             boolean hasMore) {
     }
 }
