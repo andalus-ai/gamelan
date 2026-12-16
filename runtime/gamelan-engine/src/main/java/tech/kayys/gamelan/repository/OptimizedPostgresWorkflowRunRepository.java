@@ -34,6 +34,8 @@ import tech.kayys.gamelan.engine.repository.WorkflowDefinitionRepository;
 import tech.kayys.gamelan.engine.repository.DueNodeWait;
 import tech.kayys.gamelan.engine.repository.DueNodeWaitCursor;
 import tech.kayys.gamelan.engine.repository.DueNodeWaitPage;
+import tech.kayys.gamelan.engine.repository.GlobalDueNodeWaitCursor;
+import tech.kayys.gamelan.engine.repository.GlobalDueNodeWaitPage;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRepository;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRecoveryCursor;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRecoveryPage;
@@ -412,15 +414,15 @@ public class OptimizedPostgresWorkflowRunRepository implements WorkflowRunReposi
         }
 
         @Override
-        public Uni<DueNodeWaitPage> scanDueNodeWaits(
-                        Instant now, DueNodeWaitCursor cursor, int size) {
+        public Uni<GlobalDueNodeWaitPage> scanDueNodeWaits(
+                        Instant now, GlobalDueNodeWaitCursor cursor, int size) {
                 if (now == null) {
                         return Uni.createFrom().failure(
                                         new IllegalArgumentException("Current time is required"));
                 }
                 DueNodeWaitCursor safeCursor = cursor != null ? cursor : DueNodeWaitCursor.start();
                 int safeSize = size > 0 ? size : 100;
-                Uni<List<WorkflowRunEntity>> query = safeCursor.hasGlobalPosition()
+                Uni<List<WorkflowRunEntity>> query = safeCursor.hasPosition()
                                 ? find("(tenantId > ?1 or (tenantId = ?1 and runId > ?2)) and status in ?3 order by tenantId, runId",
                                                 safeCursor.afterTenantId(), safeCursor.afterRunId(),
                                                 RunStatus.activeStatuses())
@@ -440,12 +442,12 @@ public class OptimizedPostgresWorkflowRunRepository implements WorkflowRunReposi
                                                         entity.getNodeExecutions(),
                                                         now).stream())
                                         .toList();
-                        DueNodeWaitCursor next = scanned.isEmpty()
+                        GlobalDueNodeWaitCursor next = scanned.isEmpty()
                                         ? safeCursor
-                                        : new DueNodeWaitCursor(
+                                        : new GlobalDueNodeWaitCursor(
                                                         scanned.getLast().getTenantId(),
                                                         scanned.getLast().getRunId());
-                        return new DueNodeWaitPage(waits, next, hasMore);
+                        return new GlobalDueNodeWaitPage(waits, next, hasMore);
                 });
         }
 
