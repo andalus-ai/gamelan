@@ -2,9 +2,14 @@
 
 ## Status
 
-Design contract for the Gamelan workflow engine. This document does not claim that
-idempotent node failure is implemented. The existing `failNodeExecution` API remains
-unchanged until the durable transition can satisfy the requirements below.
+The engine SPI now defines an immutable `NodeFailureTransition` request,
+`NodeFailureTransitionOutcome`, and `NodeFailureTransitionStore` port. This is
+only the persistence boundary contract: no PostgreSQL or in-memory adapter,
+keyed manager API, migration, or cross-instance idempotency guarantee is
+implemented yet.
+
+The existing `failNodeExecution` API remains unchanged until a durable
+transition can satisfy the requirements below.
 
 ## Problem
 
@@ -24,30 +29,22 @@ transition is insufficient:
 The idempotency decision and state transition therefore need one durable atomic
 boundary.
 
-## Required API semantics
+## SPI boundary
 
-Add an additive overload rather than changing the existing method:
+The additive SPI request is `NodeFailureTransition` in
+`gamelan-engine-spi`. It carries tenant, run, node, expected attempt, opaque
+idempotency key, normalized `ErrorInfo`, and wakeup reason.
 
-```java
-Uni<NodeFailureOutcome> failNodeExecution(
-    WorkflowRunId runId,
-    TenantId tenantId,
-    NodeId nodeId,
-    int attempt,
-    String idempotencyKey,
-    ErrorInfo error,
-    String wakeupReason);
-```
-
-The exact result type may evolve during implementation, but callers must be able to
-distinguish at least:
+`NodeFailureTransitionStore.apply(...)` returns one of:
 
 - `APPLIED`: this call applied the failure transition.
-- `DUPLICATE`: the same operation was already accepted.
-- `STALE`: the run/node/attempt no longer accepts this failure.
+- `DUPLICATE`: the same operation identity and fingerprint were already accepted.
+- `STALE`: the expected node attempt is no longer current.
 
-The existing overload remains source- and behavior-compatible and delegates to the
-legacy non-idempotent path. New durable callers must use the keyed overload.
+A key reused with a different operation fingerprint must fail deterministically;
+it must never be reported as `DUPLICATE`. The SPI port does not own transaction
+implementation details and must not be implemented with a process-local map while
+claiming durable semantics.
 
 ## Operation identity
 
