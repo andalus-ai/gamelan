@@ -7,6 +7,7 @@ import tech.kayys.gamelan.engine.error.ErrorInfo;
 import tech.kayys.gamelan.engine.execution.ExecutionHistory;
 import tech.kayys.gamelan.engine.execution.ExecutionToken;
 import tech.kayys.gamelan.engine.node.NodeDispatchReservation;
+import tech.kayys.gamelan.engine.repository.DueNodeWait;
 import tech.kayys.gamelan.engine.node.NodeExecutionResult;
 import tech.kayys.gamelan.engine.node.NodeId;
 import tech.kayys.gamelan.engine.node.NodeResultHandlingOutcome;
@@ -107,6 +108,14 @@ public interface WorkflowRunManager {
                         int attempt,
                         ErrorInfo error,
                         String wakeupReason);
+
+        /**
+         * Expire a previously discovered due wait. The manager reloads and
+         * revalidates it under the same run lock used by signal transitions.
+         *
+         * @return true when this call committed the timeout transition
+         */
+        Uni<Boolean> expireWaitingNode(DueNodeWait dueWait, java.time.Instant now);
 
         // ==================== NODE EXECUTION FEEDBACK ====================
 

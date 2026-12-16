@@ -3,6 +3,8 @@ package tech.kayys.gamelan.runtime.repository;
 import tech.kayys.gamelan.engine.repository.DueNodeWait;
 import tech.kayys.gamelan.engine.repository.DueNodeWaitCursor;
 import tech.kayys.gamelan.engine.repository.DueNodeWaitPage;
+import tech.kayys.gamelan.engine.repository.GlobalDueNodeWaitCursor;
+import tech.kayys.gamelan.engine.repository.GlobalDueNodeWaitPage;
 
 import io.quarkus.arc.DefaultBean;
 import io.smallrye.mutiny.Uni;
@@ -157,7 +159,7 @@ public class InMemoryWorkflowRunRepository implements WorkflowRunRepository {
             TenantId tenantId, Instant now, DueNodeWaitCursor cursor, int size) {
         Objects.requireNonNull(tenantId, "TenantId cannot be null");
         Objects.requireNonNull(now, "Current time cannot be null");
-        DueNodeWaitCursor safeCursor = cursor != null ? cursor : DueNodeWaitCursor.start();
+        GlobalDueNodeWaitCursor safeCursor = cursor != null ? cursor : GlobalDueNodeWaitCursor.start();
         int safeSize = size > 0 ? size : 100;
         return Uni.createFrom().item(() -> {
             List<WorkflowRun> fetched = runs.values().stream()
@@ -179,6 +181,41 @@ public class InMemoryWorkflowRunRepository implements WorkflowRunRepository {
                     : scanned.getLast().getId().value();
             return DueNodeWaitPage.keyset(waits, lastRunId, hasMore);
         });
+    }
+
+    @Override
+    public Uni<GlobalDueNodeWaitPage> scanDueNodeWaits(Instant now, GlobalDueNodeWaitCursor cursor, int size) {
+        Objects.requireNonNull(now, "Current time cannot be null");
+        GlobalDueNodeWaitCursor safeCursor = cursor != null ? cursor : GlobalDueNodeWaitCursor.start();
+        int safeSize = size > 0 ? size : 100;
+        return Uni.createFrom().item(() -> {
+            List<WorkflowRun> fetched = runs.values().stream()
+                    .filter(run -> run.getStatus() != null && run.getStatus().isActive())
+                    .filter(run -> !safeCursor.hasPosition()
+                            || comparePosition(run.getTenantId().value(), run.getId().value(),
+                                    safeCursor.afterTenantId(), safeCursor.afterRunId()) > 0)
+                    .sorted(Comparator.comparing((WorkflowRun run) -> run.getTenantId().value())
+                            .thenComparing(run -> run.getId().value()))
+                    .limit((long) safeSize + 1)
+                    .toList();
+            boolean hasMore = fetched.size() > safeSize;
+            List<WorkflowRun> scanned = hasMore ? fetched.subList(0, safeSize) : fetched;
+            List<DueNodeWait> waits = scanned.stream()
+                    .flatMap(run -> DueNodeWait.fromExecutions(
+                            run.getTenantId(), run.getId(), run.getAllNodeExecutions(), now).stream())
+                    .toList();
+            GlobalDueNodeWaitCursor next = scanned.isEmpty()
+                    ? safeCursor
+                    : new GlobalDueNodeWaitCursor(
+                            scanned.getLast().getTenantId().value(),
+                            scanned.getLast().getId().value());
+            return new GlobalDueNodeWaitPage(waits, next, hasMore);
+        });
+    }
+
+    private static int comparePosition(String tenantId, String runId, String afterTenantId, String afterRunId) {
+        int tenantComparison = tenantId.compareTo(afterTenantId);
+        return tenantComparison != 0 ? tenantComparison : runId.compareTo(afterRunId);
     }
 
     @Override

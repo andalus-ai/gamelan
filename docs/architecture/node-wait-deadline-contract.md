@@ -36,19 +36,29 @@ The host application remains responsible for its external task record (assignee,
 
 ### Query and tenancy
 
-- Add a tenant-scoped query for due waiting nodes (or a bounded page of due waits); do not load every run and scan it in application memory for distributed deployments.
+- Add a bounded global due-wait scan ordered by the stable `(tenantId, runId)` tuple. This lets a recovery worker discover tenants from persisted runs without requiring host-specific tenant enumeration. Tenant-scoped scans remain available for targeted operations. Do not load every run and scan it in application memory for distributed deployments.
 - Add a tenant-scoped query for runs waiting on a node only when the repository can support it without exposing another tenant's run IDs.
 - Queries are advisory. The transition must re-check tenant, attempt, deadline and WAITING status while holding the atomic mutation boundary.
 
-## Current implementation gaps observed
+## Implementation status and remaining gaps
 
-- The current `NodeExecution` tracks status, attempt and retry time, but has no wait deadline.
-- The current `NodeExecutionSnapshot` / file repository mapping persists status and retry time but no wait deadline.
-- The current WAITING event records node ID and attempt in a generic event, but does not record a deadline or timeout policy.
-- The current targeted signal path completes a WAITING node; there is no competing timeout transition yet.
-- The repository has run-level locking and optimistic-version concepts, but the exact atomicity and recovery contract must be proven for each persistence adapter rather than inferred from the interface.
+Implemented:
+- `NodeExecution` stores an optional absolute wait deadline for the current attempt.
+- Snapshots, event replay, file and PostgreSQL mappings preserve the deadline.
+- The aggregate exposes a deterministic timeout transition using the existing node failure/retry policy.
+- gRPC carries the WAITING result status without renumbering existing protocol values.
+- Repository adapters expose tenant-scoped keyset scans and a global keyset scan ordered by `(tenantId, runId)`. The global scan discovers tenants from persisted runs and avoids host-owned tenant enumeration.
+- Due-wait query results are advisory candidates, not claims. Consumers must reload and revalidate under the same run lock used by signal completion.
 
-These gaps mean a deadline must not be implemented as a scheduler-only feature. The state model, event replay, snapshots, repository query/claim boundary and conformance tests must move together.
+Implemented runtime recovery:
+- A Quarkus scheduler/recovery adapter now consumes the global scan on startup and periodically, with bounded pages per tick. It applies expiry through `WorkflowRunManager.expireWaitingNode`, which reloads the run and commits the timeout while holding the same run lock used by signal transitions.
+- The scheduler is disabled by default. Enable it with `gamelan.workflow.node-wait.deadline.schedule.enabled=true`; tune `gamelan.workflow.node-wait.deadline.schedule.interval`, `gamelan.workflow.node-wait.deadline.schedule.page-size`, and `gamelan.workflow.node-wait.deadline.schedule.max-pages-per-tick`. Its cursor is an in-memory optimization only; restart always begins recovery from the start of the persisted global scan.
+- The scheduler does not own a distributed lease. Multiple instances may discover the same candidate; correctness depends on the repository's run-level mutation boundary and manager revalidation, not on scheduler uniqueness.
+
+Remaining:
+- Add scheduler lifecycle, duplicate-delivery, concurrent signal/timeout, tenant isolation and recovery tests.
+- Verify query plans and add/confirm production database indexes for the global scan.
+- Confirm file and PostgreSQL scan conformance, including mutation between pages.
 
 ## Implementation sequence
 

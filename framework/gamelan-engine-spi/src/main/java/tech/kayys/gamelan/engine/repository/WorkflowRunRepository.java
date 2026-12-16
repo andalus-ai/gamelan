@@ -119,6 +119,16 @@ public interface WorkflowRunRepository {
         return Uni.createFrom().item(new DueNodeWaitPage(List.of(), cursor, false));
     }
 
+    /**
+     * Global keyset scan for recovery schedulers. Results are ordered by the
+     * stable (tenant ID, run ID) tuple, so a host does not need to enumerate
+     * tenants separately. Candidates still require locked revalidation.
+     */
+    default Uni<GlobalDueNodeWaitPage> scanDueNodeWaits(
+            Instant now, GlobalDueNodeWaitCursor cursor, int size) {
+        return Uni.createFrom().item(new GlobalDueNodeWaitPage(List.of(), cursor, false));
+    }
+
     Uni<Long> countActiveRuns(TenantId tenantId);
 
     Uni<Void> storeToken(ExecutionToken token);
