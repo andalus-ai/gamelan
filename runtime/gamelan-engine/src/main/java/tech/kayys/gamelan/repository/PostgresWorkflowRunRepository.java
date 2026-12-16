@@ -40,6 +40,8 @@ import tech.kayys.gamelan.engine.workflow.WorkflowRun;
 import tech.kayys.gamelan.engine.workflow.WorkflowRunId;
 import tech.kayys.gamelan.engine.workflow.WorkflowRunSnapshot;
 import tech.kayys.gamelan.engine.repository.DueNodeWait;
+import tech.kayys.gamelan.engine.repository.DueNodeWaitCursor;
+import tech.kayys.gamelan.engine.repository.DueNodeWaitPage;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRepository;
 
 @ApplicationScoped
@@ -214,6 +216,41 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
                                                                 entity.getNodeExecutions(),
                                                                 now).stream())
                                                 .toList());
+        }
+
+        @Override
+        public Uni<DueNodeWaitPage> scanDueNodeWaits(
+                        TenantId tenantId, Instant now, DueNodeWaitCursor cursor, int size) {
+                if (tenantId == null || now == null) {
+                        return Uni.createFrom().failure(
+                                        new IllegalArgumentException("Tenant and current time are required"));
+                }
+                DueNodeWaitCursor safeCursor = cursor != null ? cursor : DueNodeWaitCursor.start();
+                int safeSize = size > 0 ? size : 100;
+                Uni<List<WorkflowRunEntity>> query = safeCursor.hasAfterRunId()
+                                ? find("tenantId = ?1 and status in ?2 and runId > ?3 order by runId",
+                                                tenantId.value(), RunStatus.activeStatuses(), safeCursor.afterRunId())
+                                                .page(0, safeSize + 1).list()
+                                : find("tenantId = ?1 and status in ?2 order by runId",
+                                                tenantId.value(), RunStatus.activeStatuses())
+                                                .page(0, safeSize + 1).list();
+                return query.map(entities -> {
+                        boolean hasMore = entities.size() > safeSize;
+                        List<WorkflowRunEntity> scanned = hasMore
+                                        ? entities.subList(0, safeSize)
+                                        : entities;
+                        List<DueNodeWait> waits = scanned.stream()
+                                        .flatMap(entity -> DueNodeWait.fromSnapshots(
+                                                        tenantId,
+                                                        WorkflowRunId.of(entity.getRunId()),
+                                                        entity.getNodeExecutions(),
+                                                        now).stream())
+                                        .toList();
+                        String lastRunId = scanned.isEmpty()
+                                        ? safeCursor.afterRunId()
+                                        : scanned.getLast().getRunId();
+                        return DueNodeWaitPage.keyset(waits, lastRunId, hasMore);
+                });
         }
 
         @Override
