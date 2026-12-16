@@ -184,7 +184,7 @@ class InMemoryWorkflowRunRepositoryTest implements WorkflowRunRepositoryContract
         assertTrue(firstPage.hasMore());
 
         repository.withLock(firstScanned.getId(), TENANT, run -> {
-            run.expireWaitingNode(NODE_ID.value(), 1, deadline);
+            run.expireWaitingNode(NODE_ID, 1, deadline);
             return Uni.createFrom().item(Boolean.TRUE);
         }).await().indefinitely();
 
@@ -197,7 +197,7 @@ class InMemoryWorkflowRunRepositoryTest implements WorkflowRunRepositoryContract
     private static WorkflowRun waitingRun(Instant deadline) {
         WorkflowRun run = WorkflowRun.create(TENANT, definition(), Map.of());
         run.start();
-        run.waitNode(NODE_ID.value(), 1, deadline);
+        run.waitNode(NODE_ID, 1, deadline);
         return run;
     }
 
