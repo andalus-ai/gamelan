@@ -48,10 +48,10 @@ class RedisGrpcTaskStreamPartitionRecoveryCycleTest {
     @Test
     void validatesOwnershipBeforeReturningAnyRecoveredPage() {
         var cycle = new RedisGrpcTaskStreamPartitionRecoveryCycle<String>(
-                new RedisGrpcTaskStreamPartitionCoordinator("executor-a", 1, 1));
+                new RedisGrpcTaskStreamPartitionCoordinator("executor-a", 1, 2));
         AtomicInteger verified = new AtomicInteger();
 
-        var result = cycle.recover(1,
+        var result = cycle.recover(2,
                 request -> CompletableFuture.completedFuture(
                         new RedisGrpcTaskStreamPartitionRecoveryCycle.RecoveryPage<>(
                                 List.of("valid", "stale"), "20-0")),
