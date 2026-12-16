@@ -115,7 +115,10 @@ public interface WorkflowRunManager {
          *
          * @return true when this call committed the timeout transition
          */
-        Uni<Boolean> expireWaitingNode(DueNodeWait dueWait, java.time.Instant now);
+        default Uni<Boolean> expireWaitingNode(DueNodeWait dueWait, java.time.Instant now) {
+                return Uni.createFrom().failure(new UnsupportedOperationException(
+                                "This WorkflowRunManager does not support node wait deadline expiry"));
+        }
 
         // ==================== NODE EXECUTION FEEDBACK ====================
 
