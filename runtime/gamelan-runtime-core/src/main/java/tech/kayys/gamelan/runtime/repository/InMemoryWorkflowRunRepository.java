@@ -182,6 +182,41 @@ public class InMemoryWorkflowRunRepository implements WorkflowRunRepository {
     }
 
     @Override
+    public Uni<DueNodeWaitPage> scanDueNodeWaits(Instant now, DueNodeWaitCursor cursor, int size) {
+        Objects.requireNonNull(now, "Current time cannot be null");
+        DueNodeWaitCursor safeCursor = cursor != null ? cursor : DueNodeWaitCursor.start();
+        int safeSize = size > 0 ? size : 100;
+        return Uni.createFrom().item(() -> {
+            List<WorkflowRun> fetched = runs.values().stream()
+                    .filter(run -> run.getStatus() != null && run.getStatus().isActive())
+                    .filter(run -> !safeCursor.hasGlobalPosition()
+                            || comparePosition(run.getTenantId().value(), run.getId().value(),
+                                    safeCursor.afterTenantId(), safeCursor.afterRunId()) > 0)
+                    .sorted(Comparator.comparing((WorkflowRun run) -> run.getTenantId().value())
+                            .thenComparing(run -> run.getId().value()))
+                    .limit((long) safeSize + 1)
+                    .toList();
+            boolean hasMore = fetched.size() > safeSize;
+            List<WorkflowRun> scanned = hasMore ? fetched.subList(0, safeSize) : fetched;
+            List<DueNodeWait> waits = scanned.stream()
+                    .flatMap(run -> DueNodeWait.fromExecutions(
+                            run.getTenantId(), run.getId(), run.getAllNodeExecutions(), now).stream())
+                    .toList();
+            DueNodeWaitCursor next = scanned.isEmpty()
+                    ? safeCursor
+                    : new DueNodeWaitCursor(
+                            scanned.getLast().getTenantId().value(),
+                            scanned.getLast().getId().value());
+            return new DueNodeWaitPage(waits, next, hasMore);
+        });
+    }
+
+    private static int comparePosition(String tenantId, String runId, String afterTenantId, String afterRunId) {
+        int tenantComparison = tenantId.compareTo(afterTenantId);
+        return tenantComparison != 0 ? tenantComparison : runId.compareTo(afterRunId);
+    }
+
+    @Override
     public Uni<Long> countActiveRuns(TenantId tenantId) {
         return Uni.createFrom().item(runs.values().stream()
                 .filter(r -> r.getTenantId().equals(tenantId))
