@@ -46,9 +46,9 @@ class NodeWaitDeadlineSchedulerTest {
         scheduler.maxPagesPerTick = 2;
 
         Instant now = Instant.parse("2026-01-01T00:00:00Z");
-        DueNodeWaitCursor nextCursor = new DueNodeWaitCursor("tenant-a", "run-42");
+        GlobalDueNodeWaitCursor nextCursor = new GlobalDueNodeWaitCursor("tenant-a", "run-42");
         when(clock.now()).thenReturn(now);
-        when(recovery.runBatch(DueNodeWaitCursor.start(), 25, 2))
+        when(recovery.runBatch(GlobalDueNodeWaitCursor.start(), 25, 2))
                 .thenReturn(Uni.createFrom().item(
                         new NodeWaitDeadlineRecoveryService.SweepResult(3, 2, nextCursor, true)));
 
@@ -59,7 +59,7 @@ class NodeWaitDeadlineSchedulerTest {
         assertEquals(now, scheduler.status().lastCompletedAt());
         assertFalse(scheduler.status().running());
         assertTrue(scheduler.status().enabled());
-        verify(recovery).runBatch(DueNodeWaitCursor.start(), 25, 2);
+        verify(recovery).runBatch(GlobalDueNodeWaitCursor.start(), 25, 2);
         scheduler.stop();
     }
 }
