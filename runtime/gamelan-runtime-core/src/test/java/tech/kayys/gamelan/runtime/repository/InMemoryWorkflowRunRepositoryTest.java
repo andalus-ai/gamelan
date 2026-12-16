@@ -197,6 +197,7 @@ class InMemoryWorkflowRunRepositoryTest implements WorkflowRunRepositoryContract
     private static WorkflowRun waitingRun(Instant deadline) {
         WorkflowRun run = WorkflowRun.create(TENANT, definition(), Map.of());
         run.start();
+        run.startNode(NODE_ID, 1);
         run.waitNode(NODE_ID, 1, deadline);
         return run;
     }
