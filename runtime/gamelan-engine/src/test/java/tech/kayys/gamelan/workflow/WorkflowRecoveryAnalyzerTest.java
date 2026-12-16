@@ -82,6 +82,28 @@ class WorkflowRecoveryAnalyzerTest {
     }
 
     @Test
+    void analyze_detectsWaitsWhoseDeadlineIsDueAndIgnoresTheRest() {
+        Instant now = Instant.parse("2026-05-22T00:00:00Z");
+        WorkflowRun due = waitingRun(now);
+        WorkflowRun later = waitingRun(now.plusSeconds(1));
+        WorkflowRun indefinite = waitingRun(null);
+
+        WorkflowRecoveryPlan plan = analyzer.analyze(due, now, Duration.ZERO);
+
+        assertEquals(1, plan.expiredWaits().size(), "a deadline equal to now is due, like expireWaitingNode");
+        assertEquals(NODE_ID, plan.expiredWaits().getFirst().nodeId());
+        assertEquals(1, plan.expiredWaits().getFirst().attempt());
+        assertEquals(now, plan.expiredWaits().getFirst().deadlineAt());
+        assertTrue(plan.hasWork());
+        assertTrue(plan.staleExecutions().isEmpty(), "a waiting node is not an in-flight execution");
+        assertTrue(analyzer.analyze(later, now, Duration.ZERO).expiredWaits().isEmpty());
+        assertFalse(analyzer.analyze(later, now, Duration.ZERO).hasWork());
+        assertTrue(analyzer.analyze(indefinite, now, Duration.ZERO).expiredWaits().isEmpty(),
+                "a wait with no deadline never expires");
+        assertFalse(analyzer.analyze(indefinite, now, Duration.ZERO).hasWork());
+    }
+
+    @Test
     void analyze_doesNotReapNodesWithoutExplicitTimeout() {
         Instant now = Instant.parse("2026-05-22T00:00:00Z");
         WorkflowRun run = runningRun(node(RetryPolicy.none(), Duration.ZERO));
@@ -137,6 +159,13 @@ class WorkflowRecoveryAnalyzerTest {
         assertTrue(plan.dueRetryNodes().isEmpty());
         assertTrue(plan.retryWakeups().isEmpty());
         assertTrue(plan.staleExecutions().isEmpty());
+    }
+
+    private static WorkflowRun waitingRun(Instant deadlineAt) {
+        WorkflowRun run = runningRun(node(RetryPolicy.none(), Duration.ZERO));
+        run.startNode(NODE_ID, 1);
+        run.waitNode(NODE_ID, 1, deadlineAt);
+        return run;
     }
 
     private static WorkflowRun runningRun(NodeDefinition node) {

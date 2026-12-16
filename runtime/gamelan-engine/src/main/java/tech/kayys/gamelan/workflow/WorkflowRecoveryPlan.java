@@ -11,7 +11,16 @@ public record WorkflowRecoveryPlan(
         List<NodeId> dueRetryNodes,
         List<RetryWakeup> retryWakeups,
         List<StaleNodeExecution> staleExecutions,
-        WorkflowReplayConsistencyChecker.Report replayConsistency) {
+        WorkflowReplayConsistencyChecker.Report replayConsistency,
+        List<ExpiredNodeWait> expiredWaits) {
+
+    public WorkflowRecoveryPlan(
+            List<NodeId> dueRetryNodes,
+            List<RetryWakeup> retryWakeups,
+            List<StaleNodeExecution> staleExecutions,
+            WorkflowReplayConsistencyChecker.Report replayConsistency) {
+        this(dueRetryNodes, retryWakeups, staleExecutions, replayConsistency, List.of());
+    }
 
     public WorkflowRecoveryPlan(
             List<NodeId> dueRetryNodes,
@@ -24,6 +33,7 @@ public record WorkflowRecoveryPlan(
         dueRetryNodes = dueRetryNodes != null ? List.copyOf(dueRetryNodes) : List.of();
         retryWakeups = retryWakeups != null ? List.copyOf(retryWakeups) : List.of();
         staleExecutions = staleExecutions != null ? List.copyOf(staleExecutions) : List.of();
+        expiredWaits = expiredWaits != null ? List.copyOf(expiredWaits) : List.of();
     }
 
     public static WorkflowRecoveryPlan empty() {
@@ -32,7 +42,7 @@ public record WorkflowRecoveryPlan(
 
     public boolean hasWork() {
         return hasReplayConsistencyBlock() || !dueRetryNodes.isEmpty() || !retryWakeups.isEmpty()
-                || !staleExecutions.isEmpty();
+                || !staleExecutions.isEmpty() || !expiredWaits.isEmpty();
     }
 
     public boolean hasReplayConsistencyBlock() {
@@ -51,6 +61,13 @@ public record WorkflowRecoveryPlan(
             NodeId nodeId,
             int attempt,
             Instant retryAt) {
+    }
+
+    /** A node wait whose persisted deadline has elapsed; revalidated under the run lock before it is expired. */
+    public record ExpiredNodeWait(
+            NodeId nodeId,
+            int attempt,
+            Instant deadlineAt) {
     }
 
     public record StaleNodeExecution(

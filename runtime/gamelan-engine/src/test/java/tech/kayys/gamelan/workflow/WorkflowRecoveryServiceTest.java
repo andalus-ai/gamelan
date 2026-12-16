@@ -337,6 +337,86 @@ class WorkflowRecoveryServiceTest {
     }
 
     @Test
+    void recoverActiveRuns_expiresAWaitWhoseDeadlineHasElapsedAndWakesRun() throws Exception {
+        WorkflowRun run = runningRun(node(RetryPolicy.none(), Duration.ZERO));
+        run.startNode(NODE_ID, 1);
+        run.waitNode(NODE_ID, 1, NOW.minusSeconds(5));
+
+        RecordingWorkflowRunRepository repository = new RecordingWorkflowRunRepository(run);
+        WorkflowRecoveryService service = service(repository, new RecordingRetryManager());
+        CountDownLatch wakeup = wakeupLatch(run.getId());
+
+        WorkflowRecoveryService.RecoverySweepResult result = service.recoverActiveRuns().await().indefinitely();
+
+        assertEquals(1, result.scannedRuns());
+        assertEquals(1, result.staleExecutions(), "expired waits are counted with the other recovered executions");
+        assertEquals(1, repository.updateCount.get());
+        assertEquals(NodeExecutionStatus.FAILED, run.getNodeExecution(NODE_ID).getStatus());
+        assertEquals("NODE_WAIT_TIMEOUT", run.getNodeExecution(NODE_ID).getLastError().code());
+        assertTrue(wakeup.await(2, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void recoverActiveRuns_leavesWaitsWithoutADueDeadlineAlone() {
+        WorkflowRun future = runningRun(node(RetryPolicy.none(), Duration.ZERO));
+        future.startNode(NODE_ID, 1);
+        future.waitNode(NODE_ID, 1, NOW.plusSeconds(60));
+        RecordingWorkflowRunRepository repository = new RecordingWorkflowRunRepository(future);
+
+        WorkflowRecoveryService.RecoverySweepResult result =
+                service(repository, new RecordingRetryManager()).recoverActiveRuns().await().indefinitely();
+
+        assertEquals(0, result.staleExecutions());
+        assertEquals(0, repository.updateCount.get());
+        assertEquals(NodeExecutionStatus.WAITING, future.getNodeExecution(NODE_ID).getStatus());
+
+        WorkflowRun indefinite = runningRun(node(RetryPolicy.none(), Duration.ZERO));
+        indefinite.startNode(NODE_ID, 1);
+        indefinite.waitNode(NODE_ID, 1);
+        RecordingWorkflowRunRepository other = new RecordingWorkflowRunRepository(indefinite);
+
+        service(other, new RecordingRetryManager()).recoverActiveRuns().await().indefinitely();
+
+        assertEquals(0, other.updateCount.get());
+        assertEquals(NodeExecutionStatus.WAITING, indefinite.getNodeExecution(NODE_ID).getStatus());
+    }
+
+    @Test
+    void recoverActiveRuns_doesNotExpireAWaitThatASignalAlreadyCompleted() {
+        WorkflowRun run = runningRun(node(RetryPolicy.none(), Duration.ZERO));
+        run.startNode(NODE_ID, 1);
+        run.waitNode(NODE_ID, 1, NOW.minusSeconds(5));
+        run.completeNode(NODE_ID, 1, Map.of("answer", "yes"));
+
+        RecordingWorkflowRunRepository repository = new RecordingWorkflowRunRepository(run);
+        WorkflowRecoveryService.RecoverySweepResult result =
+                service(repository, new RecordingRetryManager()).recoverActiveRuns().await().indefinitely();
+
+        assertEquals(0, result.staleExecutions());
+        assertEquals(0, repository.updateCount.get());
+        assertEquals(NodeExecutionStatus.COMPLETED, run.getNodeExecution(NODE_ID).getStatus(),
+                "the signal won; the late deadline must not overwrite it");
+    }
+
+    @Test
+    void recoverActiveRuns_retriesAnExpiredWaitUnderTheNodesRetryPolicy() {
+        RetryPolicy retryPolicy = new RetryPolicy(2, Duration.ofSeconds(15), Duration.ofSeconds(15), 1.0, List.of());
+        WorkflowRun run = runningRun(node(retryPolicy, Duration.ZERO));
+        run.startNode(NODE_ID, 1);
+        run.waitNode(NODE_ID, 1, NOW.minusSeconds(5));
+
+        RecordingRetryManager retryManager = new RecordingRetryManager();
+        WorkflowRecoveryService.RecoverySweepResult result =
+                service(new RecordingWorkflowRunRepository(run), retryManager).recoverActiveRuns().await().indefinitely();
+
+        assertEquals(1, result.staleExecutions());
+        assertEquals(1, result.retryWakeups());
+        assertEquals(NodeExecutionStatus.RETRYING, run.getNodeExecution(NODE_ID).getStatus());
+        assertEquals(NODE_ID, retryManager.schedules.getFirst().nodeId());
+        assertEquals(2, retryManager.schedules.getFirst().attempt());
+    }
+
+    @Test
     void recoverActiveRuns_schedulesRetryWakeupWhenStaleExecutionWillRetry() {
         RetryPolicy retryPolicy = new RetryPolicy(2, Duration.ofSeconds(15), Duration.ofSeconds(15), 1.0, List.of());
         WorkflowRun run = runningRun(node(retryPolicy, Duration.ofSeconds(10)));

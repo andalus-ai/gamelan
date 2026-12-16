@@ -40,6 +40,7 @@ public class WorkflowRecoveryAnalyzer {
         List<NodeId> dueRetryNodes = new ArrayList<>();
         List<WorkflowRecoveryPlan.RetryWakeup> retryWakeups = new ArrayList<>();
         List<WorkflowRecoveryPlan.StaleNodeExecution> staleExecutions = new ArrayList<>();
+        List<WorkflowRecoveryPlan.ExpiredNodeWait> expiredWaits = new ArrayList<>();
 
         for (Map.Entry<NodeId, NodeExecution> entry : run.getAllNodeExecutions().entrySet()) {
             NodeId nodeId = entry.getKey();
@@ -58,9 +59,11 @@ public class WorkflowRecoveryAnalyzer {
                 }
             }
             staleExecution(nodeId, execution, safeNow, safeGrace).ifPresent(staleExecutions::add);
+            expiredWait(nodeId, execution, safeNow).ifPresent(expiredWaits::add);
         }
 
-        return new WorkflowRecoveryPlan(dueRetryNodes, retryWakeups, staleExecutions, replayConsistency);
+        return new WorkflowRecoveryPlan(
+                dueRetryNodes, retryWakeups, staleExecutions, replayConsistency, expiredWaits);
     }
 
     private Optional<WorkflowRecoveryPlan.StaleNodeExecution> staleExecution(
@@ -90,6 +93,25 @@ public class WorkflowRecoveryAnalyzer {
                 deadline,
                 timeout,
                 grace));
+    }
+
+    /**
+     * A WAITING node whose persisted deadline is due. Same boundary as
+     * {@code WorkflowRun.expireWaitingNode}: a deadline equal to now is due. No grace period applies,
+     * because the deadline is an absolute instant the caller chose. A wait with no deadline never expires.
+     */
+    private Optional<WorkflowRecoveryPlan.ExpiredNodeWait> expiredWait(
+            NodeId nodeId,
+            NodeExecution execution,
+            Instant now) {
+        if (execution.getStatus() != NodeExecutionStatus.WAITING) {
+            return Optional.empty();
+        }
+        Instant deadlineAt = execution.getWaitDeadlineAt();
+        if (deadlineAt == null || deadlineAt.isAfter(now)) {
+            return Optional.empty();
+        }
+        return Optional.of(new WorkflowRecoveryPlan.ExpiredNodeWait(nodeId, execution.getAttempt(), deadlineAt));
     }
 
     private boolean isInFlight(NodeExecutionStatus status) {
