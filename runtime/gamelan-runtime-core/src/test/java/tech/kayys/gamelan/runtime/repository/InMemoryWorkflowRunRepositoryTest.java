@@ -21,8 +21,8 @@ import tech.kayys.gamelan.engine.node.NodeExecutionSnapshot;
 import tech.kayys.gamelan.engine.node.NodeExecutionStatus;
 import tech.kayys.gamelan.engine.node.NodeId;
 import tech.kayys.gamelan.engine.node.NodeType;
-import tech.kayys.gamelan.engine.repository.DueNodeWaitCursor;
-import tech.kayys.gamelan.engine.repository.DueNodeWaitPage;
+import tech.kayys.gamelan.engine.repository.GlobalDueNodeWaitCursor;
+import tech.kayys.gamelan.engine.repository.GlobalDueNodeWaitPage;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRepository;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRecoveryCursor;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRecoveryPage;
@@ -221,7 +221,7 @@ class InMemoryWorkflowRunRepositoryTest implements WorkflowRunRepositoryContract
         repository.persist(runC).await().indefinitely();
 
         DueNodeWaitPage firstPage = repository
-                .scanDueNodeWaits(deadline, DueNodeWaitCursor.start(), 1)
+                .scanDueNodeWaits(deadline, GlobalDueNodeWaitCursor.start(), 1)
                 .await().indefinitely();
         assertEquals(tenantA, firstPage.waits().getFirst().tenantId());
         assertTrue(firstPage.hasMore());
