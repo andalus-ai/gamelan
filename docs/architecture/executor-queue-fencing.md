@@ -187,3 +187,29 @@ unit-testable. This extraction does not yet make recovery partition-aware and
 does not replace Redis ownership/fencing checks. A future v2 consumer must apply
 the same policy per partition and atomically validate ownership before it makes
 a reclaimed delivery visible to an executor.
+
+
+### Partition-aware pending-entry recovery cycle
+
+`RedisGrpcTaskStreamPartitionRecoveryCycle` composes the bounded partition
+planner with an adapter-supplied pending-entry page fetcher. It maintains an
+independent `XAUTOCLAIM` continuation cursor per partition, starts each
+partition at `0-0`, and passes the planner's capacity as the maximum page size.
+The adapter must return the server-provided next cursor unchanged; it must not
+derive a cursor from the last message ID.
+
+Every candidate in every selected page is checked through an injected ownership
+verifier before any page is returned. A false or failed check rejects the cycle.
+Cursor advancement is committed for all selected partitions together, only
+after every page has been fetched and every candidate validated. Concurrent
+overlapping cycles are detected through cursor versions and cannot overwrite a
+newer cursor. Failed fetches, oversized pages, or ownership failures leave the
+cycle's cursors unchanged.
+
+This is a transport-neutral orchestration seam, not a Redis implementation.
+It does not atomically combine `XAUTOCLAIM` with ownership verification; the
+future Redis adapter must use the persisted assignment envelope and fencing
+contract, and must handle entries claimed by Redis when later validation fails.
+It also does not persist cursors across process restarts. The v2 broker remains
+disabled until those adapter semantics, lease expiry, cancellation, and
+backpressure are implemented and tested against Redis.
