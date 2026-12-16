@@ -41,14 +41,14 @@ class NodeWaitDeadlineRecoveryServiceTest {
         service.clock = clock;
 
         DueNodeWait candidate = new DueNodeWait(TENANT, RUN_ID, NODE_ID, 1, NOW);
-        DueNodeWaitCursor nextCursor = new DueNodeWaitCursor("tenant-a", "run-1");
+        GlobalDueNodeWaitCursor nextCursor = new GlobalDueNodeWaitCursor("tenant-a", "run-1");
         when(clock.now()).thenReturn(NOW);
-        when(repository.scanDueNodeWaits(NOW, DueNodeWaitCursor.start(), 5))
-                .thenReturn(Uni.createFrom().item(new DueNodeWaitPage(List.of(candidate), nextCursor, true)));
+        when(repository.scanDueNodeWaits(NOW, GlobalDueNodeWaitCursor.start(), 5))
+                .thenReturn(Uni.createFrom().item(new GlobalDueNodeWaitPage(List.of(candidate), nextCursor, true)));
         when(manager.expireWaitingNode(candidate, NOW)).thenReturn(Uni.createFrom().item(true));
 
         NodeWaitDeadlineRecoveryService.SweepResult result = service
-                .runBatch(DueNodeWaitCursor.start(), 5, 1)
+                .runBatch(GlobalDueNodeWaitCursor.start(), 5, 1)
                 .await().indefinitely();
 
         assertEquals(1, result.expiredWaits());
@@ -69,10 +69,10 @@ class NodeWaitDeadlineRecoveryServiceTest {
         service.clock = clock;
 
         DueNodeWait candidate = new DueNodeWait(TENANT, RUN_ID, NODE_ID, 1, NOW);
-        DueNodeWaitCursor cursor = new DueNodeWaitCursor("tenant-a", "run-0");
+        GlobalDueNodeWaitCursor cursor = new GlobalDueNodeWaitCursor("tenant-a", "run-0");
         when(clock.now()).thenReturn(NOW);
         when(repository.scanDueNodeWaits(NOW, cursor, 10))
-                .thenReturn(Uni.createFrom().item(new DueNodeWaitPage(List.of(candidate), cursor, false)));
+                .thenReturn(Uni.createFrom().item(new GlobalDueNodeWaitPage(List.of(candidate), cursor, false)));
         when(manager.expireWaitingNode(candidate, NOW)).thenReturn(Uni.createFrom().item(false));
 
         NodeWaitDeadlineRecoveryService.SweepResult result = service
@@ -81,7 +81,7 @@ class NodeWaitDeadlineRecoveryServiceTest {
 
         assertEquals(0, result.expiredWaits());
         assertEquals(1, result.pagesScanned());
-        assertEquals(DueNodeWaitCursor.start(), result.nextCursor());
+        assertEquals(GlobalDueNodeWaitCursor.start(), result.nextCursor());
         assertFalse(result.hasMore());
         verify(manager).expireWaitingNode(candidate, NOW);
     }
