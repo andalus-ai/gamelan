@@ -146,6 +146,23 @@ public record SimpleNodeExecutionResult(
             NodeId nodeId,
             int attempt,
             ExecutionToken token) {
+        return waiting(runId, nodeId, attempt, token, null);
+    }
+
+    /**
+     * Like {@link #waiting(WorkflowRunId, NodeId, int, ExecutionToken)}, but the wait ends in failure ({@code NODE_WAIT_TIMEOUT}, subject to the node's
+     * retry policy) if no signal finishes the node within {@code timeout}. The engine persists the deadline, so it survives a restart. A {@code null},
+     * zero or negative timeout means no limit.
+     */
+    public static NodeExecutionResult waiting(
+            WorkflowRunId runId,
+            NodeId nodeId,
+            int attempt,
+            ExecutionToken token,
+            Duration timeout) {
+        Duration limit = timeout != null && !timeout.isZero() && !timeout.isNegative() ? timeout : null;
+        WaitInfo info = limit == null ? null
+                : new WaitInfo(null, WaitInfo.WaitType.CUSTOM, nodeId.value(), null, null, limit, null, null);
         return new SimpleNodeExecutionResult(
                 runId,
                 nodeId,
@@ -157,7 +174,7 @@ public record SimpleNodeExecutionResult(
                 Instant.now(),
                 Duration.ZERO,
                 null,
-                null,
+                info,
                 Map.of());
     }
 

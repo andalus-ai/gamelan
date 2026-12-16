@@ -23,7 +23,19 @@ public record DefaultNodeExecutionResult(
                 NodeExecutionStatus status,
                 Map<String, Object> output,
                 ErrorInfo error,
-                ExecutionToken executionToken) implements NodeExecutionResult {
+                ExecutionToken executionToken,
+                Long waitTimeoutMillis) implements NodeExecutionResult {
+
+        public DefaultNodeExecutionResult(
+                        WorkflowRunId runId,
+                        NodeId nodeId,
+                        int attempt,
+                        NodeExecutionStatus status,
+                        Map<String, Object> output,
+                        ErrorInfo error,
+                        ExecutionToken executionToken) {
+                this(runId, nodeId, attempt, status, output, error, executionToken, null);
+        }
 
         public DefaultNodeExecutionResult {
                 NodeExecutionResults.validateIdentity(runId, nodeId, attempt, status, executionToken);
@@ -92,6 +104,11 @@ public record DefaultNodeExecutionResult(
                                 return error.context();
                         }
                 };
+        }
+
+        @Override
+        public Duration waitTimeout() {
+                return waitTimeoutMillis != null && waitTimeoutMillis > 0 ? Duration.ofMillis(waitTimeoutMillis) : null;
         }
 
         @Override
