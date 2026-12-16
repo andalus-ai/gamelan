@@ -195,11 +195,53 @@ class InMemoryWorkflowRunRepositoryTest implements WorkflowRunRepositoryContract
     }
 
     private static WorkflowRun waitingRun(Instant deadline) {
-        WorkflowRun run = WorkflowRun.create(TENANT, definition(), Map.of());
+        return waitingRun(TENANT, deadline);
+    }
+
+    private static WorkflowRun waitingRun(TenantId tenantId, Instant deadline) {
+        WorkflowRun run = WorkflowRun.create(tenantId, definition(tenantId), Map.of());
         run.start();
         run.startNode(NODE_ID, 1);
         run.waitNode(NODE_ID, 1, deadline);
         return run;
+    }
+
+    @Test
+    void globalDueWaitScanPagesAcrossTenantsAndSurvivesEarlierRunExpiry() {
+        InMemoryWorkflowRunRepository repository = new InMemoryWorkflowRunRepository();
+        Instant deadline = Instant.parse("2026-01-01T00:00:00Z");
+        TenantId tenantA = TenantId.of("tenant-a");
+        TenantId tenantB = TenantId.of("tenant-b");
+        TenantId tenantC = TenantId.of("tenant-c");
+        WorkflowRun runA = waitingRun(tenantA, deadline);
+        WorkflowRun runB = waitingRun(tenantB, deadline);
+        WorkflowRun runC = waitingRun(tenantC, deadline);
+        repository.persist(runA).await().indefinitely();
+        repository.persist(runB).await().indefinitely();
+        repository.persist(runC).await().indefinitely();
+
+        DueNodeWaitPage firstPage = repository
+                .scanDueNodeWaits(deadline, DueNodeWaitCursor.start(), 1)
+                .await().indefinitely();
+        assertEquals(tenantA, firstPage.waits().getFirst().tenantId());
+        assertTrue(firstPage.hasMore());
+
+        repository.withLock(runA.getId(), tenantA, run -> {
+            run.expireWaitingNode(NODE_ID, 1, deadline);
+            return Uni.createFrom().item(Boolean.TRUE);
+        }).await().indefinitely();
+
+        DueNodeWaitPage secondPage = repository
+                .scanDueNodeWaits(deadline, firstPage.nextCursor(), 1)
+                .await().indefinitely();
+        assertEquals(tenantB, secondPage.waits().getFirst().tenantId());
+        assertTrue(secondPage.hasMore());
+
+        DueNodeWaitPage thirdPage = repository
+                .scanDueNodeWaits(deadline, secondPage.nextCursor(), 1)
+                .await().indefinitely();
+        assertEquals(tenantC, thirdPage.waits().getFirst().tenantId());
+        assertFalse(thirdPage.hasMore());
     }
 
     @Test
@@ -273,9 +315,13 @@ class InMemoryWorkflowRunRepositoryTest implements WorkflowRunRepositoryContract
     }
 
     private static WorkflowDefinition definition() {
+        return definition(TENANT);
+    }
+
+    private static WorkflowDefinition definition(TenantId tenantId) {
         return new WorkflowDefinition(
                 WorkflowDefinitionId.of("wf-1"),
-                TENANT,
+                tenantId,
                 "test-workflow",
                 "1.0.0",
                 null,
