@@ -3,6 +3,8 @@ package tech.kayys.gamelan.runtime.repository;
 import tech.kayys.gamelan.engine.repository.DueNodeWait;
 import tech.kayys.gamelan.engine.repository.DueNodeWaitCursor;
 import tech.kayys.gamelan.engine.repository.DueNodeWaitPage;
+import tech.kayys.gamelan.engine.repository.GlobalDueNodeWaitCursor;
+import tech.kayys.gamelan.engine.repository.GlobalDueNodeWaitPage;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -211,7 +213,7 @@ public class FileWorkflowRunRepository implements WorkflowRunRepository {
             TenantId tenantId, Instant now, DueNodeWaitCursor cursor, int size) {
         Objects.requireNonNull(tenantId, "TenantId cannot be null");
         Objects.requireNonNull(now, "Current time cannot be null");
-        DueNodeWaitCursor safeCursor = cursor != null ? cursor : DueNodeWaitCursor.start();
+        GlobalDueNodeWaitCursor safeCursor = cursor != null ? cursor : GlobalDueNodeWaitCursor.start();
         int safeSize = size > 0 ? size : 100;
         return FilePersistenceSupport.offEventLoop(Uni.createFrom().item(() -> {
             List<StoredRun> fetched = listRuns(tenantId).stream()
@@ -235,14 +237,14 @@ public class FileWorkflowRunRepository implements WorkflowRunRepository {
     }
 
     @Override
-    public Uni<DueNodeWaitPage> scanDueNodeWaits(Instant now, DueNodeWaitCursor cursor, int size) {
+    public Uni<GlobalDueNodeWaitPage> scanDueNodeWaits(Instant now, GlobalDueNodeWaitCursor cursor, int size) {
         Objects.requireNonNull(now, "Current time cannot be null");
         DueNodeWaitCursor safeCursor = cursor != null ? cursor : DueNodeWaitCursor.start();
         int safeSize = size > 0 ? size : 100;
         return FilePersistenceSupport.offEventLoop(Uni.createFrom().item(() -> {
             List<StoredRun> fetched = listAllRuns().stream()
                     .filter(stored -> stored.status() != null && stored.status().isActive())
-                    .filter(stored -> !safeCursor.hasGlobalPosition()
+                    .filter(stored -> !safeCursor.hasPosition()
                             || comparePosition(stored.tenantId().value(), stored.id().value(),
                                     safeCursor.afterTenantId(), safeCursor.afterRunId()) > 0)
                     .sorted(java.util.Comparator.comparing((StoredRun stored) -> stored.tenantId().value())
@@ -255,12 +257,12 @@ public class FileWorkflowRunRepository implements WorkflowRunRepository {
                     .flatMap(stored -> DueNodeWait.fromSnapshots(
                             stored.tenantId(), stored.id(), stored.nodeExecutions(), now).stream())
                     .toList();
-            DueNodeWaitCursor next = scanned.isEmpty()
+            GlobalDueNodeWaitCursor next = scanned.isEmpty()
                     ? safeCursor
-                    : new DueNodeWaitCursor(
+                    : new GlobalDueNodeWaitCursor(
                             scanned.getLast().tenantId().value(),
                             scanned.getLast().id().value());
-            return new DueNodeWaitPage(waits, next, hasMore);
+            return new GlobalDueNodeWaitPage(waits, next, hasMore);
         }));
     }
 
