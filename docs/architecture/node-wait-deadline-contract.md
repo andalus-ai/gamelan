@@ -50,10 +50,12 @@ Implemented:
 - Repository adapters expose tenant-scoped keyset scans and a global keyset scan ordered by `(tenantId, runId)`. The global scan discovers tenants from persisted runs and avoids host-owned tenant enumeration.
 - Due-wait query results are advisory candidates, not claims. Consumers must reload and revalidate under the same run lock used by signal completion.
 
-Remaining:
+Implemented runtime recovery:
 - A Quarkus scheduler/recovery adapter now consumes the global scan on startup and periodically, with bounded pages per tick. It applies expiry through `WorkflowRunManager.expireWaitingNode`, which reloads the run and commits the timeout while holding the same run lock used by signal transitions.
 - The scheduler is disabled by default. Enable it with `gamelan.workflow.node-wait.deadline.schedule.enabled=true`; tune `gamelan.workflow.node-wait.deadline.schedule.interval`, `gamelan.workflow.node-wait.deadline.schedule.page-size`, and `gamelan.workflow.node-wait.deadline.schedule.max-pages-per-tick`. Its cursor is an in-memory optimization only; restart always begins recovery from the start of the persisted global scan.
 - The scheduler does not own a distributed lease. Multiple instances may discover the same candidate; correctness depends on the repository's run-level mutation boundary and manager revalidation, not on scheduler uniqueness.
+
+Remaining:
 - Add scheduler lifecycle, duplicate-delivery, concurrent signal/timeout, tenant isolation and recovery tests.
 - Verify query plans and add/confirm production database indexes for the global scan.
 - Confirm file and PostgreSQL scan conformance, including mutation between pages.
