@@ -17,7 +17,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
 import tech.kayys.gamelan.engine.SystemClock;
-import tech.kayys.gamelan.engine.repository.DueNodeWaitCursor;
+import tech.kayys.gamelan.engine.repository.GlobalDueNodeWaitCursor;
 import tech.kayys.gamelan.scheduler.NodeWaitDeadlineRecoveryService.SweepResult;
 
 /**
