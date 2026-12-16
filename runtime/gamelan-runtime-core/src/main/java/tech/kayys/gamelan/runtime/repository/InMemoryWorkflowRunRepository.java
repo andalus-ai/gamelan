@@ -1,6 +1,8 @@
 package tech.kayys.gamelan.runtime.repository;
 
 import tech.kayys.gamelan.engine.repository.DueNodeWait;
+import tech.kayys.gamelan.engine.repository.DueNodeWaitCursor;
+import tech.kayys.gamelan.engine.repository.DueNodeWaitPage;
 
 import io.quarkus.arc.DefaultBean;
 import io.smallrye.mutiny.Uni;
@@ -148,6 +150,35 @@ public class InMemoryWorkflowRunRepository implements WorkflowRunRepository {
                         tenantId, run.getId(), run.getAllNodeExecutions(), now).stream())
                 .toList();
         return Uni.createFrom().item(dueWaits);
+    }
+
+    @Override
+    public Uni<DueNodeWaitPage> scanDueNodeWaits(
+            TenantId tenantId, Instant now, DueNodeWaitCursor cursor, int size) {
+        Objects.requireNonNull(tenantId, "TenantId cannot be null");
+        Objects.requireNonNull(now, "Current time cannot be null");
+        DueNodeWaitCursor safeCursor = cursor != null ? cursor : DueNodeWaitCursor.start();
+        int safeSize = size > 0 ? size : 100;
+        return Uni.createFrom().item(() -> {
+            List<WorkflowRun> fetched = runs.values().stream()
+                    .filter(run -> tenantId.equals(run.getTenantId()))
+                    .filter(run -> run.getStatus() != null && run.getStatus().isActive())
+                    .filter(run -> !safeCursor.hasAfterRunId()
+                            || run.getId().value().compareTo(safeCursor.afterRunId()) > 0)
+                    .sorted(Comparator.comparing(run -> run.getId().value()))
+                    .limit((long) safeSize + 1)
+                    .toList();
+            boolean hasMore = fetched.size() > safeSize;
+            List<WorkflowRun> scanned = hasMore ? fetched.subList(0, safeSize) : fetched;
+            List<DueNodeWait> waits = scanned.stream()
+                    .flatMap(run -> DueNodeWait.fromExecutions(
+                            tenantId, run.getId(), run.getAllNodeExecutions(), now).stream())
+                    .toList();
+            String lastRunId = scanned.isEmpty()
+                    ? safeCursor.afterRunId()
+                    : scanned.getLast().getId().value();
+            return DueNodeWaitPage.keyset(waits, lastRunId, hasMore);
+        });
     }
 
     @Override

@@ -107,6 +107,18 @@ public interface WorkflowRunRepository {
         return Uni.createFrom().item(List.of());
     }
 
+    /**
+     * Keyset scan of due waits for one tenant. The cursor advances by run ID,
+     * not by candidate count, so processing a run cannot shift later pages.
+     * Legacy repositories retain source compatibility through this fallback;
+     * production adapters should override it.
+     */
+    default Uni<DueNodeWaitPage> scanDueNodeWaits(
+            TenantId tenantId, Instant now, DueNodeWaitCursor cursor, int size) {
+        // An offset-only adapter cannot safely implement a keyset scan.
+        return Uni.createFrom().item(new DueNodeWaitPage(List.of(), cursor, false));
+    }
+
     Uni<Long> countActiveRuns(TenantId tenantId);
 
     Uni<Void> storeToken(ExecutionToken token);
