@@ -64,6 +64,7 @@ import tech.kayys.gamelan.engine.node.NodeId;
 import tech.kayys.gamelan.engine.node.NodeType;
 import tech.kayys.gamelan.engine.node.NodeResultHandlingOutcome;
 import tech.kayys.gamelan.engine.node.NodeExecutionResults;
+import tech.kayys.gamelan.engine.repository.DueNodeWait;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRepository;
 import tech.kayys.gamelan.engine.run.CreateRunRequest;
 import tech.kayys.gamelan.engine.run.RetryPolicy;
@@ -113,6 +114,31 @@ class DefaultWorkflowRunManagerTest {
     void tearDown() {
         vertx.close().await().indefinitely();
         meterRegistry.close();
+    }
+
+    @Test
+    void expireWaitingNode_revalidatesAndCommitsTimeoutExactlyOnce() {
+        Instant deadline = Instant.parse("2026-01-01T00:00:00Z");
+        WorkflowRun run = runningRun();
+        run.waitNode(nodeId, 1, deadline);
+        run.markEventsAsCommitted();
+        runRepository.run = run;
+        DueNodeWait dueWait = new DueNodeWait(TENANT, run.getId(), nodeId, 1, deadline);
+
+        boolean expired = runManager.expireWaitingNode(dueWait, deadline).await().indefinitely();
+
+        assertTrue(expired);
+        assertEquals(NodeExecutionStatus.FAILED, run.getNodeExecution(nodeId).getStatus());
+        assertEquals(1, runRepository.updateCount.get());
+        assertEquals(1, historyRepository.eventBatches.size());
+        assertTrue(historyRepository.eventBatches.getFirst().events().stream()
+                .anyMatch(NodeFailedEvent.class::isInstance));
+
+        boolean duplicate = runManager.expireWaitingNode(dueWait, deadline).await().indefinitely();
+
+        assertFalse(duplicate);
+        assertEquals(1, runRepository.updateCount.get());
+        assertEquals(1, historyRepository.eventBatches.size());
     }
 
     @Test
