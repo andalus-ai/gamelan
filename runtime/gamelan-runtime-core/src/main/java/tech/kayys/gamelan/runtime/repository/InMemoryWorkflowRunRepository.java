@@ -3,6 +3,8 @@ package tech.kayys.gamelan.runtime.repository;
 import tech.kayys.gamelan.engine.repository.DueNodeWait;
 import tech.kayys.gamelan.engine.repository.DueNodeWaitCursor;
 import tech.kayys.gamelan.engine.repository.DueNodeWaitPage;
+import tech.kayys.gamelan.engine.repository.GlobalDueNodeWaitCursor;
+import tech.kayys.gamelan.engine.repository.GlobalDueNodeWaitPage;
 
 import io.quarkus.arc.DefaultBean;
 import io.smallrye.mutiny.Uni;
@@ -157,7 +159,7 @@ public class InMemoryWorkflowRunRepository implements WorkflowRunRepository {
             TenantId tenantId, Instant now, DueNodeWaitCursor cursor, int size) {
         Objects.requireNonNull(tenantId, "TenantId cannot be null");
         Objects.requireNonNull(now, "Current time cannot be null");
-        DueNodeWaitCursor safeCursor = cursor != null ? cursor : DueNodeWaitCursor.start();
+        GlobalDueNodeWaitCursor safeCursor = cursor != null ? cursor : GlobalDueNodeWaitCursor.start();
         int safeSize = size > 0 ? size : 100;
         return Uni.createFrom().item(() -> {
             List<WorkflowRun> fetched = runs.values().stream()
@@ -182,14 +184,14 @@ public class InMemoryWorkflowRunRepository implements WorkflowRunRepository {
     }
 
     @Override
-    public Uni<DueNodeWaitPage> scanDueNodeWaits(Instant now, DueNodeWaitCursor cursor, int size) {
+    public Uni<GlobalDueNodeWaitPage> scanDueNodeWaits(Instant now, GlobalDueNodeWaitCursor cursor, int size) {
         Objects.requireNonNull(now, "Current time cannot be null");
         DueNodeWaitCursor safeCursor = cursor != null ? cursor : DueNodeWaitCursor.start();
         int safeSize = size > 0 ? size : 100;
         return Uni.createFrom().item(() -> {
             List<WorkflowRun> fetched = runs.values().stream()
                     .filter(run -> run.getStatus() != null && run.getStatus().isActive())
-                    .filter(run -> !safeCursor.hasGlobalPosition()
+                    .filter(run -> !safeCursor.hasPosition()
                             || comparePosition(run.getTenantId().value(), run.getId().value(),
                                     safeCursor.afterTenantId(), safeCursor.afterRunId()) > 0)
                     .sorted(Comparator.comparing((WorkflowRun run) -> run.getTenantId().value())
@@ -202,12 +204,12 @@ public class InMemoryWorkflowRunRepository implements WorkflowRunRepository {
                     .flatMap(run -> DueNodeWait.fromExecutions(
                             run.getTenantId(), run.getId(), run.getAllNodeExecutions(), now).stream())
                     .toList();
-            DueNodeWaitCursor next = scanned.isEmpty()
+            GlobalDueNodeWaitCursor next = scanned.isEmpty()
                     ? safeCursor
-                    : new DueNodeWaitCursor(
+                    : new GlobalDueNodeWaitCursor(
                             scanned.getLast().getTenantId().value(),
                             scanned.getLast().getId().value());
-            return new DueNodeWaitPage(waits, next, hasMore);
+            return new GlobalDueNodeWaitPage(waits, next, hasMore);
         });
     }
 
