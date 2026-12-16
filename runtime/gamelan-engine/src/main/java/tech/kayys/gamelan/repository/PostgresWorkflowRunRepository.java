@@ -262,7 +262,7 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
                         return Uni.createFrom().failure(
                                         new IllegalArgumentException("Current time is required"));
                 }
-                DueNodeWaitCursor safeCursor = cursor != null ? cursor : DueNodeWaitCursor.start();
+                GlobalDueNodeWaitCursor safeCursor = cursor != null ? cursor : GlobalDueNodeWaitCursor.start();
                 int safeSize = size > 0 ? size : 100;
                 Uni<List<WorkflowRunEntity>> query = safeCursor.hasPosition()
                                 ? find("(tenantId > ?1 or (tenantId = ?1 and runId > ?2)) and status in ?3 order by tenantId, runId",
