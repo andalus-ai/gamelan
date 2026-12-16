@@ -186,7 +186,7 @@ public class InMemoryWorkflowRunRepository implements WorkflowRunRepository {
     @Override
     public Uni<GlobalDueNodeWaitPage> scanDueNodeWaits(Instant now, GlobalDueNodeWaitCursor cursor, int size) {
         Objects.requireNonNull(now, "Current time cannot be null");
-        DueNodeWaitCursor safeCursor = cursor != null ? cursor : DueNodeWaitCursor.start();
+        GlobalDueNodeWaitCursor safeCursor = cursor != null ? cursor : GlobalDueNodeWaitCursor.start();
         int safeSize = size > 0 ? size : 100;
         return Uni.createFrom().item(() -> {
             List<WorkflowRun> fetched = runs.values().stream()
