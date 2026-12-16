@@ -222,7 +222,7 @@ class InMemoryWorkflowRunRepositoryTest implements WorkflowRunRepositoryContract
         repository.persist(runB).await().indefinitely();
         repository.persist(runC).await().indefinitely();
 
-        DueNodeWaitPage firstPage = repository
+        GlobalDueNodeWaitPage firstPage = repository
                 .scanDueNodeWaits(deadline, GlobalDueNodeWaitCursor.start(), 1)
                 .await().indefinitely();
         assertEquals(tenantA, firstPage.waits().getFirst().tenantId());
@@ -233,13 +233,13 @@ class InMemoryWorkflowRunRepositoryTest implements WorkflowRunRepositoryContract
             return Uni.createFrom().item(Boolean.TRUE);
         }).await().indefinitely();
 
-        DueNodeWaitPage secondPage = repository
+        GlobalDueNodeWaitPage secondPage = repository
                 .scanDueNodeWaits(deadline, firstPage.nextCursor(), 1)
                 .await().indefinitely();
         assertEquals(tenantB, secondPage.waits().getFirst().tenantId());
         assertTrue(secondPage.hasMore());
 
-        DueNodeWaitPage thirdPage = repository
+        GlobalDueNodeWaitPage thirdPage = repository
                 .scanDueNodeWaits(deadline, secondPage.nextCursor(), 1)
                 .await().indefinitely();
         assertEquals(tenantC, thirdPage.waits().getFirst().tenantId());
