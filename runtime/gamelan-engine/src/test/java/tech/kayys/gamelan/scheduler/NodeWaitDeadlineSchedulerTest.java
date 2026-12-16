@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 
 import io.smallrye.mutiny.Uni;
 import tech.kayys.gamelan.engine.SystemClock;
-import tech.kayys.gamelan.engine.repository.DueNodeWaitCursor;
+import tech.kayys.gamelan.engine.repository.GlobalDueNodeWaitCursor;
 
 class NodeWaitDeadlineSchedulerTest {
 
