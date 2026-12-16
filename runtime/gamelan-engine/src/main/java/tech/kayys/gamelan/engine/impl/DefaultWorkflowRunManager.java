@@ -25,6 +25,7 @@ import tech.kayys.gamelan.engine.event.WorkflowFailedEvent;
 import tech.kayys.gamelan.engine.event.WorkflowRunUpdateEvent;
 import tech.kayys.gamelan.engine.event.WorkflowRunWakeupPublisher;
 import tech.kayys.gamelan.engine.node.NodeDispatchReservation;
+import tech.kayys.gamelan.engine.repository.DueNodeWait;
 import tech.kayys.gamelan.engine.node.NodeId;
 import tech.kayys.gamelan.engine.node.NodeExecution;
 import tech.kayys.gamelan.engine.node.NodeExecutionResult;
@@ -486,6 +487,51 @@ public class DefaultWorkflowRunManager implements tech.kayys.gamelan.engine.work
                                                         reason,
                                                         run)))
                                         .replaceWithVoid();
+                });
+        }
+
+        @Override
+        public Uni<Boolean> expireWaitingNode(DueNodeWait dueWait, Instant now) {
+                if (dueWait == null || now == null) {
+                        return Uni.createFrom().failure(
+                                        new IllegalArgumentException("Due wait and processing time are required"));
+                }
+                WorkflowRunId runId = dueWait.runId();
+                TenantId tenantId = dueWait.tenantId();
+                NodeId nodeId = dueWait.nodeId();
+                return runRepository.withLock(runId, tenantId, run -> {
+                        requireMatchingTenant(runId, tenantId, run);
+                        if (run.getStatus().isTerminal()) {
+                                return Uni.createFrom().item(false);
+                        }
+
+                        RunStatus beforeStatus = run.getStatus();
+                        int eventOffset = run.getUncommittedEvents().size();
+                        boolean expired = run.expireWaitingNode(nodeId, dueWait.attempt(), now);
+                        if (!expired) {
+                                return Uni.createFrom().item(false);
+                        }
+
+                        NodeExecution updatedExecution = run.getAllNodeExecutions().get(nodeId);
+                        RetryWakeup retryWakeup = retryWakeupFor(updatedExecution);
+                        List<ExecutionEvent> events = newEventsSince(run, eventOffset);
+                        ErrorInfo timeoutError = new ErrorInfo(
+                                        WorkflowRun.NODE_WAIT_TIMEOUT,
+                                        "Node wait deadline expired",
+                                        "",
+                                        Map.of("nodeId", nodeId.value(), "attempt", dueWait.attempt(),
+                                                        "deadlineAt", dueWait.deadlineAt().toString()));
+                        ErrorInfo terminalError = terminalFailureError(events, timeoutError);
+
+                        return commitRunEvents(run, runId, tenantId, events)
+                                        .invoke(() -> recordTerminalFailureTransition(
+                                                        beforeStatus,
+                                                        run,
+                                                        terminalError))
+                                        .call(() -> scheduleRetryWakeup(runId, tenantId, retryWakeup))
+                                        .call(() -> publishRunUpdated(
+                                                        runId, tenantId, lifecycleWakeupReason("node-wait-timeout", run)))
+                                        .replaceWith(true);
                 });
         }
 
