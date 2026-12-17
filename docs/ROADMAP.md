@@ -384,3 +384,10 @@ The authoritative capability inventory is [Andalus Framework's cross-project con
 - **[implemented, CI pending]** `PluginRegistry.LoadedPlugin` no longer stores or exposes `PluginClassLoader`; the plugin host remains responsible for classloader ownership and closing loaders during unload. Registry state is limited to plugin instance, metadata and lifecycle state.
 - **[verify]** Search downstream consumers for direct `LoadedPlugin` constructor and `getClassLoader()` use, and validate plugin JAR load/unload and programmatic registration. This changes the nested runtime type's constructor/accessor surface; do not assume binary compatibility.
 - **[next]** Move `PluginClassLoader` and filesystem discovery into a dedicated host implementation module after package and artifact consumers are mapped.
+
+
+### R1 progress — move concrete plugin hosting out of SPI
+
+- **[implemented, CI pending]** Moved `PluginManager` and `PluginClassLoader` from `gamelan-engine-spi` to `runtime/gamelan-engine`, retaining their package names. CDI lifecycle, filesystem/JAR discovery and classloader ownership now reside in the runtime module; the framework-facing `PluginHost` contract and plain registry remain in SPI.
+- **[compatibility]** Runtime consumers must depend on the runtime artifact to use these concrete classes. Package names are preserved, but the classes are no longer shipped by the engine-SPI artifact; this is a module/artifact compatibility change and needs downstream compile validation.
+- **[remaining]** Replace nested blocking Mutiny waits in discovery with composed asynchronous operations, then extract discovery/classloading behind runtime collaborators. Do not claim plugin hosting is framework-neutral while `PluginHost` still exposes `Uni`.

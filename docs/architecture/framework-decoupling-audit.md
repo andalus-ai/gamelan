@@ -441,3 +441,14 @@ No plugin-host implementation has been moved in this step, and no compatibility 
 This removes an implementation-type dependency from registry state without moving the classloader implementation yet. The registry still holds a plugin instance, which is part of its purpose as the in-memory index of loaded plugins. A later extraction must map any consumers of `PluginClassLoader` and `PluginManager` before relocating the host implementation.
 
 The constructor and getter change is a source/binary API change for consumers that directly instantiated `LoadedPlugin` with a classloader or called `getClassLoader()`. This is an internal nested runtime record in the current codebase, but downstream use has not been exhaustively proven absent. Treat release compatibility as requiring a migration note and compile verification against known consumers; do not claim binary compatibility.
+
+
+## Implementation progress — plugin host implementation moved to runtime
+
+The concrete plugin-host implementation has been moved out of `gamelan-engine-spi` and into `runtime/gamelan-engine` while preserving its Java package:
+
+- `PluginManager` and `PluginClassLoader` now live in the Quarkus runtime module, where CDI injection, filesystem/JAR discovery, classloader lifecycle and runtime logging belong.
+- `PluginHost`, `PluginRegistry`, plugin contracts and the `DefaultPluginService` delegation seam remain in the framework-facing modules.
+- The runtime module already depends on engine SPI and plugin SPI and already provides the CDI/Quarkus runtime dependencies required by the moved implementation; no new framework dependency was added.
+
+This is an intentional artifact-boundary change: consumers that instantiate `PluginManager` or `PluginClassLoader` must depend on the runtime artifact, not only `gamelan-engine-spi`. The package names are unchanged, but the classes are no longer present in the SPI artifact. The plugin host still exposes Mutiny in `PluginHost`, and its discovery implementation still contains blocking waits; those are separate follow-up items. Consumer compilation and plugin JAR load/unload tests must pass before release. No local build was run for this change.
