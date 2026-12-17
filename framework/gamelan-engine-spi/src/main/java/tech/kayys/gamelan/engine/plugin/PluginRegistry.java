@@ -65,14 +65,11 @@ public class PluginRegistry {
     public static class LoadedPlugin {
         private final GamelanPlugin plugin;
         private final PluginMetadata metadata;
-        private final PluginClassLoader classLoader;
         private volatile PluginState state;
 
-        public LoadedPlugin(GamelanPlugin plugin, PluginMetadata metadata,
-                PluginClassLoader classLoader) {
+        public LoadedPlugin(GamelanPlugin plugin, PluginMetadata metadata) {
             this.plugin = Objects.requireNonNull(plugin, "plugin");
             this.metadata = Objects.requireNonNull(metadata, "metadata");
-            this.classLoader = classLoader;
             this.state = PluginState.LOADED;
         }
 
@@ -82,10 +79,6 @@ public class PluginRegistry {
 
         public PluginMetadata getMetadata() {
             return metadata;
-        }
-
-        public PluginClassLoader getClassLoader() {
-            return classLoader;
         }
 
         public PluginState getState() {
