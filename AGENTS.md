@@ -68,3 +68,21 @@ Do not move Quarkus-specific runtime behavior into framework/ to simplify wiring
 - Describe architectural impact and compatibility implications.
 - Include migration notes for dependency or SPI changes.
 - Never claim a build or test passed unless it was actually run.
+
+
+## Agentic workload priority and Andalus boundary
+
+See [Andalus integration and capability ownership boundary](architecture/andalus-integration-boundary.md).
+
+Gamelan prioritizes agentic workloads for engineering and production qualification while remaining a semantics-neutral workflow engine.
+
+- Agentic is a workload/qualification profile, **not** a new workflow mode. Keep DAG, FLOW and STATE as the workflow modes; do not add an AGENTIC mode.
+- Andalus owns agent definitions, reasoning, planning, agent lifecycle, model/provider routing, tools, MCP/A2A, memory, conversation context and agent-specific policies.
+- Gamelan owns workflow compilation, graph/port contracts, run lifecycle, scheduling/dispatch, durable state, recovery, generic retries/deadlines/cancellation/suspension, joins and worker coordination.
+- Gamelan MUST NOT depend on Andalus, an LLM provider, agent memory, MCP or agent-specific domain types. Invoke agents only through generic executor contracts and explicit versioned envelopes.
+- Andalus MUST remain usable without Gamelan. Gamelan MUST remain useful for non-agent workflows without Andalus.
+- Before introducing a run manager, scheduler, compiler, graph model, checkpoint store, retry/cancellation coordinator or recovery service, search existing modules and adapters. There must be one authoritative implementation per semantic responsibility.
+- Test Gamelan's generic guarantees first with demanding agentic workloads: dynamic bounded fan-out, joins, human signals, long-running tasks, duplicate delivery, worker loss, restart, cancellation races, deadlines, idempotency and recovery.
+
+
+The cross-project capability inventory and consolidation register is maintained in [Andalus Framework](https://github.com/andalus-ai/andalus-framework/blob/main/docs/architecture/CROSS_PROJECT_CAPABILITY_CONSOLIDATION.md). Use it to check ownership and existing overlaps before adding new workflow or execution abstractions. Gamelan's internal compiler/validator/topology overlaps must also be consolidated under one authoritative compiled workflow representation.
