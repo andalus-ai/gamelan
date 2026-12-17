@@ -113,7 +113,7 @@ class PostgresWorkflowRunWakeupOutboxTest {
     }
 
     @Test
-    void enqueue_withCallerOwnedClientDoesNotOpenNestedTransaction() {
+    void enqueue_withCallerOwnedClientDoesNotOpenNestedTransaction() throws Exception {
         WorkflowRunUpdateEvent event = event("caller-owned");
         setRows(row(new WorkflowRunWakeupIntent(
                 "intent-1",
