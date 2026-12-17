@@ -13,7 +13,7 @@ import org.slf4j.LoggerFactory;
 
 import tech.kayys.gamelan.engine.node.NodeExecutionTask;
 import tech.kayys.gamelan.plugin.executor.ExecutorPlugin;
-import tech.kayys.gamelan.engine.plugin.PluginManager;
+import tech.kayys.gamelan.engine.plugin.PluginHost;
 
 /**
  * Manager for executor plugins
@@ -27,7 +27,7 @@ public class ExecutorPluginManager {
     private static final Logger LOG = LoggerFactory.getLogger(ExecutorPluginManager.class);
 
     @Inject
-    PluginManager pluginManager;
+    PluginHost pluginManager;
 
     private List<ExecutorPlugin> executorPlugins;
 
