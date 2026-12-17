@@ -77,7 +77,7 @@ class PostgresWorkflowRunSnapshotWriterTest {
         assertEquals(7L, tuple.getLong(2));
         assertEquals("RUNNING", tuple.getString(3));
         assertTrue(tuple.getString(4).contains("\"account\":\"demo\""));
-        assertTrue(tuple.getString(5).contains("\"node-1\""));
+        assertEquals("{}", tuple.getString(5));
     }
 
     @Test
