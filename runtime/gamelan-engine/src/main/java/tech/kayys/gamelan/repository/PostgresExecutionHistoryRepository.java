@@ -87,18 +87,6 @@ public class PostgresExecutionHistoryRepository implements ExecutionHistoryRepos
 
     @Override
     public Uni<Void> appendEvents(WorkflowRunId runId, TenantId tenantId, List<ExecutionEvent> events) {
-        List<ExecutionEvent> safeEvents;
-        List<DomainEventAppendRecord> eventBatch;
-        try {
-            safeEvents = ExecutionEventEnvelopes.validateForRun(runId, tenantId, events);
-            eventBatch = prepareDomainEvents(safeEvents);
-        } catch (IllegalArgumentException error) {
-            return Uni.createFrom().failure(error);
-        }
-        if (eventBatch.isEmpty()) {
-            return Uni.createFrom().voidItem();
-        }
-
         return pgPool.withTransaction(connection -> appendEvents(connection, runId, tenantId, events));
     }
 
