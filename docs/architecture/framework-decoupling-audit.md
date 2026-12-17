@@ -415,3 +415,12 @@ Next migration gates:
 6. Verify Maven and Gradle module graphs, plugin lifecycle behavior, JAR isolation/unload behavior, and downstream source/binary compatibility before removing the old concrete package.
 
 No plugin-host implementation has been moved in this step, and no compatibility break is intended by the new port.
+
+
+## Plugin registry host-neutral state
+
+`PluginRegistry.LoadedPlugin` now contains only the plugin instance, plugin metadata and lifecycle state. It no longer stores or exposes `PluginClassLoader`. The plugin host remains the sole owner of classloader instances and their close/unload lifecycle, using its existing host-side map.
+
+This removes an implementation-type dependency from registry state without moving the classloader implementation yet. The registry still holds a plugin instance, which is part of its purpose as the in-memory index of loaded plugins. A later extraction must map any consumers of `PluginClassLoader` and `PluginManager` before relocating the host implementation.
+
+The constructor and getter change is a source/binary API change for consumers that directly instantiated `LoadedPlugin` with a classloader or called `getClassLoader()`. This is an internal nested runtime record in the current codebase, but downstream use has not been exhaustively proven absent. Treat release compatibility as requiring a migration note and compile verification against known consumers; do not claim binary compatibility.

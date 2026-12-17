@@ -377,3 +377,10 @@ The authoritative capability inventory is [Andalus Framework's cross-project con
 
 - **[implemented, CI pending]** Added the engine-SPI `PluginHost` lifecycle port. `PluginManager` implements it, and `DefaultPluginService` now depends on the port instead of the concrete manager. `PluginService` remains the aggregate API by composing `PluginHost`, `ServiceRegistry`, and `EventBus`.
 - **[next]** Remove the concrete `PluginClassLoader` from `PluginRegistry.LoadedPlugin`, then move filesystem/JAR discovery and CDI lifecycle into a runtime plugin-host module. This first step creates an inversion seam only; it does not yet make plugin hosting framework-neutral.
+
+
+### R1 progress — plugin registry host-neutral state
+
+- **[implemented, CI pending]** `PluginRegistry.LoadedPlugin` no longer stores or exposes `PluginClassLoader`; the plugin host remains responsible for classloader ownership and closing loaders during unload. Registry state is limited to plugin instance, metadata and lifecycle state.
+- **[verify]** Search downstream consumers for direct `LoadedPlugin` constructor and `getClassLoader()` use, and validate plugin JAR load/unload and programmatic registration. This changes the nested runtime type's constructor/accessor surface; do not assume binary compatibility.
+- **[next]** Move `PluginClassLoader` and filesystem discovery into a dedicated host implementation module after package and artifact consumers are mapped.

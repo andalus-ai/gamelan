@@ -95,7 +95,7 @@ public class PluginManager implements PluginHost {
 
                 // Register plugin
                 PluginRegistry.LoadedPlugin loadedPlugin = new PluginRegistry.LoadedPlugin(
-                        plugin, metadata, classLoader);
+                        plugin, metadata);
                 loadedPlugin.setState(PluginRegistry.PluginState.INITIALIZED);
                 registry.register(loadedPlugin);
                 classLoaders.put(metadata.id(), classLoader);
@@ -145,7 +145,7 @@ public class PluginManager implements PluginHost {
 
                 // Register plugin
                 PluginRegistry.LoadedPlugin loadedPlugin = new PluginRegistry.LoadedPlugin(
-                        plugin, metadata, null); // No dedicated classloader for programmatic plugins
+                        plugin, metadata);
                 loadedPlugin.setState(PluginRegistry.PluginState.INITIALIZED);
                 registry.register(loadedPlugin);
 

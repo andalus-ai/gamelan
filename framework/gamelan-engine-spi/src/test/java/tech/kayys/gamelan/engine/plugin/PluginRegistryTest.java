@@ -24,6 +24,11 @@ class PluginRegistryTest {
         assertEquals(loaded, registry.getPlugin("audit").orElseThrow());
         assertEquals(1, registry.getPluginCount());
         assertEquals(Map.of("audit", loaded), registry.getAllPlugins());
+        assertEquals(PluginRegistry.PluginState.LOADED, loaded.getState());
+        assertEquals("audit", loaded.getMetadata().id());
+
+        loaded.setState(PluginRegistry.PluginState.STARTED);
+        assertEquals(PluginRegistry.PluginState.STARTED, loaded.getState());
     }
 
     @Test
@@ -54,7 +59,7 @@ class PluginRegistryTest {
     private static PluginRegistry.LoadedPlugin loaded(String id) {
         PluginMetadata metadata = new PluginMetadata(
                 id, id, "1.0.0", "test", "test plugin", null, null);
-        return new PluginRegistry.LoadedPlugin(new TestPlugin(metadata), metadata, null);
+        return new PluginRegistry.LoadedPlugin(new TestPlugin(metadata), metadata);
     }
 
     private record TestPlugin(PluginMetadata metadata) implements GamelanPlugin {
