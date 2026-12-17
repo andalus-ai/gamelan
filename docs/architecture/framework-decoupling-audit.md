@@ -4,9 +4,9 @@
 
 This document records the current dependency boundary before code is moved. The target is a framework that runs in an ordinary JVM without Quarkus, CDI container, MicroProfile Config implementation, HTTP server, or message broker. Mutiny may remain an optional API choice only if its use is deliberate and does not force Quarkus into the framework.
 
-## Current findings
+## Historical baseline findings (superseded)
 
-The current Maven module `framework/gamelan-engine-core` has these direct dependencies:
+The following dependency list and source inventory were recorded during the initial audit and are historical, not a statement of the current repository state. In particular, the old claim that `gamelan-engine-core` directly depends on Quarkus Arc and Quarkus Vert.x is no longer accurate for its current Maven compile/runtime dependency declarations. Use the current snapshot below as the source of truth.
 
 | Dependency | Current role | Target location |
 |---|---|---|
@@ -352,3 +352,48 @@ Validation evidence for this checkpoint: source and dependency declarations were
 - `TaskWorker` now delegates dispatch lifecycle and retains queue consumption, admission/selection, dead-letter policy, worker controls, and in-flight drain tracking.
 - The worker still controls shutdown ordering: stop accepting new deliveries, drain accepted work, then stop the renewal scheduler. The coordinator also has an idempotent container shutdown hook.
 - This is a runtime decomposition, not yet a portable worker. Scheduler configuration and Quarkus lifecycle remain runtime-owned.
+
+## Current repository snapshot — 2026-12-17
+
+This snapshot was refreshed against the current `main` branch's Maven and Gradle module declarations and selected source files. It supersedes the initial dependency table above and any older progress note that conflicts with it.
+
+### Dependency declarations: Maven versus Gradle
+
+| Module | Maven direct dependencies relevant to portability | Gradle direct dependencies relevant to portability | Assessment |
+|---|---|---|---|
+| `gamelan-engine-core` | `gamelan-engine-spi`, `gamelan-plugin-spi`, `jakarta.enterprise.cdi-api`, `microprofile-config-api`, `mutiny`, `slf4j-api`; Quarkus JUnit artifacts are test-scoped | Same API/runtime categories; Quarkus JUnit artifacts are test-scoped | No direct Quarkus Arc or Quarkus Vert.x dependency is declared in the current engine-core Maven or Gradle dependency block. CDI, MicroProfile Config, Mutiny and logging remain direct framework compile/API dependencies. |
+| `gamelan-engine-spi` | `mutiny`, `slf4j-api`, `jakarta.enterprise.cdi-api`, `jakarta.inject-api`, `jackson-annotations`, `jakarta.validation-api`, `microprofile-openapi-api` | `mutiny`, `slf4j-api`, `jakarta.enterprise.cdi-api`, `jakarta.inject-api`, `microprofile-config-api`, `microprofile-openapi-api`, Jackson annotations/databind/JSR-310, Jakarta Validation | The Maven and Gradle declarations are materially inconsistent. The Gradle SPI currently exports additional MicroProfile Config, Jackson Databind and Jackson JSR-310 dependencies that are not listed in the Maven SPI dependency block. This is a release and consumer-classpath risk, not merely a documentation discrepancy. |
+
+The table describes declared direct dependencies, not a resolved transitive dependency tree. A final portability gate must inspect resolved Maven and Gradle runtime/compile classpaths for each published framework artifact, including dependency scopes and optionality.
+
+### Source-level evidence confirmed in this snapshot
+
+- `framework/gamelan-engine-core/.../core/orchestration/WorkflowOrchestrator` is constructor-wired and has no CDI annotations or field injection in the inspected source. The earlier audit's claim that this class itself is CDI-managed is stale.
+- `framework/gamelan-engine-core/.../core/executor/RpcExecutorDispatcher` is a plain constructor-wired Java class, not a CDI bean.
+- `framework/gamelan-engine-core/.../core/metrics/PluginMetricsCollector` still carries `@ApplicationScoped`, so CDI remains in framework core source and its direct dependency is not currently removable without moving or adapting this component.
+- SPI model types such as `WorkflowDefinition` and `ExecutorInfo` still use Jackson annotations. These annotations are part of the current public model contract and need a compatibility plan before being removed or relocated.
+- `EmbeddedEngine` remains a lifecycle seam; it is not by itself evidence of complete plain-JVM workflow submission and execution.
+
+### Dependency families still requiring source-level disposition
+
+The current SPI Maven declaration directly exposes CDI, Inject, Mutiny, Jackson annotations, Jakarta Validation, MicroProfile OpenAPI and SLF4J. The Gradle declaration additionally exposes MicroProfile Config and Jackson Databind/JSR-310. Engine core directly exposes CDI, MicroProfile Config, Mutiny and SLF4J in both build systems. These are confirmed declaration-level facts; this audit does not yet claim that every declared API is used by production source or that every source import has been exhaustively mapped.
+
+For each API, the next source inventory must identify exact production files and public signatures, then classify it as:
+
+1. **Domain contract** — replace with JDK-only validation/metadata or a Gamelan-owned abstraction where practical.
+2. **Serialization contract** — move transport annotations to wire DTOs/adapters, with compatibility fixtures for existing JSON.
+3. **Async contract** — decide explicitly whether Mutiny is an accepted portable API dependency or whether the framework should expose `CompletionStage`/JDK Flow and keep Mutiny in adapters. Do not mix return types casually or break public APIs without a versioned migration.
+4. **Hosting concern** — move CDI scopes, injection, producers, observers and lifecycle annotations to runtime integration modules; keep plain constructor factories in framework.
+5. **Documentation concern** — keep OpenAPI annotations and generated API descriptions at the HTTP/API adapter boundary, not in the engine domain model.
+
+### Corrected next steps
+
+1. Reconcile Maven and Gradle declarations for every `framework/*` module. Add a parity check so the two published build paths cannot silently expose different APIs.
+2. Generate and archive resolved dependency reports for compile and runtime classpaths, rather than inferring the tree from POM declarations.
+3. Complete an exhaustive production-source import inventory for CDI, Inject, MicroProfile Config/OpenAPI, Mutiny, Jackson, Validation, SLF4J, Quarkus and Vert.x. Exclude test sources from production findings and report them separately.
+4. Move the remaining CDI-managed framework-core components (starting with `PluginMetricsCollector`) to explicit construction or runtime adapters, based on their actual consumers.
+5. Establish the serialization migration plan for Jackson annotations and API DTOs before changing the SPI surface.
+6. Add ordinary-JVM compile and end-to-end execution tests for the portable framework artifacts, with no Quarkus container or test harness on their classpath.
+7. Enforce the intended dependency policy in CI against both Maven and Gradle resolved graphs.
+
+**Status:** framework portability is not yet achieved. The current snapshot corrects stale claims but does not claim a complete source inventory, resolved dependency-tree audit, Maven/Gradle parity, or plain-JVM end-to-end proof.
