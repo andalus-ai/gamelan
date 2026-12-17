@@ -66,13 +66,40 @@ class WorkflowRunEntityMapperTest {
 
         run.start();
         run.startNode(NODE_ID, 1);
-        run.failNode(NODE_ID, 1, new ErrorInfo("BOOM", "node failed", "stack", Map.of()));
+        run.failNode(
+                NODE_ID,
+                1,
+                new ErrorInfo("BOOM", "node failed", "stack", Map.of("retryable", true, "attemptLimit", 3)));
 
         WorkflowRun restored = WorkflowRunEntityMapper.toDomain(WorkflowRunEntityMapper.toEntity(run), definition);
 
         assertEquals(NodeExecutionStatus.FAILED, restored.getNodeExecution(NODE_ID).getStatus());
         assertEquals("BOOM", restored.getNodeExecution(NODE_ID).getLastError().code());
         assertEquals("node failed", restored.getNodeExecution(NODE_ID).getLastError().message());
+        assertEquals(true, restored.getNodeExecution(NODE_ID).getLastError().context().get("retryable"));
+        assertEquals(3, restored.getNodeExecution(NODE_ID).getLastError().context().get("attemptLimit"));
+    }
+
+    @Test
+    void legacyErrorSnapshotConstructorDefaultsContextToEmpty() {
+        assertEquals(Map.of(), new tech.kayys.gamelan.engine.error.ErrorSnapshot("BOOM", "failed", "stack").context());
+    }
+
+    @Test
+    void roundTrip_preservesWaitDeadline() {
+        WorkflowDefinition definition = workflow();
+        WorkflowRun run = WorkflowRun.create(TENANT, definition, Map.of());
+
+        run.start();
+        run.startNode(NODE_ID, 1);
+        Instant deadline = Instant.parse("2026-12-17T12:00:00Z");
+        run.getNodeExecution(NODE_ID).markWaiting(deadline);
+
+        WorkflowRunEntity entity = WorkflowRunEntityMapper.toEntity(run);
+        WorkflowRun restored = WorkflowRunEntityMapper.toDomain(entity, definition);
+
+        assertEquals(deadline, entity.getNodeExecutions().get(NODE_ID.value()).waitDeadlineAt());
+        assertEquals(deadline, restored.getNodeExecution(NODE_ID).getWaitDeadlineAt());
     }
 
     @Test
