@@ -135,8 +135,13 @@ public class WorkflowDefinitionMapper {
                 domain.retryableExceptions());
     }
 
+    /**
+     * A request carries a compensation policy only when compensation is on: the service reads any policy in a request as enabled (the DTO has
+     * no flag), so mapping a disabled policy to a DTO would switch compensation on and leave every failed run waiting for a compensation that
+     * nothing performs.
+     */
     private static CompensationPolicyDto mapCompensationPolicy(CompensationPolicy domain) {
-        if (domain == null) {
+        if (domain == null || !domain.enabled()) {
             return null;
         }
         return new CompensationPolicyDto(
