@@ -28,7 +28,6 @@ import jakarta.inject.Inject;
  * batch. It never blocks a worker or scheduler thread waiting for Redis.</p>
  */
 @ApplicationScoped
-@io.quarkus.arc.properties.IfBuildProperty(name = "gamelan.scheduler.mode", stringValue = "redis")
 public class RedisDelayedTaskPromoter {
 
     private static final Logger LOG = LoggerFactory.getLogger(RedisDelayedTaskPromoter.class);
