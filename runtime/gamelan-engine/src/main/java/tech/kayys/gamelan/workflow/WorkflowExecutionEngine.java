@@ -31,7 +31,6 @@ import tech.kayys.gamelan.engine.run.ValidationResult;
 import tech.kayys.gamelan.engine.run.RunStatus;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinition;
 import tech.kayys.gamelan.engine.workflow.WorkflowRun;
-import tech.kayys.gamelan.engine.workflow.WorkflowMode;
 
 /**
  * Core execution engine that evaluates workflow progress
