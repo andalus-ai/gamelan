@@ -83,3 +83,6 @@ Gamelan prioritizes agentic workloads for engineering and production qualificati
 - Andalus MUST remain usable without Gamelan. Gamelan MUST remain useful for non-agent workflows without Andalus.
 - Before introducing a run manager, scheduler, compiler, graph model, checkpoint store, retry/cancellation coordinator or recovery service, search existing modules and adapters. There must be one authoritative implementation per semantic responsibility.
 - Test Gamelan's generic guarantees first with demanding agentic workloads: dynamic bounded fan-out, joins, human signals, long-running tasks, duplicate delivery, worker loss, restart, cancellation races, deadlines, idempotency and recovery.
+
+
+The cross-project capability inventory and consolidation register is maintained in [Andalus Framework](https://github.com/andalus-ai/andalus-framework/blob/main/docs/architecture/CROSS_PROJECT_CAPABILITY_CONSOLIDATION.md). Use it to check ownership and existing overlaps before adding new workflow or execution abstractions. Gamelan's internal compiler/validator/topology overlaps must also be consolidated under one authoritative compiled workflow representation.
