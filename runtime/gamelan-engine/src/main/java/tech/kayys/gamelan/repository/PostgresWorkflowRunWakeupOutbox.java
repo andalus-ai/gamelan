@@ -68,6 +68,17 @@ public class PostgresWorkflowRunWakeupOutbox implements WorkflowRunWakeupOutbox 
     @Override
     public Uni<WorkflowRunWakeupIntent> enqueue(WorkflowRunUpdateEvent event) {
         Objects.requireNonNull(event, "WorkflowRunUpdateEvent cannot be null");
+        return pgPool.withTransaction(connection -> enqueue(connection, event));
+    }
+
+    /**
+     * Enqueues an intent using a caller-owned SQL client. Transaction coordinators must
+     * pass the same connection used for the run snapshot, operation ledger, and history.
+     */
+    Uni<WorkflowRunWakeupIntent> enqueue(
+            io.vertx.mutiny.sqlclient.SqlClient client,
+            WorkflowRunUpdateEvent event) {
+        Objects.requireNonNull(event, "WorkflowRunUpdateEvent cannot be null");
         String sql = """
                 WITH outbox_clock AS (
                     SELECT clock_timestamp() AS now,
@@ -108,7 +119,7 @@ public class PostgresWorkflowRunWakeupOutbox implements WorkflowRunWakeupOutbox 
 
         try {
             Duration safeLeaseDuration = positiveDuration(leaseDuration, DEFAULT_LEASE_DURATION);
-            return pgPool.preparedQuery(sql)
+            return client.preparedQuery(sql)
                     .execute(Tuple.tuple()
                             .addString(coalesceKey(event))
                             .addString(UUID.randomUUID().toString())
