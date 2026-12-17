@@ -452,15 +452,3 @@ The concrete plugin-host implementation has been moved out of `gamelan-engine-sp
 - The runtime module already depends on engine SPI and plugin SPI and already provides the CDI/Quarkus runtime dependencies required by the moved implementation; no new framework dependency was added.
 
 This is an intentional artifact-boundary change: consumers that instantiate `PluginManager` or `PluginClassLoader` must depend on the runtime artifact, not only `gamelan-engine-spi`. The package names are unchanged, but the classes are no longer present in the SPI artifact. The plugin host still exposes Mutiny in `PluginHost`, and its discovery implementation still contains blocking waits; those are separate follow-up items. Consumer compilation and plugin JAR load/unload tests must pass before release. No local build was run for this change.
-
-
-## Implementation progress — CDI plugin service composition moved to runtime
-
-The CDI-managed plugin service composition has been moved from the framework plugin API artifact into `runtime/gamelan-engine`, preserving its Java package names:
-
-- `DefaultPluginService` now lives in the Quarkus runtime module and composes the `PluginHost`, `DefaultServiceRegistry`, and `DefaultEventBus` beans there.
-- `DefaultServiceRegistry` and `DefaultEventBus` are runtime-provided CDI implementations rather than classes shipped by the plugin SPI artifact.
-- `PluginService`, `PluginHost`, `ServiceRegistry`, and `EventBus` remain the framework-facing contracts.
-- The implementation classes retain their existing package and class names to reduce source changes for runtime consumers, but their artifact location changes. Consumers using these concrete classes must depend on `gamelan-engine`; they are no longer supplied by `gamelan-plugin-spi` alone.
-
-This change intentionally does not remove CDI from the entire `gamelan-plugin-spi` dependency graph: other classes in that artifact still require a separate source inventory. Nor does it make `PluginService` a framework-neutral contract while it extends Mutiny-based APIs. Verify Maven and Gradle builds, CDI bean discovery/ambiguity, plugin service injection, and downstream consumers before release. No local build was run for this change.

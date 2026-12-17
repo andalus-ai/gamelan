@@ -18,7 +18,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
  */
 public class PluginClassLoader extends URLClassLoader {
 
-    private final List<String> sharedPackages;
+    private final CopyOnWriteArrayList<String> sharedPackages;
 
     public PluginClassLoader(Path pluginJar, ClassLoader parent) {
         super(new URL[] { toURL(pluginJar) }, parent);
