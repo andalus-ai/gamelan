@@ -374,6 +374,23 @@ The table describes declared direct dependencies, not a resolved transitive depe
 - SPI model types such as `WorkflowDefinition` and `ExecutorInfo` still use Jackson annotations. These annotations are part of the current public model contract and need a compatibility plan before being removed or relocated.
 - `EmbeddedEngine` remains a lifecycle seam; it is not by itself evidence of complete plain-JVM workflow submission and execution.
 
+
+### Additional SPI source evidence — plugin management and public API leakage
+
+A targeted inspection of the current `gamelan-engine-spi` production sources confirms that the portability issue is not limited to dependency declarations:
+
+- `engine/plugin/PluginManager.java` is a concrete `@ApplicationScoped` class with field-level `@Inject` dependencies, including CDI `Instance<EventBus>` and `Instance<EventPublisher>`. It imports Mutiny and SLF4J.
+- The same `PluginManager` performs filesystem directory creation and scanning, JAR class-loader management, and `ServiceLoader` discovery. Its discovery path blocks inside a Mutiny supplier using `.await().indefinitely()`. These are plugin-host/runtime implementation concerns, not SPI contract responsibilities.
+- `engine/plugin/PluginService.java` already declares a plugin-management interface, but the inspected concrete `PluginManager` declaration does not implement it. This is a contract/implementation alignment issue to resolve before relocating the manager.
+- `engine/plugin/PluginRegistry.java` and `engine/plugin/impl/DefaultPluginContext.java` are constructor-wired Java implementations in SPI. They need separate review; their existence alone does not justify moving all plugin types.
+- Mutiny is part of the public API, not merely an implementation dependency: `WorkflowRunManager`, `EventPublisher`, `PluginService`, `NodeTypePlugin` and `WorkflowDefinitionService` expose `Uni` in signatures. A Mutiny removal therefore requires a deliberate compatibility/versioning plan.
+- Jackson annotations appear directly on the public `WorkflowDefinition` and `ExecutorInfo` models. Their current wire shape must be protected by serialization fixtures before annotations are relocated.
+- The inspected `ValidationResult` is a plain Java record and does not itself use Jakarta Validation. This is not sufficient evidence to remove the Jakarta Validation dependency; a complete source scan is still required.
+
+**Recommended first extraction:** move the concrete plugin host/manager implementation and its filesystem/class-loader lifecycle to an engine implementation or runtime module, while retaining the plugin contracts and plain Java registry primitives in the portable layer where appropriate. First align `PluginManager` with `PluginService`, identify all consumers, and preserve package/API compatibility intentionally. Do not move `PluginRegistry`, `PluginContext`, or all plugin SPI types as a bulk operation.
+
+This is a targeted source inspection, not an exhaustive import scan of every SPI source file. It records confirmed blockers and narrows the next implementation task without overstating the inventory.
+
 ### Dependency families still requiring source-level disposition
 
 The current SPI Maven declaration directly exposes CDI, Inject, Mutiny, Jackson annotations, Jakarta Validation, MicroProfile OpenAPI and SLF4J. The Gradle declaration additionally exposes MicroProfile Config and Jackson Databind/JSR-310. Engine core directly exposes CDI, MicroProfile Config, Mutiny and SLF4J in both build systems. These are confirmed declaration-level facts; this audit does not yet claim that every declared API is used by production source or that every source import has been exhaustively mapped.
