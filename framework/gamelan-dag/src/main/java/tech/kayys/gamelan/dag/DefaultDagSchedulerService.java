@@ -17,7 +17,7 @@ import tech.kayys.gamelan.engine.workflow.WorkflowDefinition;
  *
  * @deprecated Use the compiled workflow topology produced by the Gamelan engine.
  */
-@Deprecated(since = "0.1.2", forRemoval = false)
+@Deprecated(since = "0.1.1", forRemoval = false)
 public class DefaultDagSchedulerService implements DagSchedulerService {
 
     @Override
