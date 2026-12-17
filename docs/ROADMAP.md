@@ -366,3 +366,8 @@ Required roadmap discipline:
 6. Consolidate existing bridges and duplicate implementations only after repository-wide consumer, persistence, serialization and compatibility mapping.
 
 The next cross-project work is an evidence-based capability inventory, framework dependency-boundary verification, typed graph contract design, agent lifecycle conformance, and adapter contract tests. No consolidation is complete merely because this roadmap records the target.
+
+
+### Cross-project overlap consolidation
+
+The authoritative capability inventory is [Andalus Framework's cross-project consolidation register](https://github.com/andalus-ai/andalus-framework/blob/main/docs/architecture/CROSS_PROJECT_CAPABILITY_CONSOLIDATION.md). Prioritize C0 evidence/consumer mapping, then C1 consolidation of Gamelan's compiler/validator/topology, C2 narrowing of Andalus's general workflow APIs, C3 agent checkpoint/lifecycle consolidation, and C4 cross-project conformance tests. Do not delete public APIs or persisted formats before consumer and migration evidence is complete.
