@@ -19,7 +19,6 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
-import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import tech.kayys.gamelan.engine.execution.ExecutionPlan;
@@ -33,7 +32,6 @@ import tech.kayys.gamelan.engine.run.RunStatus;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinition;
 import tech.kayys.gamelan.engine.workflow.WorkflowRun;
 import tech.kayys.gamelan.engine.workflow.WorkflowMode;
-import tech.kayys.gamelan.engine.plugin.PluginService;
 
 /**
  * Core execution engine that evaluates workflow progress
@@ -48,16 +46,10 @@ public class WorkflowExecutionEngine {
     WorkflowDefinitionRegistry definitionRegistry;
 
     @Inject
-    Instance<PluginService> pluginService;
-
-    @Inject
     WorkflowDefinitionCompiler definitionCompiler;
 
     @Inject
     MeterRegistry meterRegistry;
-
-    @ConfigProperty(name = "gamelan.dag.scheduler.enabled", defaultValue = "false")
-    boolean dagSchedulerEnabled;
 
     @ConfigProperty(name = "gamelan.workflow.planning.validate-definition", defaultValue = "true")
     boolean planningValidationEnabled = true;
@@ -148,10 +140,6 @@ public class WorkflowExecutionEngine {
         }
         readyNodes = normalizeReadyNodes(readyNodes, readyNodes);
 
-        if (definition.mode() == WorkflowMode.DAG && dagSchedulerEnabled) {
-            readyNodes = normalizeReadyNodes(orderDagReadyNodes(definition, readyNodes), readyNodes);
-        }
-
         // Check for workflow completion
         boolean isComplete = isWorkflowComplete(run, compiledDefinition);
 
@@ -181,34 +169,6 @@ public class WorkflowExecutionEngine {
 
     private String safeRunId(WorkflowRun run) {
         return run != null && run.getId() != null ? run.getId().value() : "<unknown>";
-    }
-
-    private List<NodeId> orderDagReadyNodes(WorkflowDefinition definition, List<NodeId> readyNodes) {
-        if (readyNodes == null || readyNodes.isEmpty()) {
-            return readyNodes;
-        }
-        if (pluginService == null || !pluginService.isResolvable()) {
-            return readyNodes;
-        }
-        try {
-            Class<?> serviceClass = Class.forName("tech.kayys.gamelan.dag.DagSchedulerService");
-            PluginService service = pluginService.get();
-            var optional = service.getService(serviceClass);
-            if (optional.isEmpty()) {
-                return readyNodes;
-            }
-            Object scheduler = optional.get();
-            var method = serviceClass.getMethod("orderReadyNodes", WorkflowDefinition.class, List.class);
-            Object result = method.invoke(scheduler, definition, readyNodes);
-            if (result instanceof List<?> list) {
-                @SuppressWarnings("unchecked")
-                List<NodeId> ordered = (List<NodeId>) list;
-                return ordered;
-            }
-        } catch (Exception e) {
-            LOG.warn("DAG scheduler not available, using default ordering", e);
-        }
-        return readyNodes;
     }
 
     List<NodeId> normalizeReadyNodes(List<NodeId> candidateReadyNodes, List<NodeId> computedReadyNodes) {
