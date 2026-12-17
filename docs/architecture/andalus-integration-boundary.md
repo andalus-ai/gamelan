@@ -98,3 +98,10 @@ No exactly-once guarantee may be claimed for arbitrary external tool side effect
 - The Andalus adapter passes cross-project contract tests.
 - Failure-injection tests cover duplicate dispatch, worker loss, restart, cancellation races, deadline expiry and recovery.
 - Repository AGENTS.md, architecture docs and roadmap agree with this boundary.
+
+
+## Existing overlap candidates and consolidation register
+
+The initial source-level inventory is maintained in [Andalus Framework's cross-project capability consolidation register](https://github.com/andalus-ai/andalus-framework/blob/main/docs/architecture/CROSS_PROJECT_CAPABILITY_CONSOLIDATION.md). In particular, Gamelan must reconcile structural validation in `WorkflowDefinition.validate()`, runtime `WorkflowValidator`, and the DAG validator plugin, as well as topological ordering in the compiled workflow and DAG scheduler. Keep one canonical compiled topology; optional plugins may add policy checks or scheduling strategy but must not independently redefine mandatory graph correctness.
+
+Andalus also has two general graph APIs and workflow execution interfaces. Their migration is owned by Andalus; Gamelan should not copy or absorb those agent-specific APIs. Durable/general workflow execution belongs to Gamelan through the adapter boundary.
