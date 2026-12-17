@@ -66,7 +66,10 @@ class WorkflowRunEntityMapperTest {
 
         run.start();
         run.startNode(NODE_ID, 1);
-        run.failNode(NODE_ID, 1, new ErrorInfo("BOOM", "node failed", "stack", Map.of("retryable", true, "attemptLimit", 3)));
+        run.failNode(
+                NODE_ID,
+                1,
+                new ErrorInfo("BOOM", "node failed", "stack", Map.of("retryable", true, "attemptLimit", 3)));
 
         WorkflowRun restored = WorkflowRunEntityMapper.toDomain(WorkflowRunEntityMapper.toEntity(run), definition);
 
@@ -75,6 +78,11 @@ class WorkflowRunEntityMapperTest {
         assertEquals("node failed", restored.getNodeExecution(NODE_ID).getLastError().message());
         assertEquals(true, restored.getNodeExecution(NODE_ID).getLastError().context().get("retryable"));
         assertEquals(3, restored.getNodeExecution(NODE_ID).getLastError().context().get("attemptLimit"));
+    }
+
+    @Test
+    void legacyErrorSnapshotConstructorDefaultsContextToEmpty() {
+        assertEquals(Map.of(), new tech.kayys.gamelan.engine.error.ErrorSnapshot("BOOM", "failed", "stack").context());
     }
 
     @Test
