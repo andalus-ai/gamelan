@@ -4,14 +4,17 @@ import java.io.IOException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * Custom classloader for plugin isolation
+ * Custom classloader for plugin isolation.
  *
- * Uses parent-last delegation for plugin classes to ensure plugins
- * can use their own versions of dependencies.
+ * <p>Plugin implementation dependencies use parent-last delegation, while
+ * Gamelan plugin API types are always resolved by the host classloader. This
+ * prevents a plugin JAR that accidentally bundles API classes from creating
+ * incompatible duplicate types.</p>
  */
 public class PluginClassLoader extends URLClassLoader {
 
@@ -19,33 +22,38 @@ public class PluginClassLoader extends URLClassLoader {
 
     public PluginClassLoader(Path pluginJar, ClassLoader parent) {
         super(new URL[] { toURL(pluginJar) }, parent);
-        this.sharedPackages = new ArrayList<>();
-        // Always share plugin API classes
+        this.sharedPackages = new CopyOnWriteArrayList<>();
+        // Keep both current and legacy plugin API namespaces host-loaded.
+        this.sharedPackages.add("tech.kayys.gamelan.engine.plugin");
         this.sharedPackages.add("tech.kayys.gamelan.plugin");
     }
 
     /**
-     * Add a package to be shared with the parent classloader
+     * Add a package to be shared with the parent classloader.
+     *
+     * <p>The package name is matched on package boundaries, not as an
+     * arbitrary string prefix.</p>
      */
     public void addSharedPackage(String packageName) {
-        sharedPackages.add(packageName);
+        String normalized = Objects.requireNonNull(packageName, "packageName").trim();
+        if (normalized.isEmpty() || normalized.endsWith(".")) {
+            throw new IllegalArgumentException("packageName must be a fully qualified package name");
+        }
+        sharedPackages.addIfAbsent(normalized);
     }
 
     @Override
     protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
         synchronized (getClassLoadingLock(name)) {
-            // Check if already loaded
             Class<?> c = findLoadedClass(name);
             if (c != null) {
                 return c;
             }
 
-            // Check if this is a shared package
-            if (isSharedPackage(name)) {
+            if (isSharedPackage(name) || name.startsWith("java.")) {
                 return super.loadClass(name, resolve);
             }
 
-            // Try to load from plugin first (parent-last)
             try {
                 c = findClass(name);
                 if (resolve) {
@@ -53,15 +61,14 @@ public class PluginClassLoader extends URLClassLoader {
                 }
                 return c;
             } catch (ClassNotFoundException e) {
-                // Fall back to parent
                 return super.loadClass(name, resolve);
             }
         }
     }
 
-    private boolean isSharedPackage(String className) {
+    boolean isSharedPackage(String className) {
         for (String pkg : sharedPackages) {
-            if (className.startsWith(pkg)) {
+            if (className.equals(pkg) || className.startsWith(pkg + ".")) {
                 return true;
             }
         }
