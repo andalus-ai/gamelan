@@ -13,7 +13,7 @@ import tech.kayys.gamelan.engine.workflow.WorkflowDefinition;
  *             this SPI are not consulted by the engine. Keep this contract only
  *             for source compatibility with integrations while they migrate.
  */
-@Deprecated(since = "0.1.2", forRemoval = false)
+@Deprecated(since = "0.1.1", forRemoval = false)
 public interface DagSchedulerService {
     List<NodeId> orderReadyNodes(WorkflowDefinition definition, List<NodeId> readyNodes);
 }
