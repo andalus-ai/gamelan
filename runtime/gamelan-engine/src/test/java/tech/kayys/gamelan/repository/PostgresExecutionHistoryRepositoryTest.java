@@ -153,6 +153,29 @@ class PostgresExecutionHistoryRepositoryTest {
     }
 
     @Test
+    void appendEvents_withCallerOwnedClientDoesNotOpenNestedTransaction() {
+        WorkflowRunId runId = WorkflowRunId.of("run-1");
+
+        repository.appendEvents(
+                connection,
+                runId,
+                TenantId.of("tenant-1"),
+                List.of(new NodeCompletedEvent(
+                        "event-1",
+                        runId,
+                        NodeId.of("node-1"),
+                        1,
+                        Map.of(),
+                        Instant.EPOCH)))
+                .await()
+                .indefinitely();
+
+        verify(pgPool, never()).withTransaction(any());
+        verify(connection).preparedQuery(anyString());
+        verify(preparedQuery).execute(any(Tuple.class));
+    }
+
+    @Test
     void appendEvents_failsWhenEventIdConflictDropsRow() {
         when(preparedQuery.execute(any(Tuple.class))).thenReturn(Uni.createFrom().item(rowSetWithRowCount(0)));
         WorkflowRunId runId = WorkflowRunId.of("run-1");

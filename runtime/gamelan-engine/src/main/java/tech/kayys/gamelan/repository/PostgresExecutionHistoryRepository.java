@@ -87,10 +87,9 @@ public class PostgresExecutionHistoryRepository implements ExecutionHistoryRepos
 
     @Override
     public Uni<Void> appendEvents(WorkflowRunId runId, TenantId tenantId, List<ExecutionEvent> events) {
-        List<ExecutionEvent> safeEvents;
         List<DomainEventAppendRecord> eventBatch;
         try {
-            safeEvents = ExecutionEventEnvelopes.validateForRun(runId, tenantId, events);
+            List<ExecutionEvent> safeEvents = ExecutionEventEnvelopes.validateForRun(runId, tenantId, events);
             eventBatch = prepareDomainEvents(safeEvents);
         } catch (IllegalArgumentException error) {
             return Uni.createFrom().failure(error);
@@ -98,8 +97,30 @@ public class PostgresExecutionHistoryRepository implements ExecutionHistoryRepos
         if (eventBatch.isEmpty()) {
             return Uni.createFrom().voidItem();
         }
-
         return pgPool.withTransaction(connection -> appendDomainEventBatch(connection, runId, tenantId, eventBatch));
+    }
+
+    /**
+     * Appends events using a caller-owned SQL client. A transaction coordinator can pass
+     * the same transaction connection used for the run snapshot, operation ledger, and
+     * wake-up outbox so all writes share one PostgreSQL commit boundary.
+     */
+    Uni<Void> appendEvents(
+            io.vertx.mutiny.sqlclient.SqlClient client,
+            WorkflowRunId runId,
+            TenantId tenantId,
+            List<ExecutionEvent> events) {
+        List<DomainEventAppendRecord> eventBatch;
+        try {
+            List<ExecutionEvent> safeEvents = ExecutionEventEnvelopes.validateForRun(runId, tenantId, events);
+            eventBatch = prepareDomainEvents(safeEvents);
+        } catch (IllegalArgumentException error) {
+            return Uni.createFrom().failure(error);
+        }
+        if (eventBatch.isEmpty()) {
+            return Uni.createFrom().voidItem();
+        }
+        return appendDomainEventBatch(client, runId, tenantId, eventBatch);
     }
 
     private Uni<Void> appendDomainEventBatch(

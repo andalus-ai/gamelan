@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 import java.time.Instant;
 import java.time.Duration;
 import java.util.List;
+import java.util.function.Function;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -28,6 +29,7 @@ import io.vertx.mutiny.sqlclient.PreparedQuery;
 import io.vertx.mutiny.sqlclient.Row;
 import io.vertx.mutiny.sqlclient.RowIterator;
 import io.vertx.mutiny.sqlclient.RowSet;
+import io.vertx.mutiny.sqlclient.SqlConnection;
 import io.vertx.mutiny.sqlclient.Tuple;
 import tech.kayys.gamelan.engine.event.WorkflowRunUpdateEvent;
 import tech.kayys.gamelan.engine.event.WorkflowRunWakeupDeadLetter;
@@ -42,6 +44,7 @@ import tech.kayys.gamelan.engine.workflow.WorkflowRunId;
 class PostgresWorkflowRunWakeupOutboxTest {
 
     private Pool pgPool;
+    private SqlConnection connection;
 
     @SuppressWarnings("rawtypes")
     private PreparedQuery preparedQuery;
@@ -54,9 +57,15 @@ class PostgresWorkflowRunWakeupOutboxTest {
     void setUp() {
         pgPool = mock(Pool.class);
         preparedQuery = mock(PreparedQuery.class);
+        connection = mock(SqlConnection.class);
         objectMapper = new ObjectMapper().findAndRegisterModules();
 
         when(pgPool.preparedQuery(anyString())).thenReturn(preparedQuery);
+        when(connection.preparedQuery(anyString())).thenReturn(preparedQuery);
+        when(pgPool.<WorkflowRunWakeupIntent>withTransaction(any())).thenAnswer(invocation -> {
+            Function<SqlConnection, Uni<WorkflowRunWakeupIntent>> work = invocation.getArgument(0);
+            return work.apply(connection);
+        });
         setRows();
 
         outbox = new PostgresWorkflowRunWakeupOutbox();
@@ -84,7 +93,7 @@ class PostgresWorkflowRunWakeupOutboxTest {
 
         ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<Tuple> tuple = ArgumentCaptor.forClass(Tuple.class);
-        verify(pgPool).preparedQuery(sql.capture());
+        verify(connection).preparedQuery(sql.capture());
         verify(preparedQuery).execute(tuple.capture());
 
         assertTrue(sql.getValue().contains("INSERT INTO workflow_run_wakeup_outbox"));
@@ -101,6 +110,25 @@ class PostgresWorkflowRunWakeupOutboxTest {
         assertEquals("engine-a", tuple.getValue().getString(7));
         assertEquals(30_000L, tuple.getValue().getLong(8));
         assertEquals("queued", intent.event().reason());
+    }
+
+    @Test
+    void enqueue_withCallerOwnedClientDoesNotOpenNestedTransaction() {
+        WorkflowRunUpdateEvent event = event("caller-owned");
+        setRows(row(new WorkflowRunWakeupIntent(
+                "intent-1",
+                event,
+                0,
+                Instant.EPOCH,
+                null,
+                null,
+                null)));
+
+        outbox.enqueue(connection, event).await().indefinitely();
+
+        verify(pgPool, never()).withTransaction(any());
+        verify(connection).preparedQuery(anyString());
+        verify(preparedQuery).execute(any(Tuple.class));
     }
 
     @Test
