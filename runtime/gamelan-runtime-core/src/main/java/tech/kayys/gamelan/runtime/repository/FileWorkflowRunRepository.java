@@ -213,7 +213,7 @@ public class FileWorkflowRunRepository implements WorkflowRunRepository {
             TenantId tenantId, Instant now, DueNodeWaitCursor cursor, int size) {
         Objects.requireNonNull(tenantId, "TenantId cannot be null");
         Objects.requireNonNull(now, "Current time cannot be null");
-        GlobalDueNodeWaitCursor safeCursor = cursor != null ? cursor : GlobalDueNodeWaitCursor.start();
+        DueNodeWaitCursor safeCursor = cursor != null ? cursor : DueNodeWaitCursor.start();
         int safeSize = size > 0 ? size : 100;
         return FilePersistenceSupport.offEventLoop(Uni.createFrom().item(() -> {
             List<StoredRun> fetched = listRuns(tenantId).stream()
