@@ -132,7 +132,7 @@ class RedisGrpcTaskStreamLifecycleIntegrationTest {
         String[] safeArgs = args;
         // redis-cli parses a script beginning with '--' as a CLI option unless
         // it starts with a non-option character.
-        if (args.length > 1 && "EVAL".equals(args[0]) && args[1].startsWith("--")) {
+        if (args.length > 1 && "EVAL".equals(args[0]) && args[1].stripLeading().startsWith("--")) {
             safeArgs = args.clone();
             safeArgs[1] = "local _gamelan_cli_script_prefix = true\n" + safeArgs[1];
         }
