@@ -84,7 +84,7 @@ class PostgresWorkflowRunSnapshotWriter {
 
             return client.preparedQuery(UPDATE_SQL)
                     .execute(parameters)
-                    .map(rows -> rows.rowCount() == 1 || rows.iterator().hasNext()
+                    .map(rows -> rows.rowCount() == 1
                             ? SnapshotWriteResult.UPDATED
                             : SnapshotWriteResult.STALE_OR_MISSING);
         } catch (JsonProcessingException error) {
