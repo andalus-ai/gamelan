@@ -81,8 +81,8 @@ public class DefaultWorkflowEngineTest {
         ExecutionInterceptorPlugin interceptor1 = new MockInterceptor("I1", 1, executionOrder);
         ExecutionInterceptorPlugin interceptor2 = new MockInterceptor("I2", 2, executionOrder);
 
-        pluginRegistry.register(new LoadedPlugin(interceptor1, metadata("p1"), null));
-        pluginRegistry.register(new LoadedPlugin(interceptor2, metadata("p2"), null));
+        pluginRegistry.register(new LoadedPlugin(interceptor1, metadata("p1")));
+        pluginRegistry.register(new LoadedPlugin(interceptor2, metadata("p2")));
 
         // Act
         Uni<NodeResult> resultUni = engine.executeNode(nodeContext, nodeExecutionContext);
@@ -114,7 +114,7 @@ public class DefaultWorkflowEngineTest {
         executorDispatcher.onDispatch = () -> executionOrder.add("EXECUTION");
         executorDispatcher.result = NodeResult.success(null);
 
-        pluginRegistry.register(new LoadedPlugin(new MockInterceptor("I1", 1, executionOrder), metadata("p1"), null));
+        pluginRegistry.register(new LoadedPlugin(new MockInterceptor("I1", 1, executionOrder), metadata("p1")));
 
         Uni<NodeResult> resultUni = engine.executeNode(nodeContext, nodeExecutionContext);
 
@@ -137,7 +137,7 @@ public class DefaultWorkflowEngineTest {
         executorDispatcher.onDispatch = () -> executionOrder.add("EXECUTION");
         executorDispatcher.result = NodeResult.success(null);
 
-        pluginRegistry.register(new LoadedPlugin(new FailingBeforeInterceptor("I1", executionOrder), metadata("p1"), null));
+        pluginRegistry.register(new LoadedPlugin(new FailingBeforeInterceptor("I1", executionOrder), metadata("p1")));
 
         NodeResult result = engine.executeNode(nodeContext, nodeExecutionContext)
                 .subscribe().withSubscriber(UniAssertSubscriber.create())
@@ -160,7 +160,7 @@ public class DefaultWorkflowEngineTest {
         executorDispatcher.onDispatch = () -> executionOrder.add("EXECUTION");
         executorDispatcher.result = NodeResult.success(null);
 
-        pluginRegistry.register(new LoadedPlugin(new FailingBeforeInterceptor("I1", executionOrder), metadata("p1"), null));
+        pluginRegistry.register(new LoadedPlugin(new FailingBeforeInterceptor("I1", executionOrder), metadata("p1")));
 
         NodeResult result = engine.executeNode(nodeContext, nodeExecutionContext)
                 .subscribe().withSubscriber(UniAssertSubscriber.create())
@@ -351,8 +351,8 @@ public class DefaultWorkflowEngineTest {
         executorDispatcher.onDispatch = () -> executionOrder.add("EXECUTION");
         executorDispatcher.failure = new IllegalStateException("executor offline");
 
-        pluginRegistry.register(new LoadedPlugin(new MockInterceptor("I1", 1, executionOrder), metadata("p1"), null));
-        pluginRegistry.register(new LoadedPlugin(new MockInterceptor("I2", 2, executionOrder), metadata("p2"), null));
+        pluginRegistry.register(new LoadedPlugin(new MockInterceptor("I1", 1, executionOrder), metadata("p1")));
+        pluginRegistry.register(new LoadedPlugin(new MockInterceptor("I2", 2, executionOrder), metadata("p2")));
 
         NodeResult result = engine.executeNode(nodeContext, nodeExecutionContext)
                 .subscribe().withSubscriber(UniAssertSubscriber.create())
