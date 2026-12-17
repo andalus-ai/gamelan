@@ -344,3 +344,25 @@ The existing Quarkus standalone and distributed runtimes must continue to compos
 
 - **[implemented, CI pending]** Extracted lease renewal and dispatch timeout into `TaskLeaseRenewalCoordinator`; `TaskWorker` delegates per-delivery dispatch and lease ownership handling. Shutdown preserves the required order: stop consumption, drain accepted work, then stop lease renewal.
 - **[next]** Extract executor selection and dead-letter decision handling into separate runtime collaborators, then introduce a portable worker lifecycle only after the remaining runtime ports and scheduling semantics are explicit.
+
+
+## Agentic-first qualification and cross-project ownership (2026-12-17)
+
+Gamelan remains a general-purpose, semantics-neutral workflow engine. Agentic workloads are the first priority for production qualification, not a new workflow mode or a kernel dependency.
+
+The authoritative responsibility split is recorded in [andalus-integration-boundary.md](architecture/andalus-integration-boundary.md):
+
+- **Andalus** owns agent semantics and agent execution: identity/definitions, reasoning, planning, delegation, model/provider routing, tools, MCP/A2A, memory, conversation context, agent budgets and agent-specific observability.
+- **Gamelan** owns workflow semantics and durable orchestration: workflow definitions and compilation, typed graph ports/bindings, run lifecycle, scheduling/dispatch, workers, persistence/recovery, generic retries/deadlines/cancellation/suspension, joins and bounded dynamic child executions.
+- **Wayang** owns business-facing authoring and composition.
+
+Required roadmap discipline:
+
+1. Keep Andalus independently usable without Gamelan and Gamelan independently usable without Andalus.
+2. Use explicit, versioned executor/invocation adapters; never import agent domain types into Gamelan's portable framework or Gamelan engine types into Andalus's portable framework.
+3. Maintain one authoritative owner for each semantic capability. Similar names are acceptable only when scopes differ and are documented.
+4. Keep agent invocation lifecycle separate from workflow run lifecycle; agent memory separate from workflow execution state; agent reasoning/provenance graphs separate from durable executable workflow graphs.
+5. Do not add an AGENTIC workflow mode. Qualify DAG, FLOW and STATE with agentic workloads instead.
+6. Consolidate existing bridges and duplicate implementations only after repository-wide consumer, persistence, serialization and compatibility mapping.
+
+The next cross-project work is an evidence-based capability inventory, framework dependency-boundary verification, typed graph contract design, agent lifecycle conformance, and adapter contract tests. No consolidation is complete merely because this roadmap records the target.
