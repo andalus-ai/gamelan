@@ -397,3 +397,21 @@ For each API, the next source inventory must identify exact production files and
 7. Enforce the intended dependency policy in CI against both Maven and Gradle resolved graphs.
 
 **Status:** framework portability is not yet achieved. The current snapshot corrects stale claims but does not claim a complete source inventory, resolved dependency-tree audit, Maven/Gradle parity, or plain-JVM end-to-end proof.
+
+
+## Plugin host port extraction — staged migration
+
+The first code step introduces `PluginHost` as the lifecycle/discovery port in engine SPI. `PluginService` remains the aggregate API exposed to plugin clients and now composes that port with service registration and event publication. The existing CDI-managed `PluginManager` implements the port, while `DefaultPluginService` depends on the port rather than importing the concrete manager.
+
+This is an inversion seam, **not yet a completed framework extraction**. The concrete manager still resides in `gamelan-engine-spi` and still owns filesystem scanning, JAR/classloader lifecycle, ServiceLoader discovery, CDI field injection and blocking Mutiny waits. `PluginClassLoader` is also still exposed by `PluginRegistry.LoadedPlugin`; that coupling must be removed or deliberately adapted before relocating the loader implementation.
+
+Next migration gates:
+
+1. Inventory every production and test consumer of `PluginManager`, `PluginClassLoader`, `DefaultPluginContext` and `PluginRegistry.LoadedPlugin`.
+2. Replace the concrete classloader reference in registry state with a host-neutral lifecycle handle or keep loader ownership wholly inside the host.
+3. Move `PluginManager`, `PluginClassLoader` and filesystem discovery into a dedicated runtime/plugin-host implementation module; keep plugin contracts and the registry portable.
+4. Relocate CDI wiring and `DefaultPluginService` to the runtime integration layer without creating a dependency from plugin SPI back to runtime.
+5. Replace nested `.await().indefinitely()` calls in discovery with composed asynchronous operations or an explicitly isolated blocking boundary.
+6. Verify Maven and Gradle module graphs, plugin lifecycle behavior, JAR isolation/unload behavior, and downstream source/binary compatibility before removing the old concrete package.
+
+No plugin-host implementation has been moved in this step, and no compatibility break is intended by the new port.

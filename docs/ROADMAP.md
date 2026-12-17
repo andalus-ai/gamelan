@@ -371,3 +371,9 @@ The next cross-project work is an evidence-based capability inventory, framework
 ### Cross-project overlap consolidation
 
 The authoritative capability inventory is [Andalus Framework's cross-project consolidation register](https://github.com/andalus-ai/andalus-framework/blob/main/docs/architecture/CROSS_PROJECT_CAPABILITY_CONSOLIDATION.md). Prioritize C0 evidence/consumer mapping, then C1 consolidation of Gamelan's compiler/validator/topology, C2 narrowing of Andalus's general workflow APIs, C3 agent checkpoint/lifecycle consolidation, and C4 cross-project conformance tests. Do not delete public APIs or persisted formats before consumer and migration evidence is complete.
+
+
+### R1 progress — plugin host dependency inversion
+
+- **[implemented, CI pending]** Added the engine-SPI `PluginHost` lifecycle port. `PluginManager` implements it, and `DefaultPluginService` now depends on the port instead of the concrete manager. `PluginService` remains the aggregate API by composing `PluginHost`, `ServiceRegistry`, and `EventBus`.
+- **[next]** Remove the concrete `PluginClassLoader` from `PluginRegistry.LoadedPlugin`, then move filesystem/JAR discovery and CDI lifecycle into a runtime plugin-host module. This first step creates an inversion seam only; it does not yet make plugin hosting framework-neutral.

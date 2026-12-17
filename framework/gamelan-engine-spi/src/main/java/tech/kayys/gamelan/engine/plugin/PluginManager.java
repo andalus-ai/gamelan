@@ -27,7 +27,7 @@ import tech.kayys.gamelan.engine.plugin.impl.DefaultPluginContext;
  * Central plugin manager for loading, managing, and unloading plugins
  */
 @ApplicationScoped
-public class PluginManager {
+public class PluginManager implements PluginHost {
 
     private static final Logger LOG = LoggerFactory.getLogger(PluginManager.class);
 
