@@ -60,6 +60,19 @@ public class WorkflowExecutionEngineTest {
     }
 
     @Test
+    void planNextExecution_dagReadyNodesFollowCanonicalCompiledTopology() {
+        NodeDefinition dependent = createNode("dependent", List.of(NodeId.of("root-a"), NodeId.of("root-b")));
+        NodeDefinition rootB = createNode("root-b", List.of());
+        NodeDefinition rootA = createNode("root-a", List.of());
+        WorkflowDefinition definition = createWorkflow("wf-dag-order", List.of(dependent, rootB, rootA), WorkflowMode.DAG);
+        WorkflowRun run = startedRun(definition);
+
+        ExecutionPlan plan = plan(run, definition);
+
+        assertEquals(List.of(rootB.id(), rootA.id()), plan.readyNodes());
+    }
+
+    @Test
     void planNextExecution_whenRunIsNotRunning_returnsInertPlan() {
         NodeDefinition node1 = createNode("node1", List.of());
         WorkflowDefinition definition = createWorkflow("wf1", List.of(node1));
@@ -373,13 +386,17 @@ public class WorkflowExecutionEngineTest {
     }
 
     private WorkflowDefinition createWorkflow(String id, List<NodeDefinition> nodes) {
+        return createWorkflow(id, nodes, WorkflowMode.FLOW);
+    }
+
+    private WorkflowDefinition createWorkflow(String id, List<NodeDefinition> nodes, WorkflowMode mode) {
         return new WorkflowDefinition(
                 WorkflowDefinitionId.of(id),
                 TENANT,
                 id,
                 "1.0.0",
                 null,
-                WorkflowMode.FLOW,
+                mode,
                 nodes,
                 Map.of(),
                 Map.of(),
