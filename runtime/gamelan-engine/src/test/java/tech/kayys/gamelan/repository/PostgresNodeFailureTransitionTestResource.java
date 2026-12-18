@@ -119,11 +119,33 @@ public class PostgresNodeFailureTransitionTestResource implements QuarkusTestRes
                         outcome_status VARCHAR(16) NOT NULL,
                         outcome JSONB NOT NULL,
                         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                        PRIMARY KEY (tenant_id, run_id, idempotency_key),
-                        CHECK (attempt >= 0),
-                        CHECK (request_fingerprint ~ '^[0-9a-f]{64}$'),
-                        CHECK (outcome_status IN ('APPLIED', 'STALE')),
-                        CHECK (jsonb_typeof(outcome) = 'object')
+                        CONSTRAINT pk_workflow_node_failure_operations
+                            PRIMARY KEY (tenant_id, run_id, idempotency_key),
+                        CONSTRAINT ck_workflow_node_failure_operation_key_nonblank
+                            CHECK (length(btrim(idempotency_key)) > 0),
+                        CONSTRAINT ck_workflow_node_failure_operation_attempt_nonnegative
+                            CHECK (attempt >= 0),
+                        CONSTRAINT ck_workflow_node_failure_operation_fingerprint_sha256
+                            CHECK (request_fingerprint ~ '^[0-9a-f]{64}
+                    )
+                    """);
+        } catch (Exception error) {
+            throw new IllegalStateException("Unable to initialize PostgreSQL node-failure test schema", error);
+        }
+    }
+
+    @Override
+    public void stop() {
+        if (postgres != null) {
+            postgres.stop();
+        }
+    }
+}
+),
+                        CONSTRAINT ck_workflow_node_failure_operation_outcome_status
+                            CHECK (outcome_status IN ('APPLIED', 'STALE')),
+                        CONSTRAINT ck_workflow_node_failure_operation_outcome_object
+                            CHECK (jsonb_typeof(outcome) = 'object')
                     )
                     """);
         } catch (Exception error) {
