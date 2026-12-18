@@ -203,6 +203,11 @@ class PostgresNodeFailureTransitionCoordinator {
         if (command.events().stream().anyMatch(event -> !key.runId().equals(event.runId().value()))) {
             throw new IllegalArgumentException("All execution events must belong to the operation run");
         }
+        var nodeExecutions = command.snapshot().getNodeExecutions();
+        var nodeExecution = nodeExecutions != null ? nodeExecutions.get(command.operationRequest().nodeId()) : null;
+        if (nodeExecution == null || nodeExecution.attempt() != command.operationRequest().attempt()) {
+            throw new IllegalArgumentException("Snapshot must contain the requested node at the requested attempt");
+        }
     }
 
     record FailureTransition(
