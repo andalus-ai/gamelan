@@ -10,7 +10,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import io.quarkus.arc.properties.IfBuildProperty;
 import io.smallrye.mutiny.Uni;
-import io.vertx.core.json.JsonObject;
 import io.vertx.mutiny.sqlclient.Row;
 import io.vertx.mutiny.sqlclient.RowSet;
 import io.vertx.mutiny.sqlclient.SqlClient;
@@ -89,7 +88,7 @@ class PostgresNodeFailureOperationLedger {
                             .addValue(request.attempt())
                             .addValue(request.requestFingerprint())
                             .addValue(status.name())
-                            .addValue(new JsonObject(serializedOutcome)))
+                            .addValue(serializedOutcome))
                     .map(rows -> rows.rowCount() == 1);
         } catch (JsonProcessingException error) {
             return Uni.createFrom().failure(error);
