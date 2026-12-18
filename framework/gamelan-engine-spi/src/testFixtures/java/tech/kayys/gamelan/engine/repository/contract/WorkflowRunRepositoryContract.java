@@ -9,8 +9,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.NoSuchElementException;
 
 import org.junit.jupiter.api.Test;
@@ -23,6 +25,11 @@ import tech.kayys.gamelan.engine.node.NodeExecutionSnapshot;
 import tech.kayys.gamelan.engine.node.NodeExecutionStatus;
 import tech.kayys.gamelan.engine.node.NodeId;
 import tech.kayys.gamelan.engine.node.NodeType;
+import tech.kayys.gamelan.engine.repository.DueNodeWait;
+import tech.kayys.gamelan.engine.repository.DueNodeWaitCursor;
+import tech.kayys.gamelan.engine.repository.DueNodeWaitPage;
+import tech.kayys.gamelan.engine.repository.GlobalDueNodeWaitCursor;
+import tech.kayys.gamelan.engine.repository.GlobalDueNodeWaitPage;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRepository;
 import tech.kayys.gamelan.engine.run.RetryPolicy;
 import tech.kayys.gamelan.engine.run.RunStatus;
@@ -212,6 +219,58 @@ public interface WorkflowRunRepositoryContract {
                 .withLock(WorkflowRunId.of("contract-missing-run"), run -> Uni.createFrom().item(run))
                 .await()
                 .indefinitely());
+    }
+
+    @Test
+    default void workflowRunRepositoryContract_scansDueWaitsWithTenantIsolationAndStableGlobalKeysetPaging() {
+        Instant now = Instant.parse("2026-01-01T00:00:00Z");
+        Instant dueDeadline = now.minusSeconds(1);
+        Instant futureDeadline = now.plusSeconds(60);
+        TenantId thirdTenant = TenantId.of("contract-third-tenant");
+
+        WorkflowDefinition tenantDefinition = workflowDefinition("contract-due-waits-tenant", CONTRACT_TENANT);
+        WorkflowDefinition otherDefinition = workflowDefinition("contract-due-waits-other", OTHER_TENANT);
+        WorkflowDefinition thirdDefinition = workflowDefinition("contract-due-waits-third", thirdTenant);
+        WorkflowRunRepository repository = newWorkflowRunRepository(tenantDefinition);
+
+        WorkflowRun tenantDue = waitingRun(CONTRACT_TENANT, tenantDefinition, dueDeadline);
+        WorkflowRun otherTenantDue = waitingRun(OTHER_TENANT, otherDefinition, dueDeadline);
+        WorkflowRun tenantNotDue = waitingRun(CONTRACT_TENANT, tenantDefinition, futureDeadline);
+        repository.persist(tenantDue).await().indefinitely();
+        repository.persist(otherTenantDue).await().indefinitely();
+        repository.persist(tenantNotDue).await().indefinitely();
+
+        DueNodeWaitPage tenantPage = repository.scanDueNodeWaits(
+                CONTRACT_TENANT, now, DueNodeWaitCursor.start(), 10).await().indefinitely();
+        assertEquals(List.of(tenantDue.getId()), tenantPage.waits().stream()
+                .map(DueNodeWait::runId).toList());
+        assertFalse(tenantPage.hasMore());
+
+        WorkflowRun thirdTenantDue = waitingRun(thirdTenant, thirdDefinition, dueDeadline);
+        repository.persist(thirdTenantDue).await().indefinitely();
+
+        Set<WorkflowRunId> globallyScanned = new HashSet<>();
+        GlobalDueNodeWaitCursor cursor = GlobalDueNodeWaitCursor.start();
+        GlobalDueNodeWaitPage page;
+        do {
+            page = repository.scanDueNodeWaits(now, cursor, 1).await().indefinitely();
+            page.waits().stream().map(DueNodeWait::runId).forEach(runId -> {
+                assertTrue(globallyScanned.add(runId),
+                        "global keyset paging must not return a due wait more than once");
+            });
+            cursor = page.nextCursor();
+        } while (page.hasMore());
+
+        assertEquals(Set.of(tenantDue.getId(), otherTenantDue.getId(), thirdTenantDue.getId()),
+                globallyScanned);
+    }
+
+    private static WorkflowRun waitingRun(TenantId tenantId, WorkflowDefinition definition, Instant deadline) {
+        WorkflowRun run = WorkflowRun.create(tenantId, definition, Map.of());
+        run.start();
+        run.startNode(CONTRACT_NODE, 1);
+        run.waitNode(CONTRACT_NODE, 1, deadline);
+        return run;
     }
 
     private static WorkflowDefinition workflowDefinition(String id, TenantId tenantId) {
