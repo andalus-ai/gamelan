@@ -1,0 +1,232 @@
+package tech.kayys.gamelan.repository;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+
+import jakarta.inject.Inject;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import io.quarkus.test.common.QuarkusTestResource;
+import io.quarkus.test.junit.QuarkusTest;
+import io.smallrye.mutiny.Uni;
+import io.vertx.mutiny.sqlclient.Pool;
+import io.vertx.mutiny.sqlclient.Tuple;
+import tech.kayys.gamelan.domain.WorkflowRunEntity;
+import tech.kayys.gamelan.engine.event.GenericExecutionEvent;
+import tech.kayys.gamelan.engine.event.WorkflowRunUpdateEvent;
+import tech.kayys.gamelan.engine.node.NodeExecutionSnapshot;
+import tech.kayys.gamelan.engine.run.RunStatus;
+import tech.kayys.gamelan.engine.tenant.TenantId;
+import tech.kayys.gamelan.engine.workflow.WorkflowRunId;
+
+@QuarkusTest
+@QuarkusTestResource(PostgresNodeFailureTransitionTestResource.class)
+class PostgresNodeFailureTransitionIntegrationTest {
+
+    private static final String TENANT_ID = "tenant-atomic";
+    private static final String RUN_ID = "run-atomic";
+    private static final String IDEMPOTENCY_KEY = "failure-operation-1";
+    private static final String FINGERPRINT = "a".repeat(64);
+
+    @Inject
+    PostgresNodeFailureTransitionCoordinator coordinator;
+
+    @Inject
+    Pool pgPool;
+
+    @Inject
+    ObjectMapper objectMapper;
+
+    @BeforeEach
+    void resetDatabase() {
+        pgPool.query("""
+                TRUNCATE TABLE workflow_node_failure_operations,
+                               workflow_run_wakeup_outbox,
+                               workflow_events,
+                               workflow_runs
+                """).execute().await().indefinitely();
+        seedRun(0);
+    }
+
+    @Test
+    void appliedTransitionCommitsSnapshotHistoryLedgerAndWakeupTogether() {
+        var result = coordinator.commit(command(0, event("event-applied"))).await().indefinitely();
+
+        assertEquals(PostgresNodeFailureTransitionCoordinator.TransitionStatus.APPLIED, result.status());
+        assertEquals(1L, count("SELECT COUNT(*) FROM workflow_node_failure_operations"));
+        assertEquals(1L, count("SELECT COUNT(*) FROM workflow_events"));
+        assertEquals(1L, count("SELECT COUNT(*) FROM workflow_run_wakeup_outbox"));
+        assertEquals(1L, runVersion());
+        assertEquals("APPLIED", scalarText(
+                "SELECT outcome_status FROM workflow_node_failure_operations"));
+    }
+
+    @Test
+    void historyFailureRollsBackLedgerSnapshotAndWakeup() {
+        insertExistingEvent("event-conflict");
+
+        assertThrows(RuntimeException.class,
+                () -> coordinator.commit(command(0, event("event-conflict"))).await().indefinitely());
+
+        assertEquals(0L, count("SELECT COUNT(*) FROM workflow_node_failure_operations"));
+        assertEquals(1L, count("SELECT COUNT(*) FROM workflow_events"));
+        assertEquals(0L, count("SELECT COUNT(*) FROM workflow_run_wakeup_outbox"));
+        assertEquals(0L, runVersion());
+    }
+
+    @Test
+    void exactReplayReturnsDuplicateWithoutRepeatingSideEffects() {
+        var command = command(0, event("event-duplicate"));
+
+        var first = coordinator.commit(command).await().indefinitely();
+        var replay = coordinator.commit(command).await().indefinitely();
+
+        assertEquals(PostgresNodeFailureTransitionCoordinator.TransitionStatus.APPLIED, first.status());
+        assertEquals(PostgresNodeFailureTransitionCoordinator.TransitionStatus.DUPLICATE, replay.status());
+        assertEquals(1L, count("SELECT COUNT(*) FROM workflow_node_failure_operations"));
+        assertEquals(1L, count("SELECT COUNT(*) FROM workflow_events"));
+        assertEquals(1L, count("SELECT COUNT(*) FROM workflow_run_wakeup_outbox"));
+        assertEquals(1L, runVersion());
+    }
+
+    @Test
+    void concurrentFirstUseOfSameKeyAppliesOnlyOnce() {
+        var command = command(0, event("event-concurrent"));
+
+        var results = Uni.combine().all()
+                .unis(coordinator.commit(command), coordinator.commit(command))
+                .asTuple()
+                .await().indefinitely();
+
+        var statuses = List.of(results.getItem1().status(), results.getItem2().status());
+        assertEquals(1L, statuses.stream()
+                .filter(status -> status == PostgresNodeFailureTransitionCoordinator.TransitionStatus.APPLIED)
+                .count());
+        assertEquals(1L, statuses.stream()
+                .filter(status -> status == PostgresNodeFailureTransitionCoordinator.TransitionStatus.DUPLICATE)
+                .count());
+        assertEquals(1L, count("SELECT COUNT(*) FROM workflow_node_failure_operations"));
+        assertEquals(1L, count("SELECT COUNT(*) FROM workflow_events"));
+        assertEquals(1L, count("SELECT COUNT(*) FROM workflow_run_wakeup_outbox"));
+        assertEquals(1L, runVersion());
+    }
+
+    @Test
+    void reusingKeyWithDifferentFingerprintIsRejectedWithoutMutation() {
+        var original = command(0, event("event-key-conflict"));
+        coordinator.commit(original).await().indefinitely();
+
+        var changedRequest = new PostgresNodeFailureOperationLedger.OperationRequest(
+                new PostgresNodeFailureOperationLedger.OperationKey(TENANT_ID, RUN_ID, IDEMPOTENCY_KEY),
+                "node-1", 1, "b".repeat(64));
+        var changed = command(changedRequest, 0, event("event-key-conflict-replay"));
+
+        assertThrows(PostgresNodeFailureTransitionCoordinator.IdempotencyKeyReuseException.class,
+                () -> coordinator.commit(changed).await().indefinitely());
+
+        assertEquals(1L, count("SELECT COUNT(*) FROM workflow_node_failure_operations"));
+        assertEquals(1L, count("SELECT COUNT(*) FROM workflow_events"));
+        assertEquals(1L, count("SELECT COUNT(*) FROM workflow_run_wakeup_outbox"));
+        assertEquals(1L, runVersion());
+    }
+
+    @Test
+    void staleVersionPersistsReplayableOutcomeWithoutOtherWrites() {
+        pgPool.query("UPDATE workflow_runs SET version = 1 WHERE run_id = '" + RUN_ID + "'")
+                .execute().await().indefinitely();
+
+        var result = coordinator.commit(command(0, event("event-stale"))).await().indefinitely();
+        var replay = coordinator.commit(command(0, event("event-stale"))).await().indefinitely();
+
+        assertEquals(PostgresNodeFailureTransitionCoordinator.TransitionStatus.STALE, result.status());
+        assertEquals(PostgresNodeFailureTransitionCoordinator.TransitionStatus.DUPLICATE, replay.status());
+        assertEquals("STALE", scalarText(
+                "SELECT outcome_status FROM workflow_node_failure_operations"));
+        assertEquals(0L, count("SELECT COUNT(*) FROM workflow_events"));
+        assertEquals(0L, count("SELECT COUNT(*) FROM workflow_run_wakeup_outbox"));
+        assertEquals(2L, runVersion());
+    }
+
+    private PostgresNodeFailureTransitionCoordinator.FailureTransition command(
+            long expectedVersion,
+            GenericExecutionEvent event) {
+        var request = new PostgresNodeFailureOperationLedger.OperationRequest(
+                new PostgresNodeFailureOperationLedger.OperationKey(TENANT_ID, RUN_ID, IDEMPOTENCY_KEY),
+                "node-1", 1, FINGERPRINT);
+        return command(request, expectedVersion, event);
+    }
+
+    private PostgresNodeFailureTransitionCoordinator.FailureTransition command(
+            PostgresNodeFailureOperationLedger.OperationRequest request,
+            long expectedVersion,
+            GenericExecutionEvent event) {
+        WorkflowRunEntity snapshot = new WorkflowRunEntity();
+        snapshot.setTenantId(TENANT_ID);
+        snapshot.setRunId(RUN_ID);
+        snapshot.setVersion(expectedVersion);
+        snapshot.setStatus(RunStatus.RUNNING);
+        snapshot.setNodeExecutions(Map.of(
+                "node-1", new NodeExecutionSnapshot(
+                        "node-1", "FAILED", 1, null, null, null, Map.of(), null)));
+
+        return new PostgresNodeFailureTransitionCoordinator.FailureTransition(
+                request,
+                snapshot,
+                expectedVersion,
+                List.of(event),
+                new WorkflowRunUpdateEvent(RUN_ID, TENANT_ID, "node-failed"));
+    }
+
+    private GenericExecutionEvent event(String eventId) {
+        return new GenericExecutionEvent(
+                eventId,
+                WorkflowRunId.of(RUN_ID),
+                "NodeFailed",
+                "Node execution failed",
+                Instant.now(),
+                Map.of("tenantId", TENANT_ID, "nodeId", "node-1", "attempt", 1));
+    }
+
+    private void seedRun(long version) {
+        pgPool.preparedQuery("""
+                INSERT INTO workflow_runs
+                    (run_id, tenant_id, definition_id, status, version)
+                VALUES ($1, $2, 'definition-1', 'RUNNING', $3)
+                """)
+                .execute(Tuple.of(RUN_ID, TENANT_ID, version))
+                .await().indefinitely();
+    }
+
+    private void insertExistingEvent(String eventId) {
+        pgPool.preparedQuery("""
+                INSERT INTO workflow_events
+                    (event_id, run_id, tenant_id, event_type, sequence_number,
+                     event_data, occurred_at, metadata)
+                VALUES ($1, $2, $3, 'NodeFailed', 1, '{}'::jsonb, NOW(), '{}'::jsonb)
+                """)
+                .execute(Tuple.of(eventId, RUN_ID, TENANT_ID))
+                .await().indefinitely();
+    }
+
+    private long count(String sql) {
+        return pgPool.query(sql).execute().await().indefinitely().iterator().next().getLong(0);
+    }
+
+    private long runVersion() {
+        return pgPool.preparedQuery("SELECT version FROM workflow_runs WHERE run_id = $1")
+                .execute(Tuple.of(RUN_ID))
+                .await().indefinitely().iterator().next().getLong(0);
+    }
+
+    private String scalarText(String sql) {
+        return pgPool.query(sql).execute().await().indefinitely().iterator().next().getString(0);
+    }
+}
