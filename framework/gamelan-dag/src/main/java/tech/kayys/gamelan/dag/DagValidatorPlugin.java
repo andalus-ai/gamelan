@@ -259,7 +259,7 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
         // Find all root nodes
         Set<String> rootNodes = new HashSet<>();
         for (NodeDefinitionInfo node : nodes) {
-            if (incomingCount(adjacency, node.nodeId()) == 0) {
+            if (!incoming.containsKey(node.nodeId())) {
                 rootNodes.add(node.nodeId());
             }
         }
