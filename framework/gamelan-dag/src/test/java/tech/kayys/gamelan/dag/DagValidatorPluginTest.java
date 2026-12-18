@@ -84,6 +84,26 @@ class DagValidatorPluginTest {
     }
 
     @Test
+    void analyzesMultipleRootsAndSharedDescendantsWithoutDuplicateReachabilityWork() {
+        DagValidatorPlugin plugin = new DagValidatorPlugin();
+        WorkflowValidatorPlugin.WorkflowDefinitionInfo def = new TestDefinition(
+                List.of(
+                        new TestNode("A", "task"),
+                        new TestNode("B", "task"),
+                        new TestNode("C", "task"),
+                        new TestNode("D", "task")),
+                List.of(
+                        new TestTransition("A", "C"),
+                        new TestTransition("B", "C"),
+                        new TestTransition("C", "D")));
+
+        List<WorkflowValidatorPlugin.ValidationError> errors = plugin.validate(def);
+        assertTrue(errors.stream().anyMatch(error -> "dag.multiple-roots".equals(error.rule())));
+        assertFalse(errors.stream().anyMatch(error -> "dag.unreachable".equals(error.rule())));
+        assertFalse(errors.stream().anyMatch(error -> "dag.orphan".equals(error.rule())));
+    }
+
+    @Test
     void registersSchedulerServiceOnInitialize() throws Exception {
         DagValidatorPlugin plugin = new DagValidatorPlugin();
         TestServiceRegistry registry = new TestServiceRegistry();
