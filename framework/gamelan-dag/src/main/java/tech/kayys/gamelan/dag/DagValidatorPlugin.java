@@ -80,13 +80,13 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
         // Build adjacency map once for efficiency
         Map<String, Set<String>> adjacency = buildAdjacency(definition);
 
-        // Check for cycles - mandatory for DAG
-        if (hasCycle(adjacency)) {
-            List<String> cyclePath = findCyclePath(adjacency);
-            String cycleDescription = cyclePath != null ?
-                "Cycle detected: " + String.join(" -> ", cyclePath) :
-                "DAG mode does not allow cycles";
-            errors.add(error("dag.cycle", cycleDescription, "workflow"));
+        // Detect cycles and capture the diagnostic path in a single DFS traversal.
+        List<String> cyclePath = findCyclePath(adjacency);
+        if (cyclePath != null) {
+            errors.add(error(
+                    "dag.cycle",
+                    "Cycle detected: " + String.join(" -> ", cyclePath),
+                    "workflow"));
         }
 
         // Check for single root if required
@@ -340,37 +340,6 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
         }
 
         return visited;
-    }
-
-    private boolean hasCycle(Map<String, Set<String>> adjacency) {
-        Set<String> visited = new HashSet<>();
-        Set<String> recStack = new HashSet<>();
-
-        for (String nodeId : adjacency.keySet()) {
-            if (hasCycleDfs(nodeId, adjacency, visited, recStack)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private boolean hasCycleDfs(String nodeId, Map<String, Set<String>> adjacency,
-                                Set<String> visited, Set<String> recStack) {
-        if (recStack.contains(nodeId)) {
-            return true;
-        }
-        if (visited.contains(nodeId)) {
-            return false;
-        }
-        visited.add(nodeId);
-        recStack.add(nodeId);
-        for (String next : adjacency.getOrDefault(nodeId, Set.of())) {
-            if (hasCycleDfs(next, adjacency, visited, recStack)) {
-                return true;
-            }
-        }
-        recStack.remove(nodeId);
-        return false;
     }
 
     /**
