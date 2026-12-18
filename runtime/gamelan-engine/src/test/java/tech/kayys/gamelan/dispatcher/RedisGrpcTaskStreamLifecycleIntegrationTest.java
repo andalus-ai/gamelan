@@ -147,4 +147,4 @@ class RedisGrpcTaskStreamLifecycleIntegrationTest {
         assertEquals(0, result.getExitCode(), result.getStderr());
         return result.getStdout();
     }
-}}
+}
