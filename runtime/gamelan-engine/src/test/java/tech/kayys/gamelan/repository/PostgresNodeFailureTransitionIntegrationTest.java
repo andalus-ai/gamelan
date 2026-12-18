@@ -78,6 +78,19 @@ class PostgresNodeFailureTransitionIntegrationTest {
     }
 
     @Test
+    void outboxFailureRollsBackLedgerSnapshotAndHistory() {
+        var command = command(0, event("event-outbox-failure"), "x".repeat(129));
+
+        assertThrows(RuntimeException.class,
+                () -> coordinator.commit(command).await().indefinitely());
+
+        assertEquals(0L, count("SELECT COUNT(*) FROM workflow_node_failure_operations"));
+        assertEquals(0L, count("SELECT COUNT(*) FROM workflow_events"));
+        assertEquals(0L, count("SELECT COUNT(*) FROM workflow_run_wakeup_outbox"));
+        assertEquals(0L, runVersion());
+    }
+
+    @Test
     void exactReplayReturnsDuplicateWithoutRepeatingSideEffects() {
         var command = command(0, event("event-duplicate"));
 
@@ -153,16 +166,31 @@ class PostgresNodeFailureTransitionIntegrationTest {
     private PostgresNodeFailureTransitionCoordinator.FailureTransition command(
             long expectedVersion,
             GenericExecutionEvent event) {
+        return command(expectedVersion, event, "node-failed");
+    }
+
+    private PostgresNodeFailureTransitionCoordinator.FailureTransition command(
+            long expectedVersion,
+            GenericExecutionEvent event,
+            String wakeupReason) {
         var request = new PostgresNodeFailureOperationLedger.OperationRequest(
                 new PostgresNodeFailureOperationLedger.OperationKey(TENANT_ID, RUN_ID, IDEMPOTENCY_KEY),
                 "node-1", 1, FINGERPRINT);
-        return command(request, expectedVersion, event);
+        return command(request, expectedVersion, event, wakeupReason);
     }
 
     private PostgresNodeFailureTransitionCoordinator.FailureTransition command(
             PostgresNodeFailureOperationLedger.OperationRequest request,
             long expectedVersion,
             GenericExecutionEvent event) {
+        return command(request, expectedVersion, event, "node-failed");
+    }
+
+    private PostgresNodeFailureTransitionCoordinator.FailureTransition command(
+            PostgresNodeFailureOperationLedger.OperationRequest request,
+            long expectedVersion,
+            GenericExecutionEvent event,
+            String wakeupReason) {
         WorkflowRunEntity snapshot = new WorkflowRunEntity();
         snapshot.setTenantId(TENANT_ID);
         snapshot.setRunId(RUN_ID);
@@ -177,7 +205,7 @@ class PostgresNodeFailureTransitionIntegrationTest {
                 snapshot,
                 expectedVersion,
                 List.of(event),
-                new WorkflowRunUpdateEvent(RUN_ID, TENANT_ID, "node-failed"));
+                new WorkflowRunUpdateEvent(RUN_ID, TENANT_ID, wakeupReason));
     }
 
     private GenericExecutionEvent event(String eventId) {
