@@ -129,19 +129,22 @@ class RedisGrpcTaskStreamLifecycleIntegrationTest {
     }
 
     private static String redis(String... args) throws IOException, InterruptedException {
-        String[] safeArgs = args;
-        // redis-cli parses a script beginning with '--' as a CLI option unless
-        // it starts with a non-option character.
-        if (args.length > 0 && args[0].startsWith("--")) {
-            safeArgs = args.clone();
-            safeArgs[0] = "local _gamelan_cli_script_prefix = true\n" + safeArgs[0];
+        String[] commandArgs = args;
+        // Command builders return [Lua script, numkeys, keys..., argv...].
+        // redis-cli requires EVAL before that payload; otherwise it treats the
+        // Lua source as a command name and Redis reports an unknown command.
+        if (args.length > 1 && args[0].stripLeading().startsWith("--")) {
+            commandArgs = new String[args.length + 1];
+            commandArgs[0] = "EVAL";
+            System.arraycopy(args, 0, commandArgs, 1, args.length);
         }
-        String[] command = new String[safeArgs.length + 2];
+
+        String[] command = new String[commandArgs.length + 2];
         command[0] = "redis-cli";
         command[1] = "--raw";
-        System.arraycopy(safeArgs, 0, command, 2, safeArgs.length);
+        System.arraycopy(commandArgs, 0, command, 2, commandArgs.length);
         var result = REDIS.execInContainer(command);
         assertEquals(0, result.getExitCode(), result.getStderr());
         return result.getStdout();
     }
-}
+}}
