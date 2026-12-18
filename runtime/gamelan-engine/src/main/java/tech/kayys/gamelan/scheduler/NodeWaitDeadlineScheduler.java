@@ -30,6 +30,7 @@ public class NodeWaitDeadlineScheduler {
 
     private static final Logger LOG = LoggerFactory.getLogger(NodeWaitDeadlineScheduler.class);
 
+    private final Object lifecycleLock = new Object();
     private final AtomicBoolean running = new AtomicBoolean();
     private final AtomicBoolean stopping = new AtomicBoolean();
     private final AtomicReference<GlobalDueNodeWaitCursor> cursor =
@@ -76,49 +77,73 @@ public class NodeWaitDeadlineScheduler {
     }
 
     private void triggerSweep(String reason) {
-        if (!enabled || stopping.get()) {
+        if (!enabled) {
             return;
         }
-        if (!running.compareAndSet(false, true)) {
-            return;
-        }
+        synchronized (lifecycleLock) {
+            if (stopping.get() || !running.compareAndSet(false, true)) {
+                return;
+            }
 
-        lastStartedAt.set(clock.now());
-        lastError.set(null);
-        Cancellable subscription = recoveryService
-                .runBatch(cursor.get(), pageSize, maxPagesPerTick)
-                .subscribe().with(
-                        this::recordResult,
-                        error -> recordFailure(reason, error));
-        Cancellable previous = activeSubscription.getAndSet(subscription);
-        if (previous != null) {
-            previous.cancel();
+            lastStartedAt.set(clock.now());
+            lastError.set(null);
+            try {
+                Cancellable subscription = recoveryService
+                        .runBatch(cursor.get(), pageSize, maxPagesPerTick)
+                        .subscribe().with(
+                                this::recordResult,
+                                error -> recordFailure(reason, error));
+
+                // A Uni may complete synchronously during subscribe(). Do not
+                // retain its already-completed Cancellable as the active sweep.
+                if (running.get() && !stopping.get()) {
+                    activeSubscription.set(subscription);
+                } else {
+                    subscription.cancel();
+                }
+            } catch (Throwable error) {
+                recordFailure(reason, error);
+            }
         }
     }
 
     private void recordResult(SweepResult result) {
-        if (result != null) {
-            cursor.set(result.nextCursor());
-            lastExpiredCount.set(result.expiredWaits());
-        }
-        lastCompletedAt.set(clock.now());
-        running.set(false);
-        activeSubscription.set(null);
-        if (result != null && result.expiredWaits() > 0) {
-            LOG.info("Expired {} node wait deadline(s) across {} run page(s)",
-                    result.expiredWaits(), result.pagesScanned());
+        synchronized (lifecycleLock) {
+            if (stopping.get()) {
+                activeSubscription.set(null);
+                running.set(false);
+                return;
+            }
+            if (result != null) {
+                cursor.set(result.nextCursor());
+                lastExpiredCount.set(result.expiredWaits());
+            }
+            lastCompletedAt.set(clock.now());
+            activeSubscription.set(null);
+            running.set(false);
+            if (result != null && result.expiredWaits() > 0) {
+                LOG.info("Expired {} node wait deadline(s) across {} run page(s)",
+                        result.expiredWaits(), result.pagesScanned());
+            }
         }
     }
 
     private void recordFailure(String reason, Throwable error) {
-        lastCompletedAt.set(clock.now());
-        lastError.set(error != null && error.getMessage() != null
-                ? error.getMessage()
-                : error != null ? error.getClass().getName() : "unknown");
-        running.set(false);
-        activeSubscription.set(null);
-        LOG.warn("Node wait deadline {} sweep failed: {}", reason, lastError.get());
-        LOG.debug("Node wait deadline sweep failure details", error);
+        synchronized (lifecycleLock) {
+            if (stopping.get()) {
+                activeSubscription.set(null);
+                running.set(false);
+                return;
+            }
+            lastCompletedAt.set(clock.now());
+            lastError.set(error != null && error.getMessage() != null
+                    ? error.getMessage()
+                    : error != null ? error.getClass().getName() : "unknown");
+            activeSubscription.set(null);
+            running.set(false);
+            LOG.warn("Node wait deadline {} sweep failed: {}", reason, lastError.get());
+            LOG.debug("Node wait deadline sweep failure details", error);
+        }
     }
 
     void onShutdown(@Observes ShutdownEvent ignored) {
@@ -127,12 +152,14 @@ public class NodeWaitDeadlineScheduler {
 
     @PreDestroy
     void stop() {
-        stopping.set(true);
-        Cancellable subscription = activeSubscription.getAndSet(null);
-        if (subscription != null) {
-            subscription.cancel();
+        synchronized (lifecycleLock) {
+            stopping.set(true);
+            Cancellable subscription = activeSubscription.getAndSet(null);
+            if (subscription != null) {
+                subscription.cancel();
+            }
+            running.set(false);
         }
-        running.set(false);
     }
 
     public record SchedulerStatus(
