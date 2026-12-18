@@ -22,6 +22,8 @@ import tech.kayys.gamelan.engine.node.NodeExecutionSnapshot;
 import tech.kayys.gamelan.engine.node.NodeExecutionStatus;
 import tech.kayys.gamelan.engine.node.NodeId;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRepository;
+import tech.kayys.gamelan.engine.repository.WorkflowRunQueryCursor;
+import tech.kayys.gamelan.engine.repository.WorkflowRunQueryPage;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRecoveryCursor;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRecoveryPage;
 import tech.kayys.gamelan.engine.run.RunStatus;
@@ -110,6 +112,39 @@ public class InMemoryWorkflowRunRepository implements WorkflowRunRepository {
                 .skip((long) page * size)
                 .limit(size > 0 ? size : Long.MAX_VALUE)
                 .toList());
+    }
+
+    @Override
+    public Uni<WorkflowRunQueryPage> query(
+            TenantId tenantId,
+            WorkflowDefinitionId definitionId,
+            RunStatus status,
+            WorkflowRunQueryCursor cursor,
+            int size) {
+        if (tenantId == null || size <= 0) {
+            return Uni.createFrom().failure(new IllegalArgumentException(
+                    "Tenant is required and size must be positive"));
+        }
+        return Uni.createFrom().item(() -> {
+            List<WorkflowRun> matches = runs.values().stream()
+                    .filter(run -> tenantId.equals(run.getTenantId()))
+                    .filter(run -> definitionId == null || definitionId.equals(run.getDefinitionId()))
+                    .filter(run -> status == null || status == run.getStatus())
+                    .filter(run -> cursor == null
+                            || run.getCreatedAt().isBefore(cursor.afterCreatedAt())
+                            || (run.getCreatedAt().equals(cursor.afterCreatedAt())
+                                    && run.getId().value().compareTo(cursor.afterRunId()) < 0))
+                    .sorted(Comparator.comparing(WorkflowRun::getCreatedAt).reversed()
+                            .thenComparing(run -> run.getId().value(), Comparator.reverseOrder()))
+                    .limit((long) size + 1)
+                    .toList();
+            boolean hasMore = matches.size() > size;
+            List<WorkflowRun> page = hasMore ? matches.subList(0, size) : matches;
+            WorkflowRunQueryCursor next = hasMore
+                    ? new WorkflowRunQueryCursor(page.getLast().getCreatedAt(), page.getLast().getId().value())
+                    : null;
+            return new WorkflowRunQueryPage(page, next, hasMore);
+        });
     }
 
     @Override
