@@ -208,6 +208,31 @@ public class GrpcWorkflowRunClient implements WorkflowRunClient {
     }
 
     @Override
+    public Uni<WorkflowRunPage> queryRunsCursor(String workflowId, String status, String cursor, int size) {
+        checkClosed();
+        tech.kayys.gamelan.grpc.v1.QueryRunsCursorRequest.Builder builder =
+                tech.kayys.gamelan.grpc.v1.QueryRunsCursorRequest.newBuilder()
+                        .setSize(size);
+        if (workflowId != null && !workflowId.isBlank()) {
+            builder.setWorkflowDefinitionId(workflowId.trim());
+        }
+        if (status != null && !status.isBlank()) {
+            builder.setStatus(status.trim());
+        }
+        if (cursor != null && !cursor.isBlank()) {
+            builder.setCursor(cursor.trim());
+        }
+        return gateway.queryRunsCursor(builder.build())
+                .map(response -> new WorkflowRunPage(
+                        response.getRunsList().stream()
+                                .map(GrpcWorkflowRunClient::toDomainRunResponse)
+                                .toList(),
+                        blankToNull(response.getNextCursor()),
+                        response.getHasMore()))
+                .onFailure(StatusRuntimeException.class).transform(GrpcWorkflowRunClient::toClientException);
+    }
+
+    @Override
     public Uni<Long> getActiveRunsCount() {
         checkClosed();
         return gateway.getActiveRunsCount(tech.kayys.gamelan.grpc.v1.GetActiveRunsCountRequest.newBuilder()
@@ -412,6 +437,9 @@ public class GrpcWorkflowRunClient implements WorkflowRunClient {
         Uni<tech.kayys.gamelan.grpc.v1.QueryRunsResponse> queryRuns(
                 tech.kayys.gamelan.grpc.v1.QueryRunsRequest request);
 
+        Uni<tech.kayys.gamelan.grpc.v1.QueryRunsCursorResponse> queryRunsCursor(
+                tech.kayys.gamelan.grpc.v1.QueryRunsCursorRequest request);
+
         Uni<tech.kayys.gamelan.grpc.v1.CountResponse> getActiveRunsCount(
                 tech.kayys.gamelan.grpc.v1.GetActiveRunsCountRequest request);
     }
@@ -478,6 +506,12 @@ public class GrpcWorkflowRunClient implements WorkflowRunClient {
         public Uni<tech.kayys.gamelan.grpc.v1.QueryRunsResponse> queryRuns(
                 tech.kayys.gamelan.grpc.v1.QueryRunsRequest request) {
             return deadlineStub().queryRuns(request);
+        }
+
+        @Override
+        public Uni<tech.kayys.gamelan.grpc.v1.QueryRunsCursorResponse> queryRunsCursor(
+                tech.kayys.gamelan.grpc.v1.QueryRunsCursorRequest request) {
+            return deadlineStub().queryRunsCursor(request);
         }
 
         @Override
