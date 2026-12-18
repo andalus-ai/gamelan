@@ -1,9 +1,12 @@
 package tech.kayys.gamelan.engine.workflow;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Deque;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -144,41 +147,52 @@ public record WorkflowDefinition(
         }
     }
 
+    /**
+     * Detects dependency cycles without recursive calls, keeping validation safe
+     * for workflows with dependency chains deeper than the JVM call stack.
+     */
     private boolean hasCircularDependencies() {
         Map<NodeId, List<NodeId>> graph = buildDependencyGraph();
         Set<NodeId> visited = new HashSet<>();
-        Set<NodeId> stack = new HashSet<>();
+        Set<NodeId> active = new HashSet<>();
+        Deque<DependencyFrame> traversal = new ArrayDeque<>();
 
-        for (NodeId nodeId : graph.keySet()) {
-            if (detectCycle(nodeId, graph, visited, stack)) {
-                return true;
+        for (NodeId startNode : graph.keySet()) {
+            if (!visited.add(startNode)) {
+                continue;
+            }
+
+            active.add(startNode);
+            traversal.push(new DependencyFrame(
+                    startNode,
+                    graph.getOrDefault(startNode, List.of()).iterator()));
+
+            while (!traversal.isEmpty()) {
+                DependencyFrame frame = traversal.peek();
+                if (!frame.dependencies().hasNext()) {
+                    traversal.pop();
+                    active.remove(frame.nodeId());
+                    continue;
+                }
+
+                NodeId dependency = frame.dependencies().next();
+                if (active.contains(dependency)) {
+                    return true;
+                }
+                if (!visited.add(dependency)) {
+                    continue;
+                }
+
+                active.add(dependency);
+                traversal.push(new DependencyFrame(
+                        dependency,
+                        graph.getOrDefault(dependency, List.of()).iterator()));
             }
         }
         return false;
     }
 
-    private boolean detectCycle(
-            NodeId nodeId,
-            Map<NodeId, List<NodeId>> graph,
-            Set<NodeId> visited,
-            Set<NodeId> stack) {
-
-        if (stack.contains(nodeId))
-            return true;
-        if (visited.contains(nodeId))
-            return false;
-
-        visited.add(nodeId);
-        stack.add(nodeId);
-
-        for (NodeId dep : graph.getOrDefault(nodeId, List.of())) {
-            if (detectCycle(dep, graph, visited, stack)) {
-                return true;
-            }
-        }
-
-        stack.remove(nodeId);
-        return false;
+    private record DependencyFrame(NodeId nodeId, Iterator<NodeId> dependencies) {
     }
 
     private Map<NodeId, List<NodeId>> buildDependencyGraph() {
