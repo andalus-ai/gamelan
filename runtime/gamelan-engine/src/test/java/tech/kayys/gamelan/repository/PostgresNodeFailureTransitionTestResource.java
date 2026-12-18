@@ -34,6 +34,7 @@ public class PostgresNodeFailureTransitionTestResource implements QuarkusTestRes
                         .replace("jdbc:postgresql:", "postgresql:"),
                 "quarkus.datasource.jdbc.url", postgres.getJdbcUrl(),
                 "quarkus.datasource.devservices.enabled", "false",
+                "quarkus.datasource.reactive.max-size", "4",
                 "gamelan.workflow.persistence.store", "postgres",
                 "gamelan.workflow.wakeup.outbox.store", "postgres");
     }
