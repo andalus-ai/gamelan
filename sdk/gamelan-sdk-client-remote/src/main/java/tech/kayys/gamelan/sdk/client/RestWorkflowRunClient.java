@@ -4,7 +4,7 @@ import io.smallrye.mutiny.Uni;
 import io.vertx.core.json.JsonObject;
 import io.vertx.ext.web.client.WebClientOptions;
 import io.vertx.mutiny.core.Vertx;
-import io.vertx.mutiny.core.buffer.Buffer;
+import io.vertx.core.buffer.Buffer;
 import io.vertx.mutiny.ext.web.client.HttpRequest;
 import io.vertx.mutiny.ext.web.client.WebClient;
 import tech.kayys.gamelan.engine.execution.ExecutionHistory;
@@ -171,11 +171,26 @@ public class RestWorkflowRunClient implements WorkflowRunClient {
 
     @Override
     public Uni<Void> signal(String runId, String signalName, String targetNodeId, Map<String, Object> payload) {
+        return signal(runId, signalName, targetNodeId, payload, null);
+    }
+
+    @Override
+    public Uni<Void> signal(
+            String runId,
+            String signalName,
+            String targetNodeId,
+            Map<String, Object> payload,
+            String idempotencyKey) {
         checkClosed();
         JsonObject body = new JsonObject()
                 .put("signalName", signalName)
-                .put("targetNodeId", targetNodeId)
-                .put("payload", new JsonObject(payload));
+                .put("payload", new JsonObject(payload != null ? payload : Map.of()));
+        if (targetNodeId != null && !targetNodeId.isBlank()) {
+            body.put("targetNodeId", targetNodeId.trim());
+        }
+        if (idempotencyKey != null && !idempotencyKey.isBlank()) {
+            body.put("idempotencyKey", idempotencyKey.trim());
+        }
         return sendJson(createRequest(io.vertx.core.http.HttpMethod.POST, "/api/v1/workflow-runs/" + runId + "/signal"),
                 body)
                 .onItem().transformToUni(response -> {
@@ -206,7 +221,7 @@ public class RestWorkflowRunClient implements WorkflowRunClient {
         checkClosed();
         String path = String.format("/api/v1/workflow-runs?page=%d&size=%d", page, size);
         if (workflowId != null)
-            path += "&workflowId=" + workflowId;
+            path += "&definitionId=" + workflowId;
         if (status != null)
             path += "&status=" + status;
 
@@ -226,7 +241,7 @@ public class RestWorkflowRunClient implements WorkflowRunClient {
     @Override
     public Uni<Long> getActiveRunsCount() {
         checkClosed();
-        return createRequest(io.vertx.core.http.HttpMethod.GET, "/api/v1/workflow-runs/count")
+        return createRequest(io.vertx.core.http.HttpMethod.GET, "/api/v1/workflow-runs/active-count")
                 .send()
                 .onItem().transformToUni(response -> {
                     if (response.statusCode() >= 400) {
@@ -239,10 +254,12 @@ public class RestWorkflowRunClient implements WorkflowRunClient {
 
     private <T> Uni<io.vertx.mutiny.ext.web.client.HttpResponse<Buffer>> sendJson(HttpRequest<Buffer> request, T body) {
         try {
-            String json = mapper.writeValueAsString(body);
+            String json = body instanceof JsonObject jsonObject
+                    ? jsonObject.encode()
+                    : mapper.writeValueAsString(body);
             return request.sendBuffer(Buffer.buffer(json));
         } catch (Exception e) {
-            return Uni.createFrom().failure(new GamelanClientException("Failed to serialize request", e));
+            return Uni.createFrom().<io.vertx.mutiny.ext.web.client.HttpResponse<Buffer>>failure(new GamelanClientException("Failed to serialize request", e));
         }
     }
 

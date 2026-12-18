@@ -3,13 +3,15 @@ package tech.kayys.gamelan.sdk.client;
 import io.smallrye.mutiny.Uni;
 import io.vertx.ext.web.client.WebClientOptions;
 import io.vertx.mutiny.core.Vertx;
-import io.vertx.mutiny.core.buffer.Buffer;
+import io.vertx.core.buffer.Buffer;
 import io.vertx.mutiny.ext.web.client.HttpRequest;
 import io.vertx.mutiny.ext.web.client.WebClient;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinition;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinitionMapper;
 import tech.kayys.gamelan.engine.workflow.dto.CreateWorkflowDefinitionRequest;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -111,7 +113,8 @@ public class RestWorkflowDefinitionClient implements WorkflowDefinitionClient {
     @Override
     public Uni<WorkflowDefinition> getWorkflowByName(String name) {
         checkClosed();
-        return createRequest(io.vertx.core.http.HttpMethod.GET, "/api/v1/workflow-definitions/name/" + name)
+        return createRequest(io.vertx.core.http.HttpMethod.GET,
+                "/api/v1/workflow-definitions/name/" + encodePathSegment(name))
                 .send()
                 .onItem().transformToUni(response -> {
                     if (response.statusCode() >= 400) {
@@ -124,8 +127,14 @@ public class RestWorkflowDefinitionClient implements WorkflowDefinitionClient {
 
     @Override
     public Uni<List<WorkflowDefinition>> listWorkflows() {
+        return listWorkflows(true);
+    }
+
+    @Override
+    public Uni<List<WorkflowDefinition>> listWorkflows(boolean activeOnly) {
         checkClosed();
-        return createRequest(io.vertx.core.http.HttpMethod.GET, "/api/v1/workflow-definitions")
+        return createRequest(io.vertx.core.http.HttpMethod.GET,
+                "/api/v1/workflow-definitions?activeOnly=" + activeOnly)
                 .send()
                 .onItem().transformToUni(response -> {
                     if (response.statusCode() >= 400) {
@@ -157,7 +166,7 @@ public class RestWorkflowDefinitionClient implements WorkflowDefinitionClient {
             String json = mapper.writeValueAsString(body);
             return request.sendBuffer(Buffer.buffer(json));
         } catch (Exception e) {
-            return Uni.createFrom().failure(new GamelanClientException("Failed to serialize request", e));
+            return Uni.createFrom().<io.vertx.mutiny.ext.web.client.HttpResponse<Buffer>>failure(new GamelanClientException("Failed to serialize request", e));
         }
     }
 
@@ -181,6 +190,10 @@ public class RestWorkflowDefinitionClient implements WorkflowDefinitionClient {
         if (closed.get()) {
             throw new IllegalStateException("Client is closed");
         }
+    }
+
+    private String encodePathSegment(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
     }
 
     @Override

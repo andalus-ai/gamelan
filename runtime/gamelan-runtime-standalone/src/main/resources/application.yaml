@@ -68,23 +68,17 @@ quarkus:
     password: ""
     jdbc:
       enabled: true
-
-    # Reactive datasource (in-memory for standalone)
-    reactive:
-      url: vertx-reactive:h2:file:./data/gamelan;MODE=PostgreSQL;DATABASE_TO_UPPER=FALSE;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
-      max-size: 10
-      idle-timeout: PT5M
-
-    # JDBC datasource (for optional migrations)
-    jdbc:
-      url: jdbc:h2:file:./data/gamelan;MODE=PostgreSQL;DATABASE_TO_UPPER=FALSE;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
       max-size: 8
       min-size: 1
+    reactive:
+      max-size: 10
+      idle-timeout: PT5M
       
   # Hibernate Configuration
   hibernate-orm:
     database:
       generation: drop-and-create
+    sql-load-script: no-file
     log:
       sql: ${HIBERNATE_LOG_SQL:false}
       format-sql: true
@@ -323,9 +317,26 @@ quarkus:
 # ==================== GAMELAN-SPECIFIC CONFIGURATION ====================
 
 gamelan:
+  workflow:
+    persistence:
+      store: file
+      file:
+        root: ${GAMELAN_WORKFLOW_STORE_DIR:.gamelan/workflow}
+    wakeup:
+      outbox:
+        store: file
+  event:
+    publisher:
+      family: local
+  agent:
+    context:
+      store: file
+      max-document-bytes: ${GAMELAN_AGENT_CONTEXT_MAX_DOCUMENT_BYTES:8388608}
+      max-metadata-bytes: ${GAMELAN_AGENT_CONTEXT_MAX_METADATA_BYTES:262144}
+      max-list-results: ${GAMELAN_AGENT_CONTEXT_MAX_LIST_RESULTS:1000}
+      local:
+        root: ${GAMELAN_AGENT_CONTEXT_DIR:.gamelan/agent-context}
   distributed:
-    mode: local
-  scheduler:
     mode: local
   # Workflow Engine Configuration
   engine:
@@ -357,6 +368,8 @@ gamelan:
       
   # Scheduler Configuration
   scheduler:
+    mode: local
+
     # Task queue size
     task-queue-size: 10000
     
@@ -383,7 +396,9 @@ gamelan:
   # Service Registry Configuration
   registry:
     type: ${REGISTRY_TYPE:static}  # static, consul, kubernetes
-    
+    selection:
+      prefer-local: true
+
     # Consul configuration (if type=consul)
     consul:
       host: ${CONSUL_HOST:localhost}
@@ -439,17 +454,31 @@ gamelan:
 # Test profile  
 "%test":
   quarkus:
+    devservices:
+      enabled: true
     kafka:
       devservices:
         enabled: false
     datasource:
       db-kind: postgresql
+      username: quarkus
+      password: quarkus
       devservices:
         enabled: true
+        username: quarkus
+        password: quarkus
+        db-name: quarkus
     hibernate-orm:
-      database.generation: drop-and-create
-      
-# Production profile
+      dialect: org.hibernate.dialect.PostgreSQLDialect
+      database:
+        generation: drop-and-create
+      sql-load-script: no-file
+      mapping:
+        format:
+          global: ignore
+    hibernate-reactive:
+      schema-management:
+        strategy: none
 "%prod":
   quarkus:
     log:
@@ -460,6 +489,11 @@ gamelan:
     http:
       limits:
         max-connections: 1000
+    datasource:
+      jdbc:
+        url: "${JDBC_URL:jdbc:h2:file:./data/gamelan;MODE=PostgreSQL;DATABASE_TO_UPPER=FALSE;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE}"
+      reactive:
+        url: "${REACTIVE_URL:vertx-reactive:h2:file:./data/gamelan;MODE=PostgreSQL;DATABASE_TO_UPPER=FALSE;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE}"
         
   gamelan:
     engine:

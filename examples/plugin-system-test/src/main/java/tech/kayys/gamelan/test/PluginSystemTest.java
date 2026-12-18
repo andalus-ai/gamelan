@@ -4,24 +4,41 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
 
-import tech.kayys.gamelan.plugin.Plugin;
-import tech.kayys.gamelan.plugin.PluginService;
-import tech.kayys.gamelan.plugin.impl.DefaultPluginService;
+import io.quarkus.runtime.Quarkus;
+import io.quarkus.runtime.QuarkusApplication;
+import io.quarkus.runtime.annotations.QuarkusMain;
+import jakarta.inject.Inject;
+import tech.kayys.gamelan.engine.plugin.GamelanPlugin;
+import tech.kayys.gamelan.engine.plugin.PluginService;
 
 /**
- * Standalone test to demonstrate the plugin system
+ * Standalone Quarkus application demonstrating the plugin system.
+ *
+ * The plugin service is runtime-composed and must be obtained from CDI;
+ * constructing the CDI implementation directly would leave its host and
+ * service dependencies uninitialized.
  */
-public class PluginSystemTest {
+@QuarkusMain
+public class PluginSystemTest implements QuarkusApplication {
+
+    @Inject
+    PluginService pluginService;
 
     public static void main(String[] args) {
+        Quarkus.run(PluginSystemTest.class, args);
+    }
+
+    @Override
+    public int run(String... args) {
         System.out.println("=".repeat(80));
         System.out.println("Gamelan Plugin System Test");
         System.out.println("=".repeat(80));
         System.out.println();
 
         try {
-            // Create unified plugin service
-            PluginService pluginService = new DefaultPluginService();
+            // Use the CDI-composed runtime service; do not instantiate its
+            // implementation directly because PluginHost and collaborators
+            // are supplied by the runtime container.
             pluginService.setPluginDirectory("./plugins");
             pluginService.setDataDirectory("./plugin-data");
 
@@ -35,15 +52,15 @@ public class PluginSystemTest {
             System.out.println("-".repeat(80));
 
             Path pluginJar = Paths
-                    .get("../examples/gamelan-plugin-example/target/gamelan-plugin-example-1.0.0-SNAPSHOT.jar");
+                    .get("../examples/gamelan-plugin-example/target/gamelan-plugin-example-0.1.1.jar");
             if (!pluginJar.toFile().exists()) {
                 System.err.println("✗ Plugin JAR not found: " + pluginJar);
                 System.err.println("  Please build the example plugin first:");
                 System.err.println("  mvn clean package -f examples/gamelan-plugin-example/pom.xml");
-                System.exit(1);
+                return 1;
             }
 
-            Plugin plugin = pluginService.loadPlugin(pluginJar).await().indefinitely();
+            GamelanPlugin plugin = pluginService.loadPlugin(pluginJar).await().indefinitely();
             System.out.println("✓ Plugin loaded: " + plugin.getMetadata().name());
             System.out.println("  - ID: " + plugin.getMetadata().id());
             System.out.println("  - Version: " + plugin.getMetadata().version());
@@ -63,7 +80,7 @@ public class PluginSystemTest {
             System.out.println("Test 3: Query Plugins by Type");
             System.out.println("-".repeat(80));
 
-            List<Plugin> allPlugins = pluginService.getAllPlugins();
+            List<GamelanPlugin> allPlugins = pluginService.getAllPlugins();
             System.out.println("✓ Total plugins loaded: " + allPlugins.size());
 
             allPlugins.forEach(p -> {
@@ -75,7 +92,7 @@ public class PluginSystemTest {
             System.out.println("Test 4: Hot Reload Plugin");
             System.out.println("-".repeat(80));
 
-            Plugin reloadedPlugin = pluginService.reloadPlugin(
+            GamelanPlugin reloadedPlugin = pluginService.reloadPlugin(
                     plugin.getMetadata().id(),
                     pluginJar).await().indefinitely();
             System.out.println("✓ Plugin hot-reloaded successfully");
@@ -107,13 +124,14 @@ public class PluginSystemTest {
             System.out.println("  ✓ Plugin unloading and cleanup");
             System.out.println();
             System.out.println("The Gamelan Plugin System is working correctly!");
+            return 0;
 
         } catch (Exception e) {
             System.err.println();
             System.err.println("✗ Test Failed!");
             System.err.println("=".repeat(80));
             e.printStackTrace();
-            System.exit(1);
+            return 1;
         }
     }
 }

@@ -5,9 +5,9 @@
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>tech.kayys.gamelan</groupId>
-        <artifactId>gamelan-parent</artifactId>
-        <version>1.0.0-SNAPSHOT</version>
-        <relativePath>../../pom.xml</relativePath>
+        <artifactId>gamelan-runtime-parent</artifactId>
+        <version>0.1.1</version>
+        <relativePath>../pom.xml</relativePath>
     </parent>
     <artifactId>gamelan-runtime-distributed</artifactId>
     <name>Gamelan Runtime Distributed</name>
@@ -25,6 +25,9 @@
         <lombok.version>1.18.42</lombok.version>
         <protobuf.version>3.25.5</protobuf.version>
         <quarkus.grpc.protoc-artifact>com.google.protobuf:protoc:${protobuf.version}</quarkus.grpc.protoc-artifact>
+        <runtime.http.excluded.groups>runtime-http</runtime.http.excluded.groups>
+        <runtime.http.resource.test.exclude>**/runtime/**/resource/*ResourceTest.java</runtime.http.resource.test.exclude>
+        <runtime.http.resource.it.exclude>**/runtime/**/resource/*ResourceIT.java</runtime.http.resource.it.exclude>
     </properties>
 
     <dependencyManagement>
@@ -90,6 +93,10 @@
         <dependency>
             <groupId>io.quarkus</groupId>
             <artifactId>quarkus-jdbc-postgresql</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.quarkus</groupId>
+            <artifactId>quarkus-flyway</artifactId>
         </dependency>
         <dependency>
             <groupId>tech.kayys.gamelan</groupId>
@@ -166,12 +173,12 @@
         </dependency>
         <dependency>
             <groupId>io.quarkus</groupId>
-            <artifactId>quarkus-junit5</artifactId>
+            <artifactId>quarkus-junit</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>io.quarkus</groupId>
-            <artifactId>quarkus-junit5-mockito</artifactId>
+            <artifactId>quarkus-junit-mockito</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -215,7 +222,11 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>${surefire-plugin.version}</version>
                 <configuration>
-                    <argLine>--add-opens java.base/java.lang=ALL-UNNAMED</argLine>
+                    <argLine>@{argLine} --add-opens java.base/java.lang=ALL-UNNAMED</argLine>
+                    <excludedGroups>${runtime.http.excluded.groups}</excludedGroups>
+                    <excludes>
+                        <exclude>${runtime.http.resource.test.exclude}</exclude>
+                    </excludes>
                     <systemPropertyVariables>
                         <java.util.logging.manager>org.jboss.logmanager.LogManager</java.util.logging.manager>
                         <maven.home>${maven.home}</maven.home>
@@ -234,7 +245,11 @@
                     </execution>
                 </executions>
                 <configuration>
-                    <argLine>--add-opens java.base/java.lang=ALL-UNNAMED</argLine>
+                    <argLine>@{argLine} --add-opens java.base/java.lang=ALL-UNNAMED</argLine>
+                    <excludedGroups>${runtime.http.excluded.groups}</excludedGroups>
+                    <excludes>
+                        <exclude>${runtime.http.resource.it.exclude}</exclude>
+                    </excludes>
                     <systemPropertyVariables>
                         <native.image.path>
                             ${project.build.directory}/${project.build.finalName}-runner</native.image.path>
@@ -247,6 +262,20 @@
     </build>
 
     <profiles>
+        <profile>
+            <id>runtime-http-tests</id>
+            <activation>
+                <property>
+                    <name>gamelan.runtime.http.tests</name>
+                    <value>true</value>
+                </property>
+            </activation>
+            <properties>
+                <runtime.http.excluded.groups></runtime.http.excluded.groups>
+                <runtime.http.resource.test.exclude>__no_runtime_http_exclusion__</runtime.http.resource.test.exclude>
+                <runtime.http.resource.it.exclude>__no_runtime_http_exclusion__</runtime.http.resource.it.exclude>
+            </properties>
+        </profile>
         <profile>
             <id>native</id>
             <activation>

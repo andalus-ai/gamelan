@@ -6,9 +6,9 @@
 
     <parent>
         <groupId>tech.kayys.gamelan</groupId>
-        <artifactId>gamelan-parent</artifactId>
-        <version>1.0.0-SNAPSHOT</version>
-        <relativePath>../../pom.xml</relativePath>
+        <artifactId>gamelan-sdk-parent</artifactId>
+        <version>0.1.1</version>
+        <relativePath>../pom.xml</relativePath>
     </parent>
     <artifactId>gamelan-sdk-executor-local</artifactId>
     <name>Gamelan SDK Executor Local</name>
@@ -81,7 +81,7 @@
             <plugin>
                 <groupId>io.smallrye</groupId>
                 <artifactId>jandex-maven-plugin</artifactId>
-                <version>3.1.2</version>
+                <version>3.2.7</version>
                 <executions>
                     <execution>
                         <id>make-index</id>
