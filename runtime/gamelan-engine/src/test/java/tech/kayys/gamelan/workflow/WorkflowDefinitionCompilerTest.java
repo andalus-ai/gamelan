@@ -2,6 +2,7 @@ package tech.kayys.gamelan.workflow;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
@@ -11,6 +12,7 @@ import java.util.Map;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 
+import tech.kayys.gamelan.engine.error.GamelanException;
 import tech.kayys.gamelan.engine.node.NodeDefinition;
 import tech.kayys.gamelan.engine.node.NodeId;
 import tech.kayys.gamelan.engine.node.NodeType;
@@ -40,15 +42,59 @@ class WorkflowDefinitionCompilerTest {
     }
 
     @Test
-    void compile_preservesOriginalOrderWhenDagHasUnknownDependency() {
+    void compile_rejectsDagWithUnknownDependencyInsteadOfReturningPartialTopology() {
         NodeDefinition blocked = node("blocked", "missing");
         NodeDefinition start = node("start");
         WorkflowDefinition definition = workflow("wf-invalid", WorkflowMode.DAG, List.of(blocked, start));
 
-        CompiledWorkflowDefinition compiled = CompiledWorkflowDefinition.compile(definition);
+        GamelanException error = assertThrows(
+                GamelanException.class,
+                () -> CompiledWorkflowDefinition.compile(definition));
 
-        assertEquals(List.of(blocked, start), compiled.orderedNodes());
-        assertEquals(List.of(NodeId.of("missing")), compiled.dependencies(blocked.id()));
+        assertTrue(error.getSafeMessage().contains("Workflow compilation rejected invalid definition"));
+        assertTrue(error.getSafeMessage().contains("references unknown dependency: missing"));
+    }
+
+    @Test
+    void compile_rejectsDagCyclesInsteadOfFallingBackToAuthoredOrder() {
+        WorkflowDefinition definition = workflow("wf-cycle", WorkflowMode.DAG, List.of(
+                node("start"),
+                node("a", "b"),
+                node("b", "a")));
+
+        GamelanException error = assertThrows(
+                GamelanException.class,
+                () -> CompiledWorkflowDefinition.compile(definition));
+
+        assertTrue(error.getSafeMessage().contains("DAG workflow contains circular dependencies"));
+    }
+
+    @Test
+    void compile_rejectsInvalidFlowDependenciesToo() {
+        WorkflowDefinition definition = workflow(
+                "wf-flow-invalid",
+                WorkflowMode.FLOW,
+                List.of(node("start"), node("worker", "missing")));
+
+        GamelanException error = assertThrows(
+                GamelanException.class,
+                () -> CompiledWorkflowDefinition.compile(definition));
+
+        assertTrue(error.getSafeMessage().contains("references unknown dependency: missing"));
+    }
+
+    @Test
+    void compile_invalidDefinitionDoesNotEnterCompilerCache() {
+        WorkflowDefinitionCompiler compiler = new WorkflowDefinitionCompiler();
+        compiler.cacheEnabled = true;
+        WorkflowDefinition invalid = workflow(
+                "wf-invalid-cache",
+                WorkflowMode.DAG,
+                List.of(node("blocked", "missing"), node("start")));
+
+        assertThrows(GamelanException.class, () -> compiler.compile(invalid));
+
+        assertEquals(0, compiler.cacheSize());
     }
 
     @Test

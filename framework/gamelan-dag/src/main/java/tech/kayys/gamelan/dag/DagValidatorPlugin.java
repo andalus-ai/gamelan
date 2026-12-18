@@ -204,9 +204,8 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
         }
 
         for (NodeDefinitionInfo node : nodes) {
-            if (!reachableNodes.contains(node.nodeId())) {
+            if (!reachable.contains(node.nodeId()))
                 errors.add(error("dag.unreachable", "Node is unreachable: " + node.nodeId(), node.nodeId()));
-            }
         }
         return errors;
     }
@@ -356,6 +355,8 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
         recStack.put(nodeId, false);
         return null;
     }
+
+    private record GraphAnalysis(Map<String, Set<String>> outgoing, Map<String, Set<String>> incoming) { }
 
     private boolean isDagValidatorEnabled() {
         return config == null || config.isDagValidatorEnabled();
