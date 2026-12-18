@@ -1,8 +1,11 @@
 package tech.kayys.gamelan.engine.workflow;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -144,40 +147,51 @@ public record WorkflowDefinition(
         }
     }
 
+    /**
+     * Detects dependency cycles with an explicit DFS stack. Workflow definitions can
+     * contain very deep graphs, so cycle validation must not consume the JVM call stack.
+     */
     private boolean hasCircularDependencies() {
         Map<NodeId, List<NodeId>> graph = buildDependencyGraph();
         Set<NodeId> visited = new HashSet<>();
-        Set<NodeId> stack = new HashSet<>();
+        Set<NodeId> active = new HashSet<>();
 
-        for (NodeId nodeId : graph.keySet()) {
-            if (detectCycle(nodeId, graph, visited, stack)) {
-                return true;
+        for (NodeId start : graph.keySet()) {
+            if (!visited.add(start)) {
+                continue;
+            }
+
+            Deque<NodeId> path = new ArrayDeque<>();
+            Map<NodeId, Iterator<NodeId>> dependencyIterators = new HashMap<>();
+            path.push(start);
+            active.add(start);
+            dependencyIterators.put(start, graph.getOrDefault(start, List.of()).iterator());
+
+            while (!path.isEmpty()) {
+                NodeId current = path.peek();
+                Iterator<NodeId> dependencies = dependencyIterators.get(current);
+
+                if (!dependencies.hasNext()) {
+                    path.pop();
+                    active.remove(current);
+                    dependencyIterators.remove(current);
+                    continue;
+                }
+
+                NodeId dependency = dependencies.next();
+                if (active.contains(dependency)) {
+                    return true;
+                }
+                if (visited.add(dependency)) {
+                    path.push(dependency);
+                    active.add(dependency);
+                    dependencyIterators.put(
+                            dependency,
+                            graph.getOrDefault(dependency, List.of()).iterator());
+                }
             }
         }
-        return false;
-    }
 
-    private boolean detectCycle(
-            NodeId nodeId,
-            Map<NodeId, List<NodeId>> graph,
-            Set<NodeId> visited,
-            Set<NodeId> stack) {
-
-        if (stack.contains(nodeId))
-            return true;
-        if (visited.contains(nodeId))
-            return false;
-
-        visited.add(nodeId);
-        stack.add(nodeId);
-
-        for (NodeId dep : graph.getOrDefault(nodeId, List.of())) {
-            if (detectCycle(dep, graph, visited, stack)) {
-                return true;
-            }
-        }
-
-        stack.remove(nodeId);
         return false;
     }
 
