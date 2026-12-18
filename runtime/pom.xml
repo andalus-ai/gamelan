@@ -1,0 +1,37 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>tech.kayys.gamelan</groupId>
+        <artifactId>gamelan-parent</artifactId>
+        <version>0.1.1</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>gamelan-runtime-parent</artifactId>
+    <packaging>pom</packaging>
+    <name>Gamelan Runtime Parent</name>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>${quarkus.platform.group-id}</groupId>
+                <artifactId>${quarkus.platform.artifact-id}</artifactId>
+                <version>${quarkus.platform.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <modules>
+        <module>gamelan-engine</module>
+        <module>gamelan-runtime-core</module>
+        <module>gamelan-executor-registry</module>
+        <module>protocol/gamelan-protocol-grpc</module>
+        <module>protocol/gamelan-protocol-kafka</module>
+        <module>gamelan-runtime-standalone</module>
+        <module>gamelan-runtime-distributed</module>
+        <module>plugins</module>
+    </modules>
+</project>

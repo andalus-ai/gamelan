@@ -1,29 +1,26 @@
-# Silat Plugin System
+# Gamelan Plugin System
 
 ## Overview
 
-The Silat Plugin System allows you to extend the workflow engine with custom functionality through well-defined extension points.
+The Gamelan Plugin System allows you to extend the workflow engine with custom functionality through well-defined extension points.
 
 ## Quick Start
 
 ### 1. Add Plugin API Dependency
 
-```xml
-<dependency>
-    <groupId>tech.kayys.silat</groupId>
-    <artifactId>silat-plugin-api</artifactId>
-    <version>1.0.0-SNAPSHOT</version>
-    <scope>provided</scope>
-</dependency>
+```kotlin
+dependencies {
+    compileOnly("tech.kayys.gamelan:gamelan-plugin-spi:0.1.0")
+}
 ```
 
 ### 2. Create Your Plugin
 
 ```java
-package com.example;
+packagetech.kayys;
 
-import tech.kayys.silat.plugin.*;
-import tech.kayys.silat.plugin.interceptor.ExecutionInterceptorPlugin;
+import tech.kayys.gamelan.plugin.*;
+import tech.kayys.gamelan.plugin.interceptor.ExecutionInterceptorPlugin;
 
 public class MyPlugin implements ExecutionInterceptorPlugin {
     private PluginContext context;
@@ -61,16 +58,16 @@ public class MyPlugin implements ExecutionInterceptorPlugin {
 
 ### 3. Register Plugin with ServiceLoader
 
-Create `src/main/resources/META-INF/services/tech.kayys.silat.plugin.Plugin`:
+Create `src/main/resources/META-INF/services/tech.kayys.gamelan.plugin.Plugin`:
 
 ```
-com.example.MyPlugin
+tech.kayys.MyPlugin
 ```
 
 ### 4. Build Plugin JAR
 
 ```bash
-mvn clean package
+./gradlew build
 ```
 
 ### 5. Deploy Plugin
@@ -78,7 +75,7 @@ mvn clean package
 Copy the JAR to the plugin directory:
 
 ```bash
-cp target/my-plugin-1.0.0.jar /opt/silat/plugins/
+cp build/libs/my-plugin-1.0.0.jar /opt/gamelan/plugins/
 ```
 
 ## Plugin Types
@@ -192,17 +189,17 @@ String dataDir = context.getDataDirectory();
 
 ## Example Plugin
 
-See [silat-plugin-example](file:///Users/bhangun/Workspace/workkayys/Products/Wayang/wayang-platform/wayang-workflow/examples/silat-plugin-example) for a complete working example.
+See [gamelan-plugin-example](file://~/Workspace/workkayys/Products/Wayang/wayang-platform/wayang-workflow/examples/gamelan-plugin-example) for a complete working example.
 
 ## Configuration
 
 Configure plugins in `application.yaml`:
 
 ```yaml
-silat:
+gamelan:
   plugins:
     enabled: true
-    directory: /opt/silat/plugins
+    directory: /opt/gamelan/plugins
     hot-reload: true
     plugins:
       - id: my-plugin
@@ -240,7 +237,7 @@ pluginManager.reloadPlugin("my-plugin", Paths.get("/path/to/plugin.jar"));
 ### ClassNotFoundException
 
 - Ensure all dependencies are packaged in the plugin JAR
-- Use maven-shade-plugin to create an uber-jar if needed
+- Use the Gradle Shadow plugin to create an uber-jar if needed
 
 ### Plugin conflicts
 
