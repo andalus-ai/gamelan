@@ -80,7 +80,30 @@ class DagValidatorPluginTest {
                 List.of());
 
         List<WorkflowValidatorPlugin.ValidationError> errors = plugin.validate(def);
-        assertFalse(errors.isEmpty());
+        assertTrue(errors.stream().anyMatch(error -> "dag.orphan".equals(error.rule())));
+    }
+
+    @Test
+    void sharedDescendantsAreReachableFromMultipleRoots() throws Exception {
+        DagValidatorPlugin plugin = new DagValidatorPlugin();
+        plugin.initialize(new TestPluginContext(
+                new TestServiceRegistry(),
+                Map.of(
+                        "gamelan.dag.validator.allowMultipleRoots", "true",
+                        "gamelan.dag.validator.allowOrphanNodes", "true")));
+        WorkflowValidatorPlugin.WorkflowDefinitionInfo def = new TestDefinition(
+                List.of(
+                        new TestNode("A", "task"),
+                        new TestNode("B", "task"),
+                        new TestNode("C", "task")),
+                List.of(
+                        new TestTransition("A", "C"),
+                        new TestTransition("B", "C")));
+
+        List<WorkflowValidatorPlugin.ValidationError> errors = plugin.validate(def);
+
+        assertFalse(errors.stream().anyMatch(error -> "dag.unreachable".equals(error.rule())));
+        plugin.stop();
     }
 
     @Test
