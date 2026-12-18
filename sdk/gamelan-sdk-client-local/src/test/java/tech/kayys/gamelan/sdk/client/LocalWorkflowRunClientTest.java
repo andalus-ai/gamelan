@@ -31,6 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -113,7 +114,7 @@ class LocalWorkflowRunClientTest {
                 eq(TENANT),
                 eq(WorkflowDefinitionId.of("wf-1")),
                 eq(RunStatus.RUNNING),
-                any(WorkflowRunQueryCursor.class),
+                isNull(),
                 eq(10)))
                 .thenReturn(Uni.createFrom().item(new WorkflowRunQueryPage(java.util.List.of(run), next, true)));
 
@@ -128,7 +129,7 @@ class LocalWorkflowRunClientTest {
                 eq(TENANT),
                 eq(WorkflowDefinitionId.of("wf-1")),
                 eq(RunStatus.RUNNING),
-                eq(null),
+                isNull(),
                 eq(10));
     }
 
