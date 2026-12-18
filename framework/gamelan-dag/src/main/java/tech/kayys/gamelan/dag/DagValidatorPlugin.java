@@ -78,7 +78,8 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
         }
 
         // Build adjacency map once for efficiency
-        Map<String, Set<String>> adjacency = buildAdjacency(definition);
+        GraphAnalysis graph = analyzeGraph(definition);
+        Map<String, Set<String>> adjacency = graph.outgoing();
 
         // Detect cycles and capture the diagnostic path in a single DFS traversal.
         List<String> cyclePath = findCyclePath(adjacency);
@@ -92,7 +93,7 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
 
         // Check for single root if required
         if (!isAllowMultipleRoots()) {
-            long roots = countRootNodes(adjacency, definition.nodes());
+            long roots = graph.roots().size();
             if (roots == 0) {
                 errors.add(error("dag.no-root", "DAG must have at least one root node", "workflow"));
             } else if (roots != 1) {
@@ -102,19 +103,19 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
 
         // Check for orphan nodes if required
         if (!isAllowOrphanNodes()) {
-            Set<String> orphanNodes = findOrphanNodes(adjacency, definition.nodes());
+            Set<String> orphanNodes = findOrphanNodes(graph, definition.nodes());
             for (String orphanNodeId : orphanNodes) {
                 errors.add(error("dag.orphan", "Orphan node detected: " + orphanNodeId, orphanNodeId));
             }
         }
 
         // Additional validations for DAG completeness
-        errors.addAll(validateNodeConnectivity(adjacency, definition.nodes()));
+        errors.addAll(validateNodeConnectivity(graph, definition.nodes()));
 
         // Depth and width are DAG metrics. Do not run their longest-path traversals
         // when a cycle exists: level updates would otherwise continue indefinitely.
         if (!cyclic) {
-            errors.addAll(validateSizeConstraints(adjacency, definition.nodes()));
+            errors.addAll(validateSizeConstraints(adjacency, definition.nodes(), graph.roots()));
         }
 
         return errors;
@@ -147,37 +148,40 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
         return new ValidationError(rule, message, location, ValidationError.Severity.WARNING);
     }
 
-    private Map<String, Set<String>> buildAdjacency(WorkflowDefinitionInfo definition) {
-        Map<String, Set<String>> adjacency = new HashMap<>();
-        for (TransitionInfo t : definition.transitions()) {
-            adjacency.computeIfAbsent(t.fromNodeId(), k -> new HashSet<>()).add(t.toNodeId());
-        }
-        return adjacency;
+    private record GraphAnalysis(
+            Map<String, Set<String>> outgoing,
+            Map<String, Set<String>> incoming,
+            Set<String> roots) {
     }
 
-    private int incomingCount(Map<String, Set<String>> adjacency, String nodeId) {
-        int count = 0;
-        for (Set<String> targets : adjacency.values()) {
-            if (targets.contains(nodeId)) {
-                count++;
+    /** Build both edge directions in one pass; predecessor sets retain the old
+     * distinct-source semantics for duplicate transitions. */
+    private GraphAnalysis analyzeGraph(WorkflowDefinitionInfo definition) {
+        Map<String, Set<String>> outgoing = new HashMap<>();
+        Map<String, Set<String>> incoming = new HashMap<>();
+        for (NodeDefinitionInfo node : definition.nodes()) {
+            incoming.put(node.nodeId(), new HashSet<>());
+        }
+        for (TransitionInfo transition : definition.transitions()) {
+            outgoing.computeIfAbsent(transition.fromNodeId(), ignored -> new HashSet<>())
+                    .add(transition.toNodeId());
+            incoming.computeIfAbsent(transition.toNodeId(), ignored -> new HashSet<>())
+                    .add(transition.fromNodeId());
+        }
+        Set<String> roots = new HashSet<>();
+        for (NodeDefinitionInfo node : definition.nodes()) {
+            if (incoming.getOrDefault(node.nodeId(), Set.of()).isEmpty()) {
+                roots.add(node.nodeId());
             }
         }
-        return count;
+        return new GraphAnalysis(outgoing, incoming, roots);
     }
 
-    private long countRootNodes(Map<String, Set<String>> adjacency, List<NodeDefinitionInfo> nodes) {
-        return nodes.stream()
-                .filter(n -> incomingCount(adjacency, n.nodeId()) == 0)
-                .count();
-    }
-
-    private Set<String> findOrphanNodes(Map<String, Set<String>> adjacency, List<NodeDefinitionInfo> nodes) {
+    private Set<String> findOrphanNodes(GraphAnalysis graph, List<NodeDefinitionInfo> nodes) {
         Set<String> orphanNodes = new HashSet<>();
         for (NodeDefinitionInfo node : nodes) {
-            // A node is an orphan if it has no incoming edges AND no outgoing edges
-            boolean hasIncoming = incomingCount(adjacency, node.nodeId()) > 0;
-            boolean hasOutgoing = adjacency.containsKey(node.nodeId()) && !adjacency.get(node.nodeId()).isEmpty();
-
+            boolean hasIncoming = !graph.incoming().getOrDefault(node.nodeId(), Set.of()).isEmpty();
+            boolean hasOutgoing = !graph.outgoing().getOrDefault(node.nodeId(), Set.of()).isEmpty();
             if (!hasIncoming && !hasOutgoing) {
                 orphanNodes.add(node.nodeId());
             }
@@ -185,38 +189,36 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
         return orphanNodes;
     }
 
-    private List<ValidationError> validateNodeConnectivity(Map<String, Set<String>> adjacency, List<NodeDefinitionInfo> nodes) {
+    private List<ValidationError> validateNodeConnectivity(GraphAnalysis graph, List<NodeDefinitionInfo> nodes) {
         List<ValidationError> errors = new ArrayList<>();
-
-        // Find all root nodes (nodes with no incoming edges)
-        Set<String> rootNodes = new HashSet<>();
-        for (NodeDefinitionInfo node : nodes) {
-            if (incomingCount(adjacency, node.nodeId()) == 0) {
-                rootNodes.add(node.nodeId());
-            }
-        }
-
-        // Perform reachability analysis from all root nodes
         Set<String> reachableNodes = new HashSet<>();
-        for (String rootNode : rootNodes) {
-            reachableNodes.addAll(findReachableNodes(rootNode, adjacency));
+        Deque<String> queue = new ArrayDeque<>(graph.roots());
+
+        // One multi-source traversal computes the union of reachability from every root.
+        while (!queue.isEmpty()) {
+            String current = queue.poll();
+            if (!reachableNodes.add(current)) {
+                continue;
+            }
+            queue.addAll(graph.outgoing().getOrDefault(current, Set.of()));
         }
 
-        // Check if all nodes are reachable
         for (NodeDefinitionInfo node : nodes) {
             if (!reachableNodes.contains(node.nodeId())) {
                 errors.add(error("dag.unreachable", "Node is unreachable: " + node.nodeId(), node.nodeId()));
             }
         }
-
         return errors;
     }
 
-    private List<ValidationError> validateSizeConstraints(Map<String, Set<String>> adjacency, List<NodeDefinitionInfo> nodes) {
+    private List<ValidationError> validateSizeConstraints(
+            Map<String, Set<String>> adjacency,
+            List<NodeDefinitionInfo> nodes,
+            Set<String> rootNodes) {
         List<ValidationError> errors = new ArrayList<>();
 
         // Calculate depth of the DAG
-        int depth = calculateMaxDepth(adjacency, nodes);
+        int depth = calculateMaxDepth(adjacency, rootNodes);
         if (depth > getMaxDepth()) {
             errors.add(error("dag.depth-limit",
                 String.format("DAG depth (%d) exceeds maximum allowed depth (%d)", depth, getMaxDepth()),
@@ -224,7 +226,7 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
         }
 
         // Calculate width of the DAG (max number of nodes at any level)
-        int width = calculateMaxWidth(adjacency, nodes);
+        int width = calculateMaxWidth(adjacency, rootNodes);
         if (width > getMaxWidth()) {
             errors.add(error("dag.width-limit",
                 String.format("DAG width (%d) exceeds maximum allowed width (%d)", width, getMaxWidth()),
@@ -234,15 +236,7 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
         return errors;
     }
 
-    private int calculateMaxDepth(Map<String, Set<String>> adjacency, List<NodeDefinitionInfo> nodes) {
-        // Find all root nodes
-        Set<String> rootNodes = new HashSet<>();
-        for (NodeDefinitionInfo node : nodes) {
-            if (incomingCount(adjacency, node.nodeId()) == 0) {
-                rootNodes.add(node.nodeId());
-            }
-        }
-
+    private int calculateMaxDepth(Map<String, Set<String>> adjacency, Set<String> rootNodes) {
         int maxDepth = 0;
         for (String rootNode : rootNodes) {
             maxDepth = Math.max(maxDepth, calculateDepthFromNode(rootNode, adjacency));
@@ -274,15 +268,7 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
         return depths.values().stream().mapToInt(Integer::intValue).max().orElse(0);
     }
 
-    private int calculateMaxWidth(Map<String, Set<String>> adjacency, List<NodeDefinitionInfo> nodes) {
-        // Find all root nodes
-        Set<String> rootNodes = new HashSet<>();
-        for (NodeDefinitionInfo node : nodes) {
-            if (incomingCount(adjacency, node.nodeId()) == 0) {
-                rootNodes.add(node.nodeId());
-            }
-        }
-
+    private int calculateMaxWidth(Map<String, Set<String>> adjacency, Set<String> rootNodes) {
         // Track nodes at each depth level
         Map<Integer, Set<String>> levels = new HashMap<>();
         Deque<String> queue = new ArrayDeque<>();
