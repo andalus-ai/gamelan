@@ -70,6 +70,24 @@ public interface WorkflowRunRepository {
             int size);
 
     /**
+     * Keyset-based query for user-facing workflow-run listings.
+     *
+     * <p>Results use the stable {@code createdAt DESC, runId DESC} order.
+     * Tenant and filters must be applied before the cursor predicate. The
+     * default explicitly reports unsupported capability rather than falling
+     * back to offset paging, which would not preserve cursor semantics.</p>
+     */
+    default Uni<WorkflowRunQueryPage> query(
+            TenantId tenantId,
+            WorkflowDefinitionId definitionId,
+            RunStatus status,
+            WorkflowRunQueryCursor cursor,
+            int size) {
+        return Uni.createFrom().failure(new UnsupportedOperationException(
+                "Cursor-based workflow-run queries are not supported by this repository"));
+    }
+
+    /**
      * Paged running-run scan used by recovery sweepers.
      *
      * Implementations should prefer indexed status scans and stable paging. The

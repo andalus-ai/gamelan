@@ -26,6 +26,7 @@ import tech.kayys.gamelan.engine.repository.DueNodeWaitPage;
 import tech.kayys.gamelan.engine.repository.GlobalDueNodeWaitCursor;
 import tech.kayys.gamelan.engine.repository.GlobalDueNodeWaitPage;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRepository;
+import tech.kayys.gamelan.engine.repository.WorkflowRunQueryCursor;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRecoveryCursor;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRecoveryPage;
 import tech.kayys.gamelan.engine.repository.contract.WorkflowRunRepositoryContract;
@@ -95,6 +96,48 @@ class InMemoryWorkflowRunRepositoryTest implements WorkflowRunRepositoryContract
         assertEquals(startedAt, restored.getNodeExecution(NODE_ID).getStartedAt());
         assertEquals(completedAt, restored.getNodeExecution(NODE_ID).getCompletedAt());
         assertEquals("ok", restored.getNodeExecution(NODE_ID).getOutput().get("result"));
+    }
+
+    @Test
+    void query_withCursorTraversesTenantScopedRunsWithoutDuplicates() {
+        InMemoryWorkflowRunRepository repository = new InMemoryWorkflowRunRepository();
+        TenantId otherTenant = TenantId.of("tenant-2");
+        WorkflowRun first = WorkflowRun.create(TENANT, definition(), Map.of());
+        WorkflowRun second = WorkflowRun.create(TENANT, definition(), Map.of());
+        WorkflowRun third = WorkflowRun.create(TENANT, definition(), Map.of());
+        WorkflowRun foreign = WorkflowRun.create(otherTenant, definition(otherTenant), Map.of());
+
+        repository.persist(first).await().indefinitely();
+        repository.persist(second).await().indefinitely();
+        repository.persist(third).await().indefinitely();
+        repository.persist(foreign).await().indefinitely();
+
+        var firstPage = repository.query(TENANT, null, null, null, 2).await().indefinitely();
+        assertEquals(2, firstPage.runs().size());
+        assertTrue(firstPage.hasMore());
+        assertTrue(firstPage.nextCursor() != null);
+
+        var secondPage = repository.query(TENANT, null, null, firstPage.nextCursor(), 2)
+                .await().indefinitely();
+        assertEquals(1, secondPage.runs().size());
+        assertFalse(secondPage.hasMore());
+        assertTrue(secondPage.nextCursor() == null);
+
+        List<String> actual = java.util.stream.Stream.concat(
+                firstPage.runs().stream(), secondPage.runs().stream())
+                .map(run -> run.getId().value())
+                .toList();
+        assertEquals(3, actual.size());
+        assertEquals(3, actual.stream().distinct().count());
+        assertFalse(actual.contains(foreign.getId().value()));
+    }
+
+    @Test
+    void query_withCursorRejectsNonPositivePageSize() {
+        InMemoryWorkflowRunRepository repository = new InMemoryWorkflowRunRepository();
+        assertThrows(IllegalArgumentException.class, () -> repository
+                .query(TENANT, null, null, null, 0)
+                .await().indefinitely());
     }
 
     @Test

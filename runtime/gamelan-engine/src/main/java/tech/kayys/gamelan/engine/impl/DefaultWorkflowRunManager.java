@@ -26,6 +26,8 @@ import tech.kayys.gamelan.engine.event.WorkflowRunUpdateEvent;
 import tech.kayys.gamelan.engine.event.WorkflowRunWakeupPublisher;
 import tech.kayys.gamelan.engine.node.NodeDispatchReservation;
 import tech.kayys.gamelan.engine.repository.DueNodeWait;
+import tech.kayys.gamelan.engine.repository.WorkflowRunQueryCursor;
+import tech.kayys.gamelan.engine.repository.WorkflowRunQueryPage;
 import tech.kayys.gamelan.engine.node.NodeId;
 import tech.kayys.gamelan.engine.node.NodeExecution;
 import tech.kayys.gamelan.engine.node.NodeExecutionResult;
@@ -761,6 +763,16 @@ public class DefaultWorkflowRunManager implements tech.kayys.gamelan.engine.work
                         int page,
                         int size) {
                 return runRepository.query(tenantId, definitionId, status, page, size);
+        }
+
+        @Override
+        public Uni<WorkflowRunQueryPage> queryRuns(
+                        TenantId tenantId,
+                        WorkflowDefinitionId definitionId,
+                        RunStatus status,
+                        WorkflowRunQueryCursor cursor,
+                        int size) {
+                return runRepository.query(tenantId, definitionId, status, cursor, size);
         }
 
         @Override
