@@ -53,6 +53,9 @@ service WorkflowService {
   // Query workflow runs
   rpc QueryRuns(QueryRunsRequest) returns (QueryRunsResponse);
 
+  // Query workflow runs using an opaque keyset cursor.
+  rpc QueryRunsCursor(QueryRunsCursorRequest) returns (QueryRunsCursorResponse);
+
   // Get active runs count
   rpc GetActiveRunsCount(GetActiveRunsCountRequest) returns (CountResponse);
 
@@ -154,6 +157,17 @@ message QueryRunsRequest {
   int32 size = 5;
 }
 
+/**
+ * Cursor query tenant scope is resolved from the authenticated request context.
+ * No tenant identifier is accepted from the caller or encoded in the cursor.
+ */
+message QueryRunsCursorRequest {
+  string workflow_definition_id = 1;
+  string status = 2;
+  string cursor = 3;
+  int32 size = 4;
+}
+
 message GetActiveRunsCountRequest { string tenant_id = 1; }
 
 message StreamRunStatusRequest {
@@ -192,6 +206,12 @@ message QueryRunsResponse {
   int32 size = 3;
   int32 total_elements = 4;
   bool has_more = 5;
+}
+
+message QueryRunsCursorResponse {
+  repeated RunResponse runs = 1;
+  string next_cursor = 2;
+  bool has_more = 3;
 }
 
 message CountResponse { int64 count = 1; }
