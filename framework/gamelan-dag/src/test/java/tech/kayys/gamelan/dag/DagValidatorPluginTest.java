@@ -127,6 +127,62 @@ class DagValidatorPluginTest {
     }
 
     @Test
+    void calculatesLongestPathDepthAndMaximumLevelWidthInOnePass() throws Exception {
+        DagValidatorPlugin plugin = new DagValidatorPlugin();
+        plugin.initialize(new TestPluginContext(
+                new TestServiceRegistry(),
+                Map.of(
+                        "gamelan.dag.validator.maxDepth", "3",
+                        "gamelan.dag.validator.maxWidth", "1")));
+        WorkflowValidatorPlugin.WorkflowDefinitionInfo def = new TestDefinition(
+                List.of(
+                        new TestNode("A", "task"),
+                        new TestNode("B", "task"),
+                        new TestNode("C", "task"),
+                        new TestNode("D", "task"),
+                        new TestNode("E", "task")),
+                List.of(
+                        new TestTransition("A", "B"),
+                        new TestTransition("A", "C"),
+                        new TestTransition("B", "D"),
+                        new TestTransition("C", "D"),
+                        new TestTransition("D", "E")));
+
+        List<WorkflowValidatorPlugin.ValidationError> errors = plugin.validate(def);
+
+        assertTrue(errors.stream().anyMatch(error -> "dag.depth-limit".equals(error.rule())
+                && error.message().contains("(4)")));
+        assertTrue(errors.stream().anyMatch(error -> "dag.width-limit".equals(error.rule())
+                && error.message().contains("(2)")));
+        plugin.stop();
+    }
+
+    @Test
+    void calculatesDepthAndWidthAcrossMultipleRoots() throws Exception {
+        DagValidatorPlugin plugin = new DagValidatorPlugin();
+        plugin.initialize(new TestPluginContext(
+                new TestServiceRegistry(),
+                Map.of(
+                        "gamelan.dag.validator.allowMultipleRoots", "true",
+                        "gamelan.dag.validator.maxDepth", "1",
+                        "gamelan.dag.validator.maxWidth", "1")));
+        WorkflowValidatorPlugin.WorkflowDefinitionInfo def = new TestDefinition(
+                List.of(
+                        new TestNode("A", "task"),
+                        new TestNode("B", "task"),
+                        new TestNode("C", "task")),
+                List.of(new TestTransition("A", "C"), new TestTransition("B", "C")));
+
+        List<WorkflowValidatorPlugin.ValidationError> errors = plugin.validate(def);
+
+        assertTrue(errors.stream().anyMatch(error -> "dag.depth-limit".equals(error.rule())
+                && error.message().contains("(2)")));
+        assertTrue(errors.stream().anyMatch(error -> "dag.width-limit".equals(error.rule())
+                && error.message().contains("(2)")));
+        plugin.stop();
+    }
+
+    @Test
     void registersSchedulerServiceOnInitialize() throws Exception {
         DagValidatorPlugin plugin = new DagValidatorPlugin();
         TestServiceRegistry registry = new TestServiceRegistry();
