@@ -47,6 +47,18 @@ class RedisGrpcTaskStreamScriptsTest {
         assertEquals("lease-42", verify.get(5));
         assertEquals(Long.toString(Long.MAX_VALUE), verify.get(6));
 
+        var recovery = RedisGrpcTaskStreamScripts.recoveryVerifyCommand(
+                keyspace, "executor/a", context, TASK_ID, "1740000000000-0");
+        assertEquals("3", recovery.get(1));
+        assertEquals(keyspace.ownerKey(), recovery.get(2));
+        assertEquals(keyspace.messageKey(), recovery.get(3));
+        assertEquals(keyspace.assignmentKey(), recovery.get(4));
+        assertEquals(TASK_ID, recovery.get(8));
+        assertEquals("1740000000000-0", recovery.get(9));
+        for (int i = 2; i <= 4; i++) {
+            assertTrue(recovery.get(i).contains("{" + keyspace.hashTag() + "}"));
+        }
+
         var complete = RedisGrpcTaskStreamScripts.completeCommand(
                 keyspace, "gamelan-grpc-stream", "executor/a", context, TASK_ID);
         assertEquals("5", complete.get(1));
@@ -76,6 +88,9 @@ class RedisGrpcTaskStreamScriptsTest {
                         new DispatchContext("", 1L), TASK_ID));
         assertThrows(IllegalArgumentException.class, () ->
                 RedisGrpcTaskStreamScripts.verifyCommand(keyspace, " ", DispatchContext.unfenced()));
+        assertThrows(IllegalArgumentException.class, () ->
+                RedisGrpcTaskStreamScripts.recoveryVerifyCommand(keyspace, "executor-a",
+                        DispatchContext.unfenced(), TASK_ID, " "));
         assertThrows(IllegalArgumentException.class, () ->
                 RedisGrpcTaskStreamScripts.completeCommand(keyspace, " ", "executor-a",
                         DispatchContext.unfenced(), TASK_ID));
