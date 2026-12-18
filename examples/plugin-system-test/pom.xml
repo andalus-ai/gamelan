@@ -8,7 +8,7 @@
     <parent>
         <groupId>tech.kayys.gamelan</groupId>
         <artifactId>gamelan-parent</artifactId>
-        <version>0.1.0</version>
+        <version>0.1.1</version>
         <relativePath>../../pom.xml</relativePath>
     </parent>
 
@@ -19,7 +19,13 @@
         <dependency>
             <groupId>tech.kayys.gamelan</groupId>
             <artifactId>gamelan-plugin-spi</artifactId>
-            <version>0.1.0</version>
+            <version>0.1.1</version>
+        </dependency>
+        <!-- The concrete PluginService composition is intentionally runtime-owned. -->
+        <dependency>
+            <groupId>tech.kayys.gamelan</groupId>
+            <artifactId>gamelan-engine</artifactId>
+            <version>0.1.1</version>
         </dependency>
         <dependency>
             <groupId>io.quarkus</groupId>
@@ -38,6 +44,21 @@
 
     <build>
         <plugins>
+            <plugin>
+                <groupId>${quarkus.platform.group-id}</groupId>
+                <artifactId>quarkus-maven-plugin</artifactId>
+                <version>${quarkus.platform.version}</version>
+                <extensions>true</extensions>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>build</goal>
+                            <goal>generate-code</goal>
+                            <goal>generate-code-tests</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
