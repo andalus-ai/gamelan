@@ -114,8 +114,8 @@ class RedisGrpcTaskStreamLifecycleIntegrationTest {
         assertEquals(EXECUTOR, redis("GET", keyspace.ownerKey()).trim());
         assertEquals(TOKEN, redis("HGET", keyspace.assignmentKey(), "fencingToken").trim());
         assertEquals("1", redis("XPENDING", keyspace.streamKey(), GROUP).split("\\n")[0]);
-        assertEquals(Double.toString((double) ACKNOWLEDGED_AT),
-                redis("ZSCORE", keyspace.inFlightKey(), TASK_ID).trim());
+        assertEquals((double) ACKNOWLEDGED_AT,
+                Double.parseDouble(redis("ZSCORE", keyspace.inFlightKey(), TASK_ID).trim()));
     }
 
     @Test

@@ -84,8 +84,9 @@ class PostgresWorkflowRunSnapshotWriterTest {
 
     @Test
     void updateReturnsStaleWhenTenantRunOrVersionDoesNotMatch() {
+        RowSet<io.vertx.mutiny.sqlclient.Row> noUpdatedRows = rowSetWithRowCount(0);
         when(preparedQuery.execute(any(Tuple.class)))
-                .thenReturn(Uni.createFrom().item(rowSetWithRowCount(0)));
+                .thenReturn(Uni.createFrom().item(noUpdatedRows));
 
         assertEquals(
                 PostgresWorkflowRunSnapshotWriter.SnapshotWriteResult.STALE_OR_MISSING,
