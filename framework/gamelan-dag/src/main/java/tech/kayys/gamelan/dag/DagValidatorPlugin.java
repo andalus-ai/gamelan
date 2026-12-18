@@ -306,32 +306,6 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
             .orElse(0);
     }
 
-    private Set<String> findReachableNodes(String startNode, Map<String, Set<String>> adjacency) {
-        Set<String> visited = new HashSet<>();
-        Deque<String> queue = new ArrayDeque<>();
-        queue.offer(startNode);
-
-        while (!queue.isEmpty()) {
-            String currentNode = queue.poll();
-            if (visited.contains(currentNode)) {
-                continue;
-            }
-
-            visited.add(currentNode);
-
-            Set<String> children = adjacency.get(currentNode);
-            if (children != null) {
-                for (String child : children) {
-                    if (!visited.contains(child)) {
-                        queue.offer(child);
-                    }
-                }
-            }
-        }
-
-        return visited;
-    }
-
     /**
      * Enhanced cycle detection that returns the actual cycle path for better error reporting
      */
