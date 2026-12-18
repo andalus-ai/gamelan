@@ -4,7 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -53,14 +55,19 @@ class DagValidatorPluginTest {
         WorkflowValidatorPlugin.WorkflowDefinitionInfo def = new TestDefinition(
                 List.of(
                         new TestNode("A", "task"),
-                        new TestNode("B", "task")),
+                        new TestNode("B", "task"),
+                        new TestNode("C", "task")),
                 List.of(
                         new TestTransition("A", "B"),
-                        new TestTransition("B", "A")));
+                        new TestTransition("B", "C"),
+                        new TestTransition("C", "B")));
 
-        List<WorkflowValidatorPlugin.ValidationError> errors = plugin.validate(def);
-        assertFalse(errors.isEmpty());
-        assertEquals("dag.cycle", errors.get(0).rule());
+        List<WorkflowValidatorPlugin.ValidationError> errors = assertTimeoutPreemptively(
+                Duration.ofSeconds(2),
+                () -> plugin.validate(def));
+        assertTrue(errors.stream().anyMatch(error -> "dag.cycle".equals(error.rule())));
+        assertFalse(errors.stream().anyMatch(error ->
+                "dag.depth-limit".equals(error.rule()) || "dag.width-limit".equals(error.rule())));
     }
 
     @Test
