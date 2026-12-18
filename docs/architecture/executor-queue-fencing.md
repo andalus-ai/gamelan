@@ -213,3 +213,29 @@ contract, and must handle entries claimed by Redis when later validation fails.
 It also does not persist cursors across process restarts. The v2 broker remains
 disabled until those adapter semantics, lease expiry, cancellation, and
 backpressure are implemented and tested against Redis.
+
+
+### Exact recovery-envelope verification
+
+The `grpc-task-stream-recovery-verify.lua` script is the read-only validation
+primitive for a stream entry returned by `XAUTOCLAIM`. Since Redis has already
+transferred the pending-entry-list (PEL) ownership to the recovery consumer,
+validation must compare more than the executor and fencing token. The script
+checks the persisted owner, executor, lease ID, exact decimal fencing-token
+string, task ID, assignment message ID, and separate message-ID index against
+the claimed stream message ID.
+
+The script deliberately does not acknowledge the entry, delete metadata, or
+transfer ownership again. A failed check returns a rejection result and leaves
+the PEL entry and assignment envelope untouched. The adapter must not expose
+that entry to an executor. The recovery cycle must fail closed and retain its
+continuation cursor so the partition can be retried. Because Redis has already
+claimed the PEL entry, the adapter must retain a stable recovery consumer
+identity and retry after the configured idle interval, or route the entry to an
+explicit reconciliation path. It must never silently ACK or delete an entry
+merely because its envelope is missing or stale.
+
+This script is a validation primitive only. It does not yet connect Quarkus
+Redis `XAUTOCLAIM` responses to the partition recovery cycle, and it does not
+activate the v2 broker. That adapter and its end-to-end failure tests remain a
+separate rollout gate.
