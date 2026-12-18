@@ -18,6 +18,7 @@ final class RedisGrpcTaskStreamScripts {
 
     private static final String ASSIGN = load("/redis/grpc-task-stream-assign.lua");
     private static final String VERIFY = load("/redis/grpc-task-stream-verify.lua");
+    private static final String RECOVERY_VERIFY = load("/redis/grpc-task-stream-recovery-verify.lua");
     private static final String ACK = load("/redis/grpc-task-stream-ack.lua");
     private static final String COMPLETE = load("/redis/grpc-task-stream-complete.lua");
 
@@ -75,6 +76,33 @@ final class RedisGrpcTaskStreamScripts {
 
     static String verifyScript() {
         return VERIFY;
+    }
+
+    /**
+     * Validates a message already claimed by XAUTOCLAIM against the complete
+     * persisted assignment envelope. This is read-only: failed validation must
+     * leave the PEL entry and assignment metadata intact for later recovery.
+     */
+    static List<String> recoveryVerifyCommand(
+            RedisGrpcTaskStreamKeyspace keyspace,
+            String executorId,
+            DispatchContext context,
+            String taskId,
+            String claimedMessageId) {
+        Objects.requireNonNull(keyspace, "keyspace cannot be null");
+        requireText(executorId, "executorId");
+        requireText(taskId, "taskId");
+        requireText(claimedMessageId, "claimedMessageId");
+        DispatchContext effective = effectiveContext(context);
+        return List.of(
+                RECOVERY_VERIFY, "3",
+                keyspace.ownerKey(), keyspace.messageKey(), keyspace.assignmentKey(),
+                executorId.trim(), effective.leaseId(),
+                Long.toString(effective.fencingToken()), taskId, claimedMessageId);
+    }
+
+    static String recoveryVerifyScript() {
+        return RECOVERY_VERIFY;
     }
 
     static List<String> acknowledgeCommand(
