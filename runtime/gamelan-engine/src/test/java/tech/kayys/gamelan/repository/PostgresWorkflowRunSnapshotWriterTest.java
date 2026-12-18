@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -84,8 +85,9 @@ class PostgresWorkflowRunSnapshotWriterTest {
 
     @Test
     void updateReturnsStaleWhenTenantRunOrVersionDoesNotMatch() {
-        when(preparedQuery.execute(any(Tuple.class)))
-                .thenReturn(Uni.createFrom().item(rowSetWithRowCount(0)));
+        RowSet<io.vertx.mutiny.sqlclient.Row> noUpdatedRows = rowSetWithRowCount(0);
+        doReturn(Uni.createFrom().item(noUpdatedRows))
+                .when(preparedQuery).execute(any(Tuple.class));
 
         assertEquals(
                 PostgresWorkflowRunSnapshotWriter.SnapshotWriteResult.STALE_OR_MISSING,

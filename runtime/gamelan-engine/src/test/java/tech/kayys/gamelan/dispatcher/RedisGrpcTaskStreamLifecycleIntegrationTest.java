@@ -114,8 +114,8 @@ class RedisGrpcTaskStreamLifecycleIntegrationTest {
         assertEquals(EXECUTOR, redis("GET", keyspace.ownerKey()).trim());
         assertEquals(TOKEN, redis("HGET", keyspace.assignmentKey(), "fencingToken").trim());
         assertEquals("1", redis("XPENDING", keyspace.streamKey(), GROUP).split("\\n")[0]);
-        assertEquals(Double.toString((double) ACKNOWLEDGED_AT),
-                redis("ZSCORE", keyspace.inFlightKey(), TASK_ID).trim());
+        assertEquals((double) ACKNOWLEDGED_AT,
+                Double.parseDouble(redis("ZSCORE", keyspace.inFlightKey(), TASK_ID).trim()));
     }
 
     @Test
@@ -133,7 +133,7 @@ class RedisGrpcTaskStreamLifecycleIntegrationTest {
         // Command builders return [Lua script, numkeys, keys..., argv...].
         // redis-cli requires EVAL before that payload; otherwise it treats the
         // Lua source as a command name and Redis reports an unknown command.
-        if (args.length > 1 && args[0].stripLeading().startsWith("--")) {
+        if (args.length > 1 && (args[0].stripLeading().startsWith("--") || args[0].stripLeading().startsWith("local "))) {
             commandArgs = new String[args.length + 1];
             commandArgs[0] = "EVAL";
             System.arraycopy(args, 0, commandArgs, 1, args.length);

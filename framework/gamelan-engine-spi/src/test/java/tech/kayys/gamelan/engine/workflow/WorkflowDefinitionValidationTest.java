@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
@@ -69,6 +70,27 @@ class WorkflowDefinitionValidationTest {
         assertFalse(dag.validate().isValid());
         assertTrue(dag.validate().errors().contains("DAG workflow contains circular dependencies"));
         assertTrue(flow.validate().isValid());
+    }
+
+    @Test
+    void validate_rejectsDeepDagCyclesWithoutUsingTheJvmCallStack() {
+        int nodeCount = 20_000;
+        java.util.ArrayList<NodeDefinition> nodes = new java.util.ArrayList<>(nodeCount + 1);
+        nodes.add(node("anchor"));
+        for (int i = 0; i < nodeCount; i++) {
+            List<String> dependencies = i == 0
+                    ? List.of("N" + (nodeCount - 1))
+                    : List.of("N" + (i - 1));
+            nodes.add(node("N" + i, dependencies, List.of()));
+        }
+        WorkflowDefinition definition = workflow(WorkflowMode.DAG, nodes, Map.of(), Map.of());
+
+        ValidationResult result = assertTimeoutPreemptively(
+                Duration.ofSeconds(5),
+                definition::validate);
+
+        assertFalse(result.isValid());
+        assertTrue(result.errors().contains("DAG workflow contains circular dependencies"));
     }
 
     @Test
