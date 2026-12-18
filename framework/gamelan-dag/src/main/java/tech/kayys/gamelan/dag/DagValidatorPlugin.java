@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -281,54 +282,66 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
     }
 
     /**
-     * Enhanced cycle detection that returns the actual cycle path for better error reporting
+     * Finds a cycle without recursive calls, so validation remains safe for
+     * workflows whose dependency chains are deeper than the JVM stack.
+     *
+     * The explicit DFS frames preserve the active path needed to report a
+     * closed cycle (the first node is repeated at the end).
      */
     private List<String> findCyclePath(Map<String, Set<String>> adjacency) {
         Set<String> visited = new HashSet<>();
-        Map<String, String> parent = new HashMap<>(); // To track parent of each node in DFS
-        Map<String, Boolean> recStack = new HashMap<>(); // Recursion stack
+        Set<String> active = new HashSet<>();
+        Map<String, Integer> pathIndexes = new HashMap<>();
+        List<String> path = new ArrayList<>();
+        Deque<DfsFrame> stack = new ArrayDeque<>();
 
-        for (String nodeId : adjacency.keySet()) {
-            if (!visited.contains(nodeId)) {
-                List<String> cycle = findCycleDfs(nodeId, adjacency, visited, parent, recStack, new ArrayList<>());
-                if (cycle != null && !cycle.isEmpty()) {
+        for (String startNode : adjacency.keySet()) {
+            if (!visited.add(startNode)) {
+                continue;
+            }
+
+            active.add(startNode);
+            pathIndexes.put(startNode, 0);
+            path.add(startNode);
+            stack.push(new DfsFrame(
+                    startNode,
+                    adjacency.getOrDefault(startNode, Set.of()).iterator()));
+
+            while (!stack.isEmpty()) {
+                DfsFrame frame = stack.peek();
+                if (!frame.neighbors().hasNext()) {
+                    stack.pop();
+                    active.remove(frame.nodeId());
+                    pathIndexes.remove(frame.nodeId());
+                    path.remove(path.size() - 1);
+                    continue;
+                }
+
+                String neighbor = frame.neighbors().next();
+                if (active.contains(neighbor)) {
+                    Integer cycleStart = pathIndexes.get(neighbor);
+                    if (cycleStart == null) {
+                        continue;
+                    }
+                    List<String> cycle = new ArrayList<>(path.subList(cycleStart, path.size()));
+                    cycle.add(neighbor);
                     return cycle;
+                }
+
+                if (visited.add(neighbor)) {
+                    active.add(neighbor);
+                    pathIndexes.put(neighbor, path.size());
+                    path.add(neighbor);
+                    stack.push(new DfsFrame(
+                            neighbor,
+                            adjacency.getOrDefault(neighbor, Set.of()).iterator()));
                 }
             }
         }
         return null;
     }
 
-    private List<String> findCycleDfs(String nodeId, Map<String, Set<String>> adjacency,
-                                      Set<String> visited, Map<String, String> parent,
-                                      Map<String, Boolean> recStack, List<String> path) {
-        visited.add(nodeId);
-        recStack.put(nodeId, true);
-        path.add(nodeId);
-
-        Set<String> neighbors = adjacency.getOrDefault(nodeId, Set.of());
-        for (String neighbor : neighbors) {
-            if (!visited.contains(neighbor)) {
-                parent.put(neighbor, nodeId);
-                List<String> cycle = findCycleDfs(neighbor, adjacency, visited, parent, recStack, path);
-                if (cycle != null) {
-                    return cycle;
-                }
-            } else if (recStack.getOrDefault(neighbor, false)) {
-                // Found a back edge, indicating a cycle
-                List<String> cycle = new ArrayList<>();
-                int idx = path.indexOf(neighbor);
-                if (idx != -1) {
-                    cycle.addAll(path.subList(idx, path.size()));
-                    cycle.add(neighbor); // Complete the cycle
-                }
-                return cycle;
-            }
-        }
-
-        path.remove(path.size() - 1);
-        recStack.put(nodeId, false);
-        return null;
+    private record DfsFrame(String nodeId, Iterator<String> neighbors) {
     }
 
     private boolean isDagValidatorEnabled() {
