@@ -10,7 +10,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import tech.kayys.gamelan.engine.event.EventBus;
 import tech.kayys.gamelan.engine.plugin.PluginEvent;
-import tech.kayys.gamelan.engine.plugin.PluginManager;
+import tech.kayys.gamelan.engine.plugin.PluginHost;
 import tech.kayys.gamelan.engine.plugin.PluginService;
 import tech.kayys.gamelan.engine.plugin.GamelanPlugin;
 
@@ -23,7 +23,7 @@ import tech.kayys.gamelan.engine.plugin.GamelanPlugin;
 public class DefaultPluginService implements PluginService {
 
     @Inject
-    PluginManager pluginManager;
+    PluginHost pluginHost;
 
     @Inject
     DefaultServiceRegistry serviceRegistry;
@@ -33,62 +33,62 @@ public class DefaultPluginService implements PluginService {
 
     @Override
     public Uni<GamelanPlugin> loadPlugin(Path pluginJar) {
-        return pluginManager.loadPlugin(pluginJar);
+        return pluginHost.loadPlugin(pluginJar);
     }
 
     @Override
     public Uni<Void> registerPlugin(GamelanPlugin plugin) {
-        return pluginManager.registerPlugin(plugin);
+        return pluginHost.registerPlugin(plugin);
     }
 
     @Override
     public Uni<Void> startPlugin(String pluginId) {
-        return pluginManager.startPlugin(pluginId);
+        return pluginHost.startPlugin(pluginId);
     }
 
     @Override
     public Uni<Void> stopPlugin(String pluginId) {
-        return pluginManager.stopPlugin(pluginId);
+        return pluginHost.stopPlugin(pluginId);
     }
 
     @Override
     public Uni<Void> unloadPlugin(String pluginId) {
-        return pluginManager.unloadPlugin(pluginId);
+        return pluginHost.unloadPlugin(pluginId);
     }
 
     @Override
     public Uni<GamelanPlugin> reloadPlugin(String pluginId, Path pluginJar) {
-        return pluginManager.reloadPlugin(pluginId, pluginJar);
+        return pluginHost.reloadPlugin(pluginId, pluginJar);
     }
 
     @Override
     public Optional<GamelanPlugin> getPlugin(String pluginId) {
-        return pluginManager.getPlugin(pluginId);
+        return pluginHost.getPlugin(pluginId);
     }
 
     @Override
     public List<GamelanPlugin> getAllPlugins() {
-        return pluginManager.getAllPlugins();
+        return pluginHost.getAllPlugins();
     }
 
     @Override
     public <T extends GamelanPlugin> List<T> getPluginsByType(Class<T> pluginType) {
-        return pluginManager.getPluginsByType(pluginType);
+        return pluginHost.getPluginsByType(pluginType);
     }
 
     @Override
     public Uni<List<GamelanPlugin>> discoverAndLoadPlugins() {
-        return pluginManager.discoverAndLoadPlugins();
+        return pluginHost.discoverAndLoadPlugins();
     }
 
     @Override
     public void setPluginDirectory(String pluginDirectory) {
-        pluginManager.setPluginDirectory(pluginDirectory);
+        pluginHost.setPluginDirectory(pluginDirectory);
     }
 
     @Override
     public void setDataDirectory(String dataDirectory) {
-        pluginManager.setDataDirectory(dataDirectory);
+        pluginHost.setDataDirectory(dataDirectory);
     }
 
     @Override

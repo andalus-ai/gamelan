@@ -4,7 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -53,14 +55,19 @@ class DagValidatorPluginTest {
         WorkflowValidatorPlugin.WorkflowDefinitionInfo def = new TestDefinition(
                 List.of(
                         new TestNode("A", "task"),
-                        new TestNode("B", "task")),
+                        new TestNode("B", "task"),
+                        new TestNode("C", "task")),
                 List.of(
                         new TestTransition("A", "B"),
-                        new TestTransition("B", "A")));
+                        new TestTransition("B", "C"),
+                        new TestTransition("C", "B")));
 
-        List<WorkflowValidatorPlugin.ValidationError> errors = plugin.validate(def);
-        assertFalse(errors.isEmpty());
-        assertEquals("dag.cycle", errors.get(0).rule());
+        List<WorkflowValidatorPlugin.ValidationError> errors = assertTimeoutPreemptively(
+                Duration.ofSeconds(2),
+                () -> plugin.validate(def));
+        assertTrue(errors.stream().anyMatch(error -> "dag.cycle".equals(error.rule())));
+        assertFalse(errors.stream().anyMatch(error ->
+                "dag.depth-limit".equals(error.rule()) || "dag.width-limit".equals(error.rule())));
     }
 
     @Test
@@ -73,7 +80,50 @@ class DagValidatorPluginTest {
                 List.of());
 
         List<WorkflowValidatorPlugin.ValidationError> errors = plugin.validate(def);
-        assertFalse(errors.isEmpty());
+        assertTrue(errors.stream().anyMatch(error -> "dag.orphan".equals(error.rule())));
+    }
+
+    @Test
+    void sharedDescendantsAreReachableFromMultipleRoots() throws Exception {
+        DagValidatorPlugin plugin = new DagValidatorPlugin();
+        plugin.initialize(new TestPluginContext(
+                new TestServiceRegistry(),
+                Map.of(
+                        "gamelan.dag.validator.allowMultipleRoots", "true",
+                        "gamelan.dag.validator.allowOrphanNodes", "true")));
+        WorkflowValidatorPlugin.WorkflowDefinitionInfo def = new TestDefinition(
+                List.of(
+                        new TestNode("A", "task"),
+                        new TestNode("B", "task"),
+                        new TestNode("C", "task")),
+                List.of(
+                        new TestTransition("A", "C"),
+                        new TestTransition("B", "C")));
+
+        List<WorkflowValidatorPlugin.ValidationError> errors = plugin.validate(def);
+
+        assertFalse(errors.stream().anyMatch(error -> "dag.unreachable".equals(error.rule())));
+        plugin.stop();
+    }
+
+    @Test
+    void analyzesMultipleRootsAndSharedDescendantsWithoutDuplicateReachabilityWork() {
+        DagValidatorPlugin plugin = new DagValidatorPlugin();
+        WorkflowValidatorPlugin.WorkflowDefinitionInfo def = new TestDefinition(
+                List.of(
+                        new TestNode("A", "task"),
+                        new TestNode("B", "task"),
+                        new TestNode("C", "task"),
+                        new TestNode("D", "task")),
+                List.of(
+                        new TestTransition("A", "C"),
+                        new TestTransition("B", "C"),
+                        new TestTransition("C", "D")));
+
+        List<WorkflowValidatorPlugin.ValidationError> errors = plugin.validate(def);
+        assertTrue(errors.stream().anyMatch(error -> "dag.multiple-roots".equals(error.rule())));
+        assertFalse(errors.stream().anyMatch(error -> "dag.unreachable".equals(error.rule())));
+        assertFalse(errors.stream().anyMatch(error -> "dag.orphan".equals(error.rule())));
     }
 
     @Test

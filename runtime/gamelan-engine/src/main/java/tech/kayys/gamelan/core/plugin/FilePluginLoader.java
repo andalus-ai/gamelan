@@ -91,7 +91,9 @@ public class FilePluginLoader implements PluginLoader {
                     }
 
                     LOG.info("Loaded plugin: {} v{}", metadata.name(), metadata.version());
-                    plugins.add(new LoadedPlugin(plugin, metadata, classLoader));
+                    // The plugin instance retains its defining classloader. Runtime-managed plugin
+                    // loading uses PluginManager, which separately owns and closes its classloaders.
+                    plugins.add(new LoadedPlugin(plugin, metadata));
                 }
             } catch (Exception e) {
                 String message = "Failed to load plugin from " + jarFile.getName();

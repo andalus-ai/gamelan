@@ -344,3 +344,81 @@ The existing Quarkus standalone and distributed runtimes must continue to compos
 
 - **[implemented, CI pending]** Extracted lease renewal and dispatch timeout into `TaskLeaseRenewalCoordinator`; `TaskWorker` delegates per-delivery dispatch and lease ownership handling. Shutdown preserves the required order: stop consumption, drain accepted work, then stop lease renewal.
 - **[next]** Extract executor selection and dead-letter decision handling into separate runtime collaborators, then introduce a portable worker lifecycle only after the remaining runtime ports and scheduling semantics are explicit.
+
+
+## Agentic-first qualification and cross-project ownership (2026-12-17)
+
+Gamelan remains a general-purpose, semantics-neutral workflow engine. Agentic workloads are the first priority for production qualification, not a new workflow mode or a kernel dependency.
+
+The authoritative responsibility split is recorded in [andalus-integration-boundary.md](architecture/andalus-integration-boundary.md):
+
+- **Andalus** owns agent semantics and agent execution: identity/definitions, reasoning, planning, delegation, model/provider routing, tools, MCP/A2A, memory, conversation context, agent budgets and agent-specific observability.
+- **Gamelan** owns workflow semantics and durable orchestration: workflow definitions and compilation, typed graph ports/bindings, run lifecycle, scheduling/dispatch, workers, persistence/recovery, generic retries/deadlines/cancellation/suspension, joins and bounded dynamic child executions.
+- **Wayang** owns business-facing authoring and composition.
+
+Required roadmap discipline:
+
+1. Keep Andalus independently usable without Gamelan and Gamelan independently usable without Andalus.
+2. Use explicit, versioned executor/invocation adapters; never import agent domain types into Gamelan's portable framework or Gamelan engine types into Andalus's portable framework.
+3. Maintain one authoritative owner for each semantic capability. Similar names are acceptable only when scopes differ and are documented.
+4. Keep agent invocation lifecycle separate from workflow run lifecycle; agent memory separate from workflow execution state; agent reasoning/provenance graphs separate from durable executable workflow graphs.
+5. Do not add an AGENTIC workflow mode. Qualify DAG, FLOW and STATE with agentic workloads instead.
+6. Consolidate existing bridges and duplicate implementations only after repository-wide consumer, persistence, serialization and compatibility mapping.
+
+The next cross-project work is an evidence-based capability inventory, framework dependency-boundary verification, typed graph contract design, agent lifecycle conformance, and adapter contract tests. No consolidation is complete merely because this roadmap records the target.
+
+
+### Cross-project overlap consolidation
+
+The authoritative capability inventory is [Andalus Framework's cross-project consolidation register](https://github.com/andalus-ai/andalus-framework/blob/main/docs/architecture/CROSS_PROJECT_CAPABILITY_CONSOLIDATION.md). Prioritize C0 evidence/consumer mapping, then C1 consolidation of Gamelan's compiler/validator/topology, C2 narrowing of Andalus's general workflow APIs, C3 agent checkpoint/lifecycle consolidation, and C4 cross-project conformance tests. Do not delete public APIs or persisted formats before consumer and migration evidence is complete.
+
+
+### R1 progress — plugin host dependency inversion
+
+- **[implemented, CI pending]** Added the engine-SPI `PluginHost` lifecycle port. `PluginManager` implements it, and `DefaultPluginService` now depends on the port instead of the concrete manager. `PluginService` remains the aggregate API by composing `PluginHost`, `ServiceRegistry`, and `EventBus`.
+- **[next]** Remove the concrete `PluginClassLoader` from `PluginRegistry.LoadedPlugin`, then move filesystem/JAR discovery and CDI lifecycle into a runtime plugin-host module. This first step creates an inversion seam only; it does not yet make plugin hosting framework-neutral.
+
+
+### R1 progress — plugin registry host-neutral state
+
+- **[implemented, CI pending]** `PluginRegistry.LoadedPlugin` no longer stores or exposes `PluginClassLoader`; the plugin host remains responsible for classloader ownership and closing loaders during unload. Registry state is limited to plugin instance, metadata and lifecycle state.
+- **[verify]** Search downstream consumers for direct `LoadedPlugin` constructor and `getClassLoader()` use, and validate plugin JAR load/unload and programmatic registration. This changes the nested runtime type's constructor/accessor surface; do not assume binary compatibility.
+- **[next]** Move `PluginClassLoader` and filesystem discovery into a dedicated host implementation module after package and artifact consumers are mapped.
+
+
+### R1 progress — move concrete plugin hosting out of SPI
+
+- **[implemented, CI pending]** Moved `PluginManager` and `PluginClassLoader` from `gamelan-engine-spi` to `runtime/gamelan-engine`, retaining their package names. CDI lifecycle, filesystem/JAR discovery and classloader ownership now reside in the runtime module; the framework-facing `PluginHost` contract and plain registry remain in SPI.
+- **[compatibility]** Runtime consumers must depend on the runtime artifact to use these concrete classes. Package names are preserved, but the classes are no longer shipped by the engine-SPI artifact; this is a module/artifact compatibility change and needs downstream compile validation.
+- **[remaining]** Replace nested blocking Mutiny waits in discovery with composed asynchronous operations, then extract discovery/classloading behind runtime collaborators. Do not claim plugin hosting is framework-neutral while `PluginHost` still exposes `Uni`.
+
+
+### R1 progress — CDI plugin service composition moved to runtime
+
+- **[implemented, CI pending]** Moved `DefaultPluginService`, `DefaultServiceRegistry`, and `DefaultEventBus` from `gamelan-plugin-spi` to `runtime/gamelan-engine`, preserving package/class names. Runtime CDI now owns service composition; framework SPI retains only `PluginService`, `PluginHost`, `ServiceRegistry`, and `EventBus` contracts.
+- **[compatibility]** Consumers of the concrete implementation classes must include the runtime artifact; package names are preserved, artifact availability is not. Validate CDI discovery and downstream compilation.
+- **[remaining]** Audit other implementation classes still present in plugin SPI. Do not remove CDI from the module dependency until all source consumers are mapped. The aggregate plugin contract still exposes Mutiny and remains a separate async-contract migration.
+
+
+## Cross-project consolidation — source audit update (2026-12-18)
+
+The first implementation pass inspected the current validator/compiler/scheduler path. Record the following status rather than treating the earlier consolidation proposal as a greenfield task:
+
+- `WorkflowDefinition.validate()` already performs mandatory structural validation and DAG cycle detection.
+- Runtime `WorkflowValidator` invokes that structural validation and then optional DAG validator plugins.
+- `DagValidatorPlugin` repeats cycle detection, but also supplies configurable root-count, orphan/connectivity, depth and width policies. These additional policies remain legitimate plugin extension points.
+- `CompiledWorkflowDefinition` already provides the immutable indexed topology and DAG topological order used by runtime planning.
+- `DefaultDagSchedulerService` is already deprecated and its class contract says the runtime hot path uses compiled topology directly.
+
+### Implementation sequence
+
+1. Add conformance tests proving that all supported workflow admission/compile paths execute mandatory structural validation before compilation.
+2. Separate mandatory DAG correctness from optional DAG policy validation. Preserve plugin-specific root/connectivity/depth/width policies.
+3. Remove only the duplicate plugin cycle check after proving no supported standalone plugin path relies on it.
+4. Keep `CompiledWorkflowDefinition` as the single runtime topology representation.
+5. Keep `DefaultDagSchedulerService` out of the runtime hot path. Do not remove the deprecated compatibility SPI until external plugin consumers and release compatibility are mapped.
+6. Verify cache keys include every definition field that affects compiled topology and ensure cached compiled plans remain immutable.
+
+### Verification status
+
+This is an audit/roadmap update only. No Gamelan runtime source or tests were changed in this pass, and no build/test result is claimed. The next code change must be a focused test-first change around validator/compile entry-point conformance, not an immediate deletion of the DAG plugin or compatibility scheduler.

@@ -149,13 +149,13 @@ final class WorkflowRunEntityMapper {
         if (error == null) {
             return null;
         }
-        return new ErrorSnapshot(error.code(), error.message(), error.stackTrace());
+        return new ErrorSnapshot(error.code(), error.message(), error.stackTrace(), error.context());
     }
 
     private static ErrorInfo toErrorInfo(ErrorSnapshot error) {
         if (error == null) {
             return null;
         }
-        return new ErrorInfo(error.code(), error.message(), error.stackTrace(), Map.of());
+        return new ErrorInfo(error.code(), error.message(), error.stackTrace(), error.context());
     }
 }

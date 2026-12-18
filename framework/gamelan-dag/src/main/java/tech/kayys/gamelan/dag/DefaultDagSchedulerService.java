@@ -12,8 +12,12 @@ import tech.kayys.gamelan.engine.node.NodeId;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinition;
 
 /**
- * Default DAG ordering using topological sort.
+ * Legacy compatibility implementation. The runtime now uses the canonical
+ * compiled workflow topology directly and does not invoke this service.
+ *
+ * @deprecated Use the compiled workflow topology produced by the Gamelan engine.
  */
+@Deprecated(since = "0.1.1", forRemoval = false)
 public class DefaultDagSchedulerService implements DagSchedulerService {
 
     @Override

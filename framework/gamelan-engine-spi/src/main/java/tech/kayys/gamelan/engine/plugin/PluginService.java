@@ -9,67 +9,46 @@ import tech.kayys.gamelan.engine.event.EventBus;
 
 /**
  * Unified plugin service that combines all plugin management functionality
- * This provides a single entry point for plugin operations in the engine
+ * with service registration and event publication.
+ *
+ * <p>Lifecycle behavior is defined by {@link PluginHost}; this aggregate
+ * interface retains its existing method declarations for API compatibility.</p>
  */
-public interface PluginService extends ServiceRegistry, EventBus {
+public interface PluginService extends PluginHost, ServiceRegistry, EventBus {
 
-    /**
-     * Load a plugin from a JAR file
-     */
+    @Override
     Uni<GamelanPlugin> loadPlugin(Path pluginJar);
 
-    /**
-     * Register a plugin instance directly (programmatic registration)
-     */
+    @Override
     Uni<Void> registerPlugin(GamelanPlugin plugin);
 
-    /**
-     * Start a plugin
-     */
+    @Override
     Uni<Void> startPlugin(String pluginId);
 
-    /**
-     * Stop a plugin
-     */
+    @Override
     Uni<Void> stopPlugin(String pluginId);
 
-    /**
-     * Unload a plugin
-     */
+    @Override
     Uni<Void> unloadPlugin(String pluginId);
 
-    /**
-     * Reload a plugin (hot-reload)
-     */
+    @Override
     Uni<GamelanPlugin> reloadPlugin(String pluginId, Path pluginJar);
 
-    /**
-     * Get a plugin by ID
-     */
+    @Override
     Optional<GamelanPlugin> getPlugin(String pluginId);
 
-    /**
-     * Get all loaded plugins
-     */
+    @Override
     List<GamelanPlugin> getAllPlugins();
 
-    /**
-     * Get plugins by type
-     */
+    @Override
     <T extends GamelanPlugin> List<T> getPluginsByType(Class<T> pluginType);
 
-    /**
-     * Discover and load all plugins from the plugin directory
-     */
+    @Override
     Uni<List<GamelanPlugin>> discoverAndLoadPlugins();
 
-    /**
-     * Set the plugin directory
-     */
+    @Override
     void setPluginDirectory(String pluginDirectory);
 
-    /**
-     * Set the data directory
-     */
+    @Override
     void setDataDirectory(String dataDirectory);
 }

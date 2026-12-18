@@ -32,7 +32,7 @@ import tech.kayys.gamelan.engine.executor.ExecutorSelectionRejectionReasons;
 import tech.kayys.gamelan.engine.node.NodeId;
 import tech.kayys.gamelan.registry.metrics.RegistryMetricsService;
 import tech.kayys.gamelan.registry.persistence.ExecutorRepository;
-import tech.kayys.gamelan.engine.plugin.PluginManager;
+import tech.kayys.gamelan.engine.plugin.PluginHost;
 import tech.kayys.gamelan.plugin.discovery.ServiceDiscoveryPlugin;
 
 /**
@@ -93,7 +93,7 @@ public class ExecutorRegistry implements ExecutorRegistryService {
     RegistryMetricsService metricsService;
 
     @Inject
-    PluginManager pluginManager;
+    PluginHost pluginManager;
 
     public ExecutorRegistry() {
         registerSelectionStrategy(roundRobinStrategy);

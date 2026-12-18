@@ -54,6 +54,11 @@ jobs:
         git diff --exit-code docs/error-codes.md
 
     - name: Run tests
+      # GitHub-hosted runners are disposable. Test resources stop their own
+      # containers, so Ryuk is unnecessary and otherwise adds a Docker Hub
+      # image pull dependency that can fail on unauthenticated CI runners.
+      env:
+        TESTCONTAINERS_RYUK_DISABLED: "true"
       run: mvn -B test
 
     - name: Run CLI module tests specifically

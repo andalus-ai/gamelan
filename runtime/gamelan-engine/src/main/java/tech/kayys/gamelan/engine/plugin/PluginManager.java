@@ -27,7 +27,7 @@ import tech.kayys.gamelan.engine.plugin.impl.DefaultPluginContext;
  * Central plugin manager for loading, managing, and unloading plugins
  */
 @ApplicationScoped
-public class PluginManager {
+public class PluginManager implements PluginHost {
 
     private static final Logger LOG = LoggerFactory.getLogger(PluginManager.class);
 
@@ -95,7 +95,7 @@ public class PluginManager {
 
                 // Register plugin
                 PluginRegistry.LoadedPlugin loadedPlugin = new PluginRegistry.LoadedPlugin(
-                        plugin, metadata, classLoader);
+                        plugin, metadata);
                 loadedPlugin.setState(PluginRegistry.PluginState.INITIALIZED);
                 registry.register(loadedPlugin);
                 classLoaders.put(metadata.id(), classLoader);
@@ -145,7 +145,7 @@ public class PluginManager {
 
                 // Register plugin
                 PluginRegistry.LoadedPlugin loadedPlugin = new PluginRegistry.LoadedPlugin(
-                        plugin, metadata, null); // No dedicated classloader for programmatic plugins
+                        plugin, metadata);
                 loadedPlugin.setState(PluginRegistry.PluginState.INITIALIZED);
                 registry.register(loadedPlugin);
 

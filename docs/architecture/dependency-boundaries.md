@@ -32,14 +32,15 @@ adding an exclusion.
 
 ## Known baseline at introduction
 
-The repository dependency declarations show at least these known violations:
+The following is the verified declaration-level baseline on `main` as of 2026-12-17. It supersedes the earlier baseline table and must not be confused with the intended target boundary:
 
-| Module | Dependency family | Intended follow-up |
+| Module | Current direct dependency evidence | Required follow-up |
 |---|---|---|
-| `gamelan-engine-core` | Quarkus Arc and Quarkus Vert.x | Remaining execution and integration classes still require extraction; CDI startup, engine-context assembly, plugin configuration/registry producers, filesystem plugin loading, and the Vert.x WebClient producer have been relocated to `runtime/gamelan-engine` |
-| `gamelan-engine-core` | MicroProfile Config | The MicroProfile-backed `Configuration` adapter and CDI-bound `PluginConfig` have been relocated to `runtime/gamelan-engine`; the portable `Configuration` contract remains in the framework |
-| `gamelan-engine-spi` | CDI API and Jakarta Inject | Remove container annotations from portable SPI or isolate optional integration API |
-| `gamelan-engine-spi` | MicroProfile OpenAPI | Move API documentation annotations to runtime/resource adapters |
+| `gamelan-engine-core` | CDI API, MicroProfile Config API, Mutiny and SLF4J in Maven and Gradle declarations. Quarkus JUnit artifacts are test-scoped. No direct Quarkus Arc or Quarkus Vert.x dependency appears in the current production dependency blocks. | Remove remaining CDI and MicroProfile Config use from the portable core; keep host integration in runtime adapters. Inspect resolved graphs before claiming the transitive boundary is clean. |
+| `gamelan-engine-spi` | Maven declares Mutiny, SLF4J, CDI, Inject, Jackson annotations, Jakarta Validation and MicroProfile OpenAPI. Gradle additionally declares MicroProfile Config, Jackson Databind and Jackson JSR-310. | Complete source/public-signature inventory, reconcile Maven/Gradle publication surfaces, then move hosting, validation, serialization and API-documentation concerns behind adapters where compatibility permits. |
+| `gamelan-plugin-spi` | Maven and Gradle both declare CDI, Mutiny, SLF4J, MicroProfile JWT and SmallRye Mutiny Vert.x WebClient (along with the engine SPI). | Determine whether transport/client dependencies belong in this SPI at all; separate portable plugin contracts from HTTP/client implementations. |
+
+These are direct declaration findings only. They do not prove that the resolved compile/runtime graphs are free of forbidden transitive dependencies, nor do they constitute an exhaustive production-source import inventory. See [framework-decoupling-audit.md](framework-decoupling-audit.md) for the detailed snapshot and explicit evidence limits.
 
 The guard also detects transitive violations, so a portable module cannot hide a forbidden
 dependency behind another framework module.
