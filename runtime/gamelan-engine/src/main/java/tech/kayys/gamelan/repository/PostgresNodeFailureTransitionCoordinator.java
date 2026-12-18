@@ -75,7 +75,11 @@ class PostgresNodeFailureTransitionCoordinator {
                     Row runRow = first(rows).orElseThrow(() ->
                             new IllegalStateException("Workflow run does not exist for supplied tenant"));
                     Long version = runRow.getLong("version");
-                    long currentVersion = version != null ? version : 0L;
+                    if (version == null) {
+                        return Uni.createFrom().failure(new IllegalStateException(
+                                "Persisted workflow run has no optimistic version"));
+                    }
+                    long currentVersion = version;
 
                     return operationLedger.find(connection, key)
                             .flatMap(existing -> {
@@ -192,10 +196,12 @@ class PostgresNodeFailureTransitionCoordinator {
                 || !key.tenantId().equals(command.wakeupEvent().tenantId())) {
             throw new IllegalArgumentException("Operation identity and wake-up tenant/run must match");
         }
-        if (!key.runId().equals(command.events().isEmpty()
-                ? key.runId()
-                : command.events().getFirst().runId().value())) {
-            throw new IllegalArgumentException("Execution events must belong to the operation run");
+        if (command.snapshot().getVersion() == null
+                || command.snapshot().getVersion() != command.expectedVersion()) {
+            throw new IllegalArgumentException("Snapshot version must equal expectedVersion");
+        }
+        if (command.events().stream().anyMatch(event -> !key.runId().equals(event.runId().value()))) {
+            throw new IllegalArgumentException("All execution events must belong to the operation run");
         }
     }
 
