@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 
 import tech.kayys.gamelan.engine.execution.ExecutionPlan;
 import tech.kayys.gamelan.engine.error.ErrorInfo;
+import tech.kayys.gamelan.engine.error.GamelanException;
 import tech.kayys.gamelan.engine.node.NodeDefinition;
 import tech.kayys.gamelan.engine.node.NodeId;
 import tech.kayys.gamelan.engine.node.NodeType;
@@ -184,17 +185,18 @@ public class WorkflowExecutionEngineTest {
     }
 
     @Test
-    void planNextExecution_whenPlanningValidationDisabled_allowsLegacyInvalidDefinitionToReportStuck() throws Exception {
+    void planNextExecution_whenPlanningValidationDisabled_stillRejectsInvalidDefinitionDuringCompilation() throws Exception {
         engine.planningValidationEnabled = false;
         NodeDefinition node1 = createNode("node1", List.of(NodeId.of("nonexistent")));
         WorkflowDefinition definition = createWorkflow("wf-legacy-invalid", List.of(node1));
         WorkflowRun run = runningRunWithoutNodeExecutionsForDefinitionId(definition.id().value());
 
-        ExecutionPlan plan = plan(run, definition);
+        GamelanException error = assertThrows(
+                GamelanException.class,
+                () -> engine.planNextExecution(run, definition).await().indefinitely());
 
-        assertTrue(plan.readyNodes().isEmpty());
-        assertFalse(plan.isComplete());
-        assertTrue(plan.isStuck());
+        assertTrue(error.getMessage().contains("Workflow compilation rejected invalid definition"));
+        assertTrue(error.getMessage().contains("references unknown dependency"));
     }
 
     @Test
