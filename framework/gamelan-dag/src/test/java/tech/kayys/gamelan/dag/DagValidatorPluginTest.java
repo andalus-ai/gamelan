@@ -71,6 +71,36 @@ class DagValidatorPluginTest {
     }
 
     @Test
+    void detectsDeepCycleWithoutUsingTheJvmCallStack() {
+        int nodeCount = 20_000;
+        List<WorkflowValidatorPlugin.NodeDefinitionInfo> nodes = new java.util.ArrayList<>(nodeCount);
+        List<WorkflowValidatorPlugin.TransitionInfo> transitions = new java.util.ArrayList<>(nodeCount);
+        for (int i = 0; i < nodeCount; i++) {
+            nodes.add(new TestNode("N" + i, "task"));
+            if (i > 0) {
+                transitions.add(new TestTransition("N" + (i - 1), "N" + i));
+            }
+        }
+        // Close a back edge in the middle of the long dependency chain.
+        transitions.add(new TestTransition("N" + (nodeCount - 1), "N" + (nodeCount / 2)));
+
+        WorkflowValidatorPlugin.WorkflowDefinitionInfo definition =
+                new TestDefinition(nodes, transitions);
+        DagValidatorPlugin plugin = new DagValidatorPlugin();
+
+        List<WorkflowValidatorPlugin.ValidationError> errors = assertTimeoutPreemptively(
+                Duration.ofSeconds(5),
+                () -> plugin.validate(definition));
+
+        WorkflowValidatorPlugin.ValidationError cycle = errors.stream()
+                .filter(error -> "dag.cycle".equals(error.rule()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("Expected a cycle validation error"));
+        assertTrue(cycle.message().contains("N" + (nodeCount / 2)));
+        assertTrue(cycle.message().contains("N" + (nodeCount - 1)));
+    }
+
+    @Test
     void detectsOrphan() {
         DagValidatorPlugin plugin = new DagValidatorPlugin();
         WorkflowValidatorPlugin.WorkflowDefinitionInfo def = new TestDefinition(
