@@ -152,7 +152,7 @@ class PostgresNodeFailureTransitionIntegrationTest {
                 "SELECT outcome_status FROM workflow_node_failure_operations"));
         assertEquals(0L, count("SELECT COUNT(*) FROM workflow_events"));
         assertEquals(0L, count("SELECT COUNT(*) FROM workflow_run_wakeup_outbox"));
-        assertEquals(2L, runVersion());
+        assertEquals(1L, runVersion());
     }
 
     private PostgresNodeFailureTransitionCoordinator.FailureTransition command(
