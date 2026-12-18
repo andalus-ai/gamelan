@@ -6,6 +6,7 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.time.Instant;
+import java.time.DateTimeException;
 import java.util.Base64;
 import java.util.Objects;
 
@@ -78,7 +79,7 @@ final class WorkflowRunCursorCodec {
                 }
                 return new WorkflowRunQueryCursor(createdAt, runId);
             }
-        } catch (IllegalArgumentException | IOException exception) {
+        } catch (IllegalArgumentException | IOException | DateTimeException exception) {
             throw new BadRequestException("Malformed workflow-run cursor", exception);
         }
     }
