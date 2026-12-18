@@ -82,7 +82,8 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
 
         // Detect cycles and capture the diagnostic path in a single DFS traversal.
         List<String> cyclePath = findCyclePath(adjacency);
-        if (cyclePath != null) {
+        boolean cyclic = cyclePath != null;
+        if (cyclic) {
             errors.add(error(
                     "dag.cycle",
                     "Cycle detected: " + String.join(" -> ", cyclePath),
@@ -110,8 +111,11 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
         // Additional validations for DAG completeness
         errors.addAll(validateNodeConnectivity(adjacency, definition.nodes()));
 
-        // Validate depth and width constraints if configured
-        errors.addAll(validateSizeConstraints(adjacency, definition.nodes()));
+        // Depth and width are DAG metrics. Do not run their longest-path traversals
+        // when a cycle exists: level updates would otherwise continue indefinitely.
+        if (!cyclic) {
+            errors.addAll(validateSizeConstraints(adjacency, definition.nodes()));
+        }
 
         return errors;
     }
