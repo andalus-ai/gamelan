@@ -145,11 +145,11 @@ public class WorkflowRunResource {
                 : null;
         WorkflowRunQueryCursor cursor = cursorToken == null || cursorToken.isBlank()
                 ? null
-                : WorkflowRunCursorCodec.decode(cursorToken, wfDefId, status);
+                : tech.kayys.gamelan.engine.repository.WorkflowRunQueryCursorCodec.decode(cursorToken, wfDefId, status);
         return runManager.queryRuns(tenant(), wfDefId, status, cursor, size)
                 .map(page -> new WorkflowRunCursorPageResponse(
                         page.runs().stream().map(responseMapper::toResponse).toList(),
-                        page.hasMore() ? WorkflowRunCursorCodec.encode(page.nextCursor(), wfDefId, status) : null,
+                        page.hasMore() ? tech.kayys.gamelan.engine.repository.WorkflowRunQueryCursorCodec.encode(page.nextCursor(), wfDefId, status) : null,
                         page.hasMore()));
     }
 
