@@ -16,6 +16,8 @@ import tech.kayys.gamelan.engine.signal.Signal;
 import tech.kayys.gamelan.engine.tenant.TenantId;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinitionId;
 import tech.kayys.gamelan.engine.workflow.WorkflowRunId;
+import tech.kayys.gamelan.engine.repository.WorkflowRunQueryCursor;
+import tech.kayys.gamelan.engine.repository.WorkflowRunQueryCursorCodec;
 import tech.kayys.gamelan.engine.error.ErrorCode;
 import tech.kayys.gamelan.engine.error.GamelanException;
 import tech.kayys.gamelan.grpc.GrpcMapper;
@@ -234,6 +236,44 @@ public class WorkflowServiceImpl implements WorkflowService {
 
                                         runs.forEach(run -> builder.addRuns(mapper.toProtoRunResponse(run)));
 
+                                        return builder.build();
+                                })
+                                .onFailure().transform(this::mapException);
+        }
+
+        // ==================== CURSOR QUERY RUNS ====================
+
+        @Authenticated
+
+        @Override
+        public Uni<QueryRunsCursorResponse> queryRunsCursor(QueryRunsCursorRequest request) {
+                LOG.debug("gRPC: Querying runs with cursor");
+
+                TenantId tenantId = tenant();
+                WorkflowDefinitionId definitionId = !request.getWorkflowDefinitionId().isBlank()
+                                ? WorkflowDefinitionId.of(request.getWorkflowDefinitionId().trim())
+                                : null;
+                tech.kayys.gamelan.engine.run.RunStatus status = !request.getStatus().isBlank()
+                                ? tech.kayys.gamelan.engine.run.RunStatus.valueOf(request.getStatus().trim())
+                                : null;
+                WorkflowRunQueryCursor cursor = !request.getCursor().isBlank()
+                                ? WorkflowRunQueryCursorCodec.decode(request.getCursor(), definitionId, status)
+                                : null;
+
+                return runManager.queryRuns(
+                                tenantId,
+                                definitionId,
+                                status,
+                                cursor,
+                                request.getSize())
+                                .map(page -> {
+                                        QueryRunsCursorResponse.Builder builder = QueryRunsCursorResponse.newBuilder()
+                                                        .setHasMore(page.hasMore());
+                                        page.runs().forEach(run -> builder.addRuns(mapper.toProtoRunResponse(run)));
+                                        if (page.hasMore()) {
+                                                builder.setNextCursor(WorkflowRunQueryCursorCodec.encode(
+                                                                page.nextCursor(), definitionId, status));
+                                        }
                                         return builder.build();
                                 })
                                 .onFailure().transform(this::mapException);
