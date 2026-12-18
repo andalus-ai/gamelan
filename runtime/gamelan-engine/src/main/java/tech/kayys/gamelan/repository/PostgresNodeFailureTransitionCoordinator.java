@@ -205,7 +205,9 @@ class PostgresNodeFailureTransitionCoordinator {
         }
         var nodeExecutions = command.snapshot().getNodeExecutions();
         var nodeExecution = nodeExecutions != null ? nodeExecutions.get(command.operationRequest().nodeId()) : null;
-        if (nodeExecution == null || nodeExecution.attempt() != command.operationRequest().attempt()) {
+        if (nodeExecution == null
+                || !command.operationRequest().nodeId().equals(nodeExecution.nodeId())
+                || nodeExecution.attempt() != command.operationRequest().attempt()) {
             throw new IllegalArgumentException("Snapshot must contain the requested node at the requested attempt");
         }
     }
