@@ -178,7 +178,7 @@ class PostgresNodeFailureTransitionCoordinator {
         return iterator.hasNext() ? Optional.of(iterator.next()) : Optional.empty();
     }
 
-    private static void validate(FailureTransition command) {
+    static void validate(FailureTransition command) {
         Objects.requireNonNull(command, "command");
         Objects.requireNonNull(command.operationRequest(), "operationRequest");
         Objects.requireNonNull(command.snapshot(), "snapshot");
