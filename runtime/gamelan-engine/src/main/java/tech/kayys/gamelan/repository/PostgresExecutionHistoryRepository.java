@@ -38,7 +38,6 @@ import tech.kayys.gamelan.engine.tenant.TenantId;
 import tech.kayys.gamelan.engine.workflow.WorkflowRunId;
 
 @ApplicationScoped
-@jakarta.enterprise.inject.Alternative
 @IfBuildProperty(name = "quarkus.datasource.db-kind", stringValue = "postgresql")
 @IfBuildProperty(name = "gamelan.workflow.persistence.store", stringValue = "postgres", enableIfMissing = true)
 public class PostgresExecutionHistoryRepository implements ExecutionHistoryRepository {
