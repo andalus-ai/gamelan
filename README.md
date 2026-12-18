@@ -1,152 +1,75 @@
-SILAT WORKFLOW ENGINE - PROJECT STRUCTURE
-  =========================================
+# Gamelan
 
-  Module Architecture:
+**Gamelan is a generic, embeddable and distributed workflow execution engine.**
 
-  silat-parent/
-  ├── silat-core/                    # Core workflow engine
-  │   ├── domain/                    # Domain models & aggregates
-  │   ├── engine/                    # Workflow execution engine
-  │   ├── state/                     # State management
-  │   ├── persistence/               # Event sourcing & snapshots
-  │   └── scheduler/                 # Task scheduling
-  │
-  ├── silat-api/                     # REST API layer
-  │   ├── resources/                 # JAX-RS endpoints
-  │   ├── dto/                       # API data transfer objects
-  │   └── validation/                # Request validation
-  │
-  ├── silat-grpc/                    # gRPC service layer
-  │   ├── proto/                     # Protocol buffer definitions
-  │   ├── services/                  # gRPC service implementations
-  │   └── interceptors/              # gRPC interceptors
-  │
-  ├── silat-kafka/                   # Kafka integration
-  │   ├── producers/                 # Event producers
-  │   ├── consumers/                 # Event consumers
-  │   └── serdes/                    # Custom serializers
-  │
-  ├── silat-client-sdk/              # Client SDK
-  │   ├── rest/                      # REST client
-  │   ├── grpc/                      # gRPC client
-  │   └── builder/                   # Fluent API builders
-  │
-  ├── silat-executor-sdk/            # Executor SDK
-  │   ├── executor/                  # Executor base classes
-  │   ├── grpc/                      # gRPC executor transport
-  │   ├── kafka/                     # Kafka executor transport
-  │   └── annotations/               # Executor annotations
-  │
-  ├── silat-registry/                # Service registry & discovery
-  │   ├── consul/                    # Consul integration
-  │   ├── kubernetes/                # K8s service discovery
-  │   └── static/                    # Static configuration
-  │
-  ├── silat-cli/                     # Command-line interface
-  │   ├── commands/                  # CLI command implementations
-  │   └── client/                    # gRPC client utilities
-  │
-  └── silat-integration-tests/       # End-to-end tests
+It provides workflow execution, lifecycle management, scheduling, persistence contracts, recovery, executor coordination, and extension points. It is designed to be embedded in an ordinary JVM application or deployed as a standalone or distributed runtime.
 
-  Technology Stack:
-  - Quarkus 3.x (Reactive & Imperative)
-  - Hibernate Reactive with Panache
-  - SmallRye Mutiny (Reactive programming)
-  - PostgreSQL (Primary data store)
-  - Redis (Distributed locking & caching)
-  - Kafka (Event streaming)
-  - gRPC (High-performance RPC)
-  - Consul/K8s (Service discovery)
-  - OpenTelemetry (Observability)
+Gamelan is independent of any workflow designer, agent framework, or business application platform.
 
-  Usage
-  =====
+## Runtime modes
 
-  CLI Usage
-  ---------
+| Mode | Description | Quarkus required? |
+|---|---|---|
+| Embedded library | Run the engine inside the host JVM; host controls lifecycle and adapters | No |
+| Standalone runtime | Deploy one Gamelan service with optional API and persistence integrations | Quarkus production runtime |
+| Distributed runtime | Scale coordinators and executor workers independently using shared durable state and transport | Quarkus production runtime |
 
-  The Silat CLI provides command-line access to the workflow engine via gRPC. Install and run the CLI as follows:
+All modes share the same engine core and workflow semantics. Embedded mode must not require a network listener, Kafka, Redis, Consul, or gRPC. Durable recovery requires a durable persistence adapter; in-memory mode is intentionally ephemeral.
 
-  ```bash
-  # Build the CLI module
-  mvn clean install -pl silat-cli
+## Architecture
 
-  # Run the CLI
-  java -jar silat-cli/target/silat-cli-*.jar [OPTIONS] [COMMAND] [SUBCOMMAND] [ARGS]
+```mermaid
+flowchart TB
+  subgraph framework["Portable framework — no Quarkus runtime"]
+    spi["Engine SPI / domain"]
+    core["Execution core / DAG"]
+    plugins["Plugin and executor SPI"]
+    spi --> core
+    spi --> plugins
+  end
+  subgraph adapters["Optional adapters"]
+    persistence["Persistence"]
+    transport["gRPC / Kafka / HTTP"]
+    discovery["Service discovery"]
+  end
+  subgraph modes["Hosting modes"]
+    embedded["Embedded JVM"]
+    standalone["Quarkus standalone"]
+    distributed["Quarkus distributed"]
+  end
+  framework --> adapters
+  framework --> modes
+  adapters --> modes
+```
 
-  # Show help
-  silat --help
-  ```
+## Repository structure
 
-  ### Workflow Definition Management
+- framework/ — portable workflow model, engine SPI, execution core, DAG, plugin SPI, and local SDK primitives.
+- runtime/ — Quarkus runtime hosting, persistence, executor registry, protocols, and optional infrastructure integrations.
+- sdk/ — local and remote client/executor SDKs.
+- examples/ — usage examples and integration tests.
 
-  ```bash
-  # Create a workflow definition
-  silat definitions create -t tenant1 -n "My Workflow" -v "1.0" -d "Description" workflow.json
+## Architectural rules
 
-  # Get a workflow definition
-  silat definitions get -t tenant1 -s localhost:9090 def123
+- The framework must work without Quarkus on the runtime classpath.
+- Quarkus is an integration and production-hosting choice, not the engine's programming model.
+- Persistence, scheduling, executor discovery, transports, and telemetry are replaceable adapters.
+- Distributed delivery is treated as at-least-once; use idempotency, leases/fencing tokens, and compensation to handle retries and crashes.
+- Do not promise exactly-once execution of arbitrary external side effects.
 
-  # List workflow definitions
-  silat definitions list -t tenant1 --active-only
+See [Runtime modes and framework boundary](docs/architecture/runtime-modes.md) and [AGENTS.md](AGENTS.md).
 
-  # Update a workflow definition
-  silat definitions update -t tenant1 def123 -d "New description" --active true
+See the [roadmap](docs/ROADMAP.md) for what is planned for the embedded, standalone and distributed modes.
 
-  # Delete a workflow definition
-  silat definitions delete -t tenant1 def123
-  ```
+## Build
 
-  ### Workflow Run Management
+The project targets Java 25. Quarkus 4 requires Java 21 or newer; Java 25 is the selected compiler target.
 
-  ```bash
-  # Create a workflow run
-  silat runs create -t tenant1 -d workflow123 -i '{"input": "value"}'
+- Maven: ./mvnw -DskipTests=false test
+- Gradle: ./gradlew test
 
-  # Get a workflow run
-  silat runs get -t tenant1 run123
+Run the relevant framework, standalone, and distributed module checks separately during migration. The commands above are entry points, not a claim that all optional modules currently pass.
 
-  # Start a workflow run
-  silat runs start -t tenant1 run123
+## Quarkus migration
 
-  # Suspend a workflow run
-  silat runs suspend -t tenant1 run123 -r "Maintenance"
-
-  # Resume a workflow run
-  silat runs resume -t tenant1 run123
-
-  # Cancel a workflow run
-  silat runs cancel -t tenant1 run123 -r "Cancelled by admin"
-
-  # Send a signal to a workflow run
-  silat runs signal run123 signalName -p '{"data": "value"}'
-
-  # List workflow runs
-  silat runs list -t tenant1 -d workflow123 -s RUNNING
-  ```
-
-  ### Executor Management
-
-  ```bash
-  # Register an executor
-  silat executors register executor123 -t http-executor -c GRPC -e "http://executor:8080" --max-concurrent 20
-
-  # Unregister an executor
-  silat executors unregister executor123
-
-  # Send heartbeat from executor
-  silat executors heartbeat executor123
-  ```
-
-  Global Options
-  --------------
-  - `-s, --server`: gRPC server address (host:port), default: localhost:9090
-  - `-h, --help`: Show help information
-  - `-V, --version`: Show version information
-
-  Common Use Cases
-  ----------------
-  1. **Deploy a new workflow**: Use `silat definitions create` to register a new workflow definition
-  2. **Execute a workflow**: Use `silat runs create` followed by `silat runs start` to execute a workflow
-  3. **Monitor workflow execution**: Use `silat runs get` to check the status of a running workflow
-  4. **Manage executors**: Use the executors commands to register and manage workflow executors
+The Quarkus 4.0.1 platform version is centrally aligned in Maven and Gradle for the migration branch. See the [Quarkus 4 migration guide](https://github.com/quarkusio/quarkus/wiki/Migration-Guide-4.0).

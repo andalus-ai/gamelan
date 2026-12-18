@@ -1,0 +1,8 @@
+target/
+*.md
+.git/
+.gitignore
+README.md
+Dockerfile
+.dockerignore
+!src/main/resources/application.properties

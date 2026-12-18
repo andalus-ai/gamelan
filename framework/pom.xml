@@ -1,0 +1,77 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>tech.kayys.gamelan</groupId>
+        <artifactId>gamelan-parent</artifactId>
+        <version>0.1.1</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>gamelan-framework-parent</artifactId>
+    <packaging>pom</packaging>
+    <name>Gamelan Framework Parent</name>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>${quarkus.platform.group-id}</groupId>
+                <artifactId>${quarkus.platform.artifact-id}</artifactId>
+                <version>${quarkus.platform.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <build>
+        <plugins>
+            <!-- Transitional guard: report current violations without breaking builds. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <version>3.5.0</version>
+                <executions>
+                    <execution>
+                        <id>report-portable-framework-dependency-boundary</id>
+                        <phase>validate</phase>
+                        <goals><goal>enforce</goal></goals>
+                        <configuration>
+                            <fail>false</fail>
+                            <rules>
+                                <bannedDependencies>
+                                    <searchTransitive>true</searchTransitive>
+                                    <!-- BannedDependencies has no ignoredScopes option. -->
+                                    <excludes>
+                                        <exclude>*:*:*:*:test</exclude>
+                                        <exclude>io.quarkus:*</exclude>
+                                        <exclude>io.vertx:*</exclude>
+                                        <exclude>jakarta.enterprise:*</exclude>
+                                        <exclude>jakarta.inject:*</exclude>
+                                        <exclude>org.eclipse.microprofile.config:*</exclude>
+                                        <exclude>org.eclipse.microprofile.openapi:*</exclude>
+                                        <exclude>org.eclipse.microprofile.reactive.messaging:*</exclude>
+                                    </excludes>
+                                    <message>
+                                        Portable framework modules must not depend on Quarkus,
+                                        Vert.x, CDI, or MicroProfile runtime APIs. See
+                                        docs/architecture/dependency-boundaries.md.
+                                    </message>
+                                </bannedDependencies>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
+    <modules>
+        <module>gamelan-engine-spi</module>
+        <module>gamelan-plugin-spi</module>
+        <module>gamelan-engine-core</module>
+        <module>gamelan-sdk-client-core</module>
+        <module>gamelan-sdk-executor-core</module>
+        <module>gamelan-dag</module>
+    </modules>
+</project>
