@@ -96,8 +96,8 @@ class PostgresNodeFailureTransitionCoordinator {
     }
 
     private Uni<FailureTransitionResult> duplicateOrConflict(
-            OperationRequest request,
-            StoredOperation stored) {
+            PostgresNodeFailureOperationLedger.OperationRequest request,
+            PostgresNodeFailureOperationLedger.StoredOperation stored) {
         if (operationLedger.compare(request, stored)
                 == PostgresNodeFailureOperationLedger.StoredOperationComparison.KEY_REUSE_CONFLICT) {
             return Uni.createFrom().failure(new IdempotencyKeyReuseException(
@@ -109,7 +109,7 @@ class PostgresNodeFailureTransitionCoordinator {
 
     private Uni<FailureTransitionResult> persistStale(
             SqlClient client,
-            OperationRequest request,
+            PostgresNodeFailureOperationLedger.OperationRequest request,
             long expectedVersion,
             long currentVersion) {
         Map<String, Object> outcome = Map.of(
@@ -136,7 +136,7 @@ class PostgresNodeFailureTransitionCoordinator {
     private Uni<FailureTransitionResult> persistApplied(
             SqlClient client,
             FailureTransition command,
-            OperationRequest request,
+            PostgresNodeFailureOperationLedger.OperationRequest request,
             WorkflowRunId runId,
             TenantId tenantId) {
         Map<String, Object> outcome = Map.of(
@@ -206,7 +206,7 @@ class PostgresNodeFailureTransitionCoordinator {
     }
 
     record FailureTransition(
-            OperationRequest operationRequest,
+            PostgresNodeFailureOperationLedger.OperationRequest operationRequest,
             WorkflowRunEntity snapshot,
             long expectedVersion,
             List<ExecutionEvent> events,
