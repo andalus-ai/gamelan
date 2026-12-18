@@ -8,6 +8,8 @@ import tech.kayys.gamelan.engine.execution.ExecutionHistory;
 import tech.kayys.gamelan.engine.execution.ExecutionToken;
 import tech.kayys.gamelan.engine.node.NodeDispatchReservation;
 import tech.kayys.gamelan.engine.repository.DueNodeWait;
+import tech.kayys.gamelan.engine.repository.WorkflowRunQueryCursor;
+import tech.kayys.gamelan.engine.repository.WorkflowRunQueryPage;
 import tech.kayys.gamelan.engine.node.NodeExecutionResult;
 import tech.kayys.gamelan.engine.node.NodeId;
 import tech.kayys.gamelan.engine.node.NodeResultHandlingOutcome;
@@ -185,6 +187,21 @@ public interface WorkflowRunManager {
                         RunStatus status,
                         int page,
                         int size);
+
+        /**
+         * Keyset-based user-facing run query. Implementations must preserve the
+         * same tenant and filter scope on every page; unsupported managers must
+         * fail explicitly rather than silently returning an offset page.
+         */
+        default Uni<WorkflowRunQueryPage> queryRuns(
+                        TenantId tenantId,
+                        WorkflowDefinitionId definitionId,
+                        RunStatus status,
+                        WorkflowRunQueryCursor cursor,
+                        int size) {
+                return Uni.createFrom().failure(new UnsupportedOperationException(
+                                "Cursor-based workflow-run queries are not supported"));
+        }
 
         Uni<Long> getActiveRunsCount(TenantId tenantId);
 

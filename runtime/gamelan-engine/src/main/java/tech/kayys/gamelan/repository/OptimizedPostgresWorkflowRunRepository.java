@@ -37,6 +37,8 @@ import tech.kayys.gamelan.engine.repository.DueNodeWaitPage;
 import tech.kayys.gamelan.engine.repository.GlobalDueNodeWaitCursor;
 import tech.kayys.gamelan.engine.repository.GlobalDueNodeWaitPage;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRepository;
+import tech.kayys.gamelan.engine.repository.WorkflowRunQueryCursor;
+import tech.kayys.gamelan.engine.repository.WorkflowRunQueryPage;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRecoveryCursor;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRecoveryPage;
 import tech.kayys.gamelan.engine.run.RunStatus;
@@ -328,6 +330,56 @@ public class OptimizedPostgresWorkflowRunRepository implements WorkflowRunReposi
                                 .page(page, size)
                                 .list()
                                 .flatMap(this::toDomains);
+        }
+
+        @Override
+        public Uni<WorkflowRunQueryPage> query(
+                        TenantId tenantId,
+                        WorkflowDefinitionId definitionId,
+                        RunStatus status,
+                        WorkflowRunQueryCursor cursor,
+                        int size) {
+                if (tenantId == null || size <= 0) {
+                        return Uni.createFrom().failure(new IllegalArgumentException(
+                                        "Tenant is required and size must be positive"));
+                }
+
+                StringBuilder query = new StringBuilder("tenantId = ?1");
+                List<Object> params = new ArrayList<>();
+                params.add(tenantId.value());
+
+                if (definitionId != null) {
+                        query.append(" and definitionId = ?").append(params.size() + 1);
+                        params.add(definitionId.value());
+                }
+
+                if (status != null) {
+                        query.append(" and status = ?").append(params.size() + 1);
+                        params.add(status);
+                }
+
+                if (cursor != null) {
+                        query.append(" and (createdAt < ?").append(params.size() + 1)
+                                        .append(" or (createdAt = ?").append(params.size() + 1)
+                                        .append(" and runId < ?").append(params.size() + 2).append("))");
+                        params.add(cursor.afterCreatedAt());
+                        params.add(cursor.afterRunId());
+                }
+
+                return find(query.append(" order by createdAt desc, runId desc").toString(), params.toArray())
+                                .page(0, size + 1)
+                                .list()
+                                .flatMap(this::toDomains)
+                                .map(runs -> {
+                                        boolean hasMore = runs.size() > size;
+                                        List<WorkflowRun> page = hasMore ? runs.subList(0, size) : runs;
+                                        WorkflowRunQueryCursor next = hasMore
+                                                        ? new WorkflowRunQueryCursor(
+                                                                        page.getLast().getCreatedAt(),
+                                                                        page.getLast().getId().value())
+                                                        : null;
+                                        return new WorkflowRunQueryPage(page, next, hasMore);
+                                });
         }
 
         @Override
