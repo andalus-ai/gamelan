@@ -40,8 +40,10 @@ class PostgresWorkflowRunSnapshotWriterTest {
         client = mock(SqlClient.class);
         preparedQuery = mock(PreparedQuery.class);
         when(client.preparedQuery(anyString())).thenReturn(preparedQuery);
+        // build the row set first: creating a mock inside the thenReturn argument opens a second stubbing while this one is unfinished
+        RowSet<io.vertx.mutiny.sqlclient.Row> updatedOneRow = rowSetWithRowCount(1);
         when(preparedQuery.execute(any(Tuple.class)))
-                .thenReturn(Uni.createFrom().item(rowSetWithRowCount(1)));
+                .thenReturn(Uni.createFrom().item(updatedOneRow));
 
         writer = new PostgresWorkflowRunSnapshotWriter();
         writer.objectMapper = new ObjectMapper().findAndRegisterModules();

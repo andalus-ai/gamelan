@@ -384,3 +384,41 @@ The authoritative capability inventory is [Andalus Framework's cross-project con
 - **[implemented, CI pending]** `PluginRegistry.LoadedPlugin` no longer stores or exposes `PluginClassLoader`; the plugin host remains responsible for classloader ownership and closing loaders during unload. Registry state is limited to plugin instance, metadata and lifecycle state.
 - **[verify]** Search downstream consumers for direct `LoadedPlugin` constructor and `getClassLoader()` use, and validate plugin JAR load/unload and programmatic registration. This changes the nested runtime type's constructor/accessor surface; do not assume binary compatibility.
 - **[next]** Move `PluginClassLoader` and filesystem discovery into a dedicated host implementation module after package and artifact consumers are mapped.
+
+
+### R1 progress — move concrete plugin hosting out of SPI
+
+- **[implemented, CI pending]** Moved `PluginManager` and `PluginClassLoader` from `gamelan-engine-spi` to `runtime/gamelan-engine`, retaining their package names. CDI lifecycle, filesystem/JAR discovery and classloader ownership now reside in the runtime module; the framework-facing `PluginHost` contract and plain registry remain in SPI.
+- **[compatibility]** Runtime consumers must depend on the runtime artifact to use these concrete classes. Package names are preserved, but the classes are no longer shipped by the engine-SPI artifact; this is a module/artifact compatibility change and needs downstream compile validation.
+- **[remaining]** Replace nested blocking Mutiny waits in discovery with composed asynchronous operations, then extract discovery/classloading behind runtime collaborators. Do not claim plugin hosting is framework-neutral while `PluginHost` still exposes `Uni`.
+
+
+### R1 progress — CDI plugin service composition moved to runtime
+
+- **[implemented, CI pending]** Moved `DefaultPluginService`, `DefaultServiceRegistry`, and `DefaultEventBus` from `gamelan-plugin-spi` to `runtime/gamelan-engine`, preserving package/class names. Runtime CDI now owns service composition; framework SPI retains only `PluginService`, `PluginHost`, `ServiceRegistry`, and `EventBus` contracts.
+- **[compatibility]** Consumers of the concrete implementation classes must include the runtime artifact; package names are preserved, artifact availability is not. Validate CDI discovery and downstream compilation.
+- **[remaining]** Audit other implementation classes still present in plugin SPI. Do not remove CDI from the module dependency until all source consumers are mapped. The aggregate plugin contract still exposes Mutiny and remains a separate async-contract migration.
+
+
+## Cross-project consolidation — source audit update (2026-12-18)
+
+The first implementation pass inspected the current validator/compiler/scheduler path. Record the following status rather than treating the earlier consolidation proposal as a greenfield task:
+
+- `WorkflowDefinition.validate()` already performs mandatory structural validation and DAG cycle detection.
+- Runtime `WorkflowValidator` invokes that structural validation and then optional DAG validator plugins.
+- `DagValidatorPlugin` repeats cycle detection, but also supplies configurable root-count, orphan/connectivity, depth and width policies. These additional policies remain legitimate plugin extension points.
+- `CompiledWorkflowDefinition` already provides the immutable indexed topology and DAG topological order used by runtime planning.
+- `DefaultDagSchedulerService` is already deprecated and its class contract says the runtime hot path uses compiled topology directly.
+
+### Implementation sequence
+
+1. Add conformance tests proving that all supported workflow admission/compile paths execute mandatory structural validation before compilation.
+2. Separate mandatory DAG correctness from optional DAG policy validation. Preserve plugin-specific root/connectivity/depth/width policies.
+3. Remove only the duplicate plugin cycle check after proving no supported standalone plugin path relies on it.
+4. Keep `CompiledWorkflowDefinition` as the single runtime topology representation.
+5. Keep `DefaultDagSchedulerService` out of the runtime hot path. Do not remove the deprecated compatibility SPI until external plugin consumers and release compatibility are mapped.
+6. Verify cache keys include every definition field that affects compiled topology and ensure cached compiled plans remain immutable.
+
+### Verification status
+
+This is an audit/roadmap update only. No Gamelan runtime source or tests were changed in this pass, and no build/test result is claimed. The next code change must be a focused test-first change around validator/compile entry-point conformance, not an immediate deletion of the DAG plugin or compatibility scheduler.

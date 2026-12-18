@@ -374,6 +374,23 @@ The table describes declared direct dependencies, not a resolved transitive depe
 - SPI model types such as `WorkflowDefinition` and `ExecutorInfo` still use Jackson annotations. These annotations are part of the current public model contract and need a compatibility plan before being removed or relocated.
 - `EmbeddedEngine` remains a lifecycle seam; it is not by itself evidence of complete plain-JVM workflow submission and execution.
 
+
+### Additional SPI source evidence — plugin management and public API leakage
+
+A targeted inspection of the current `gamelan-engine-spi` production sources confirms that the portability issue is not limited to dependency declarations:
+
+- `engine/plugin/PluginManager.java` is a concrete `@ApplicationScoped` class with field-level `@Inject` dependencies, including CDI `Instance<EventBus>` and `Instance<EventPublisher>`. It imports Mutiny and SLF4J.
+- The same `PluginManager` performs filesystem directory creation and scanning, JAR class-loader management, and `ServiceLoader` discovery. Its discovery path blocks inside a Mutiny supplier using `.await().indefinitely()`. These are plugin-host/runtime implementation concerns, not SPI contract responsibilities.
+- `engine/plugin/PluginService.java` already declares a plugin-management interface, but the inspected concrete `PluginManager` declaration does not implement it. This is a contract/implementation alignment issue to resolve before relocating the manager.
+- `engine/plugin/PluginRegistry.java` and `engine/plugin/impl/DefaultPluginContext.java` are constructor-wired Java implementations in SPI. They need separate review; their existence alone does not justify moving all plugin types.
+- Mutiny is part of the public API, not merely an implementation dependency: `WorkflowRunManager`, `EventPublisher`, `PluginService`, `NodeTypePlugin` and `WorkflowDefinitionService` expose `Uni` in signatures. A Mutiny removal therefore requires a deliberate compatibility/versioning plan.
+- Jackson annotations appear directly on the public `WorkflowDefinition` and `ExecutorInfo` models. Their current wire shape must be protected by serialization fixtures before annotations are relocated.
+- The inspected `ValidationResult` is a plain Java record and does not itself use Jakarta Validation. This is not sufficient evidence to remove the Jakarta Validation dependency; a complete source scan is still required.
+
+**Recommended first extraction:** move the concrete plugin host/manager implementation and its filesystem/class-loader lifecycle to an engine implementation or runtime module, while retaining the plugin contracts and plain Java registry primitives in the portable layer where appropriate. First align `PluginManager` with `PluginService`, identify all consumers, and preserve package/API compatibility intentionally. Do not move `PluginRegistry`, `PluginContext`, or all plugin SPI types as a bulk operation.
+
+This is a targeted source inspection, not an exhaustive import scan of every SPI source file. It records confirmed blockers and narrows the next implementation task without overstating the inventory.
+
 ### Dependency families still requiring source-level disposition
 
 The current SPI Maven declaration directly exposes CDI, Inject, Mutiny, Jackson annotations, Jakarta Validation, MicroProfile OpenAPI and SLF4J. The Gradle declaration additionally exposes MicroProfile Config and Jackson Databind/JSR-310. Engine core directly exposes CDI, MicroProfile Config, Mutiny and SLF4J in both build systems. These are confirmed declaration-level facts; this audit does not yet claim that every declared API is used by production source or that every source import has been exhaustively mapped.
@@ -424,3 +441,26 @@ No plugin-host implementation has been moved in this step, and no compatibility 
 This removes an implementation-type dependency from registry state without moving the classloader implementation yet. The registry still holds a plugin instance, which is part of its purpose as the in-memory index of loaded plugins. A later extraction must map any consumers of `PluginClassLoader` and `PluginManager` before relocating the host implementation.
 
 The constructor and getter change is a source/binary API change for consumers that directly instantiated `LoadedPlugin` with a classloader or called `getClassLoader()`. This is an internal nested runtime record in the current codebase, but downstream use has not been exhaustively proven absent. Treat release compatibility as requiring a migration note and compile verification against known consumers; do not claim binary compatibility.
+
+
+## Implementation progress — plugin host implementation moved to runtime
+
+The concrete plugin-host implementation has been moved out of `gamelan-engine-spi` and into `runtime/gamelan-engine` while preserving its Java package:
+
+- `PluginManager` and `PluginClassLoader` now live in the Quarkus runtime module, where CDI injection, filesystem/JAR discovery, classloader lifecycle and runtime logging belong.
+- `PluginHost`, `PluginRegistry`, plugin contracts and the `DefaultPluginService` delegation seam remain in the framework-facing modules.
+- The runtime module already depends on engine SPI and plugin SPI and already provides the CDI/Quarkus runtime dependencies required by the moved implementation; no new framework dependency was added.
+
+This is an intentional artifact-boundary change: consumers that instantiate `PluginManager` or `PluginClassLoader` must depend on the runtime artifact, not only `gamelan-engine-spi`. The package names are unchanged, but the classes are no longer present in the SPI artifact. The plugin host still exposes Mutiny in `PluginHost`, and its discovery implementation still contains blocking waits; those are separate follow-up items. Consumer compilation and plugin JAR load/unload tests must pass before release. No local build was run for this change.
+
+
+## Implementation progress — CDI plugin service composition moved to runtime
+
+The CDI-managed plugin service composition has been moved from the framework plugin API artifact into `runtime/gamelan-engine`, preserving its Java package names:
+
+- `DefaultPluginService` now lives in the Quarkus runtime module and composes the `PluginHost`, `DefaultServiceRegistry`, and `DefaultEventBus` beans there.
+- `DefaultServiceRegistry` and `DefaultEventBus` are runtime-provided CDI implementations rather than classes shipped by the plugin SPI artifact.
+- `PluginService`, `PluginHost`, `ServiceRegistry`, and `EventBus` remain the framework-facing contracts.
+- The implementation classes retain their existing package and class names to reduce source changes for runtime consumers, but their artifact location changes. Consumers using these concrete classes must depend on `gamelan-engine`; they are no longer supplied by `gamelan-plugin-spi` alone.
+
+This change intentionally does not remove CDI from the entire `gamelan-plugin-spi` dependency graph: other classes in that artifact still require a separate source inventory. Nor does it make `PluginService` a framework-neutral contract while it extends Mutiny-based APIs. Verify Maven and Gradle builds, CDI bean discovery/ambiguity, plugin service injection, and downstream consumers before release. No local build was run for this change.
