@@ -7,6 +7,7 @@ import io.smallrye.common.annotation.Blocking;
 import io.smallrye.mutiny.Uni;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
@@ -21,6 +22,8 @@ import tech.kayys.gamelan.engine.run.CreateRunRequest;
 import tech.kayys.gamelan.engine.run.RunResponse;
 import tech.kayys.gamelan.engine.run.RunResponseMapper;
 import tech.kayys.gamelan.engine.run.RunStatus;
+import tech.kayys.gamelan.engine.repository.WorkflowRunQueryCursor;
+import tech.kayys.gamelan.engine.repository.WorkflowRunQueryPage;
 import tech.kayys.gamelan.engine.run.dto.ResumeRunRequest;
 import tech.kayys.gamelan.engine.signal.Signal;
 import tech.kayys.gamelan.engine.tenant.TenantId;
@@ -120,6 +123,34 @@ public class WorkflowRunResource {
         WorkflowDefinitionId wfDefId = definitionId != null ? new WorkflowDefinitionId(definitionId) : null;
         return runManager.queryRuns(tenant(), wfDefId, status, page, size)
                 .map(runs -> runs.stream().map(responseMapper::toResponse).toList());
+    }
+
+    /**
+     * Keyset-paginated run query. The opaque cursor is bound to definitionId
+     * and status; tenant identity is always taken from the authenticated
+     * request context and is never trusted from the cursor.
+     */
+    @GET
+    @Path("/cursor")
+    public Uni<WorkflowRunCursorPageResponse> queryCursor(
+            @QueryParam("definitionId") String definitionId,
+            @QueryParam("status") RunStatus status,
+            @QueryParam("cursor") String cursorToken,
+            @QueryParam("size") @jakarta.ws.rs.DefaultValue("10") int size) {
+        if (size < 1 || size > 1000) {
+            throw new BadRequestException("size must be between 1 and 1000");
+        }
+        WorkflowDefinitionId wfDefId = definitionId != null && !definitionId.isBlank()
+                ? new WorkflowDefinitionId(definitionId.trim())
+                : null;
+        WorkflowRunQueryCursor cursor = cursorToken == null || cursorToken.isBlank()
+                ? null
+                : WorkflowRunCursorCodec.decode(cursorToken, wfDefId, status);
+        return runManager.queryRuns(tenant(), wfDefId, status, cursor, size)
+                .map(page -> new WorkflowRunCursorPageResponse(
+                        page.runs().stream().map(responseMapper::toResponse).toList(),
+                        page.hasMore() ? WorkflowRunCursorCodec.encode(page.nextCursor(), wfDefId, status) : null,
+                        page.hasMore()));
     }
 
     @GET
