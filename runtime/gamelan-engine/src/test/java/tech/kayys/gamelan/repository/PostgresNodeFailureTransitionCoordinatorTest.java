@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 
 import tech.kayys.gamelan.domain.WorkflowRunEntity;
 import tech.kayys.gamelan.engine.event.WorkflowRunUpdateEvent;
+import tech.kayys.gamelan.engine.node.NodeExecutionSnapshot;
 
 class PostgresNodeFailureTransitionCoordinatorTest {
 
@@ -67,6 +68,9 @@ class PostgresNodeFailureTransitionCoordinatorTest {
         snapshot.setRunId(snapshotRun);
         snapshot.setVersion(snapshotVersion);
         snapshot.setStatus(tech.kayys.gamelan.engine.run.RunStatus.RUNNING);
+        snapshot.setNodeExecutions(java.util.Map.of(
+                "node-1", new NodeExecutionSnapshot("node-1", "FAILED", 1,
+                        null, null, null, java.util.Map.of(), null)));
 
         var operation = new PostgresNodeFailureOperationLedger.OperationRequest(
                 new PostgresNodeFailureOperationLedger.OperationKey(
