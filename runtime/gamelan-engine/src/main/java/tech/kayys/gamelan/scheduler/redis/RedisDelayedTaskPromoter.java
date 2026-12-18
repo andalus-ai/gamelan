@@ -98,6 +98,10 @@ public class RedisDelayedTaskPromoter {
                 queueName, interval, batchSize);
     }
 
+    boolean isRunning() {
+        return enabled && keyspace != null && scheduler != null && !stopping.get();
+    }
+
     void triggerPromotion() { // package-private for the promoter tests
         if (!enabled || stopping.get() || !promotionInProgress.compareAndSet(false, true)) {
             return;
