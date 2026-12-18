@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.Test;
 
@@ -32,6 +33,57 @@ class NodeWaitDeadlineSchedulerTest {
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyInt(),
                 org.mockito.ArgumentMatchers.anyInt());
         assertFalse(scheduler.status().running());
+    }
+
+    @Test
+    void overlappingTicksAreCoalescedAndShutdownCancelsTheActiveSweep() {
+        NodeWaitDeadlineRecoveryService recovery = mock(NodeWaitDeadlineRecoveryService.class);
+        NodeWaitDeadlineScheduler scheduler = new NodeWaitDeadlineScheduler();
+        scheduler.recoveryService = recovery;
+        scheduler.clock = mock(SystemClock.class);
+        scheduler.enabled = true;
+        scheduler.pageSize = 25;
+        scheduler.maxPagesPerTick = 2;
+        AtomicBoolean terminated = new AtomicBoolean();
+
+        when(recovery.runBatch(GlobalDueNodeWaitCursor.start(), 25, 2))
+                .thenReturn(Uni.createFrom().emitter(emitter ->
+                        emitter.onTermination(() -> terminated.set(true))));
+
+        scheduler.runScheduledSweep();
+        scheduler.runScheduledSweep();
+
+        assertTrue(scheduler.status().running());
+        verify(recovery, org.mockito.Mockito.times(1))
+                .runBatch(GlobalDueNodeWaitCursor.start(), 25, 2);
+
+        scheduler.stop();
+
+        assertTrue(terminated.get(), "shutdown must cancel the active recovery subscription");
+        assertFalse(scheduler.status().running());
+    }
+
+    @Test
+    void synchronousSweepFailureReleasesTheSingleFlightGate() {
+        NodeWaitDeadlineRecoveryService recovery = mock(NodeWaitDeadlineRecoveryService.class);
+        NodeWaitDeadlineScheduler scheduler = new NodeWaitDeadlineScheduler();
+        scheduler.recoveryService = recovery;
+        scheduler.clock = mock(SystemClock.class);
+        scheduler.enabled = true;
+        scheduler.pageSize = 25;
+        scheduler.maxPagesPerTick = 2;
+        when(recovery.runBatch(GlobalDueNodeWaitCursor.start(), 25, 2))
+                .thenReturn(Uni.createFrom().failure(new IllegalStateException("recovery unavailable")));
+
+        scheduler.runScheduledSweep();
+
+        assertFalse(scheduler.status().running());
+        assertEquals("recovery unavailable", scheduler.status().lastError());
+
+        scheduler.runScheduledSweep();
+
+        verify(recovery, org.mockito.Mockito.times(2))
+                .runBatch(GlobalDueNodeWaitCursor.start(), 25, 2);
     }
 
     @Test
