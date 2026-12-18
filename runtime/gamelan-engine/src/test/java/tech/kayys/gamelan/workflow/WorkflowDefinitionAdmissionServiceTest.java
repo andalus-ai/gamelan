@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.time.Duration;
 import java.util.List;
@@ -11,6 +14,7 @@ import java.util.Map;
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.smallrye.mutiny.Uni;
+import jakarta.enterprise.inject.Instance;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -18,6 +22,8 @@ import tech.kayys.gamelan.engine.error.GamelanException;
 import tech.kayys.gamelan.engine.node.NodeDefinition;
 import tech.kayys.gamelan.engine.node.NodeId;
 import tech.kayys.gamelan.engine.node.NodeType;
+import tech.kayys.gamelan.engine.plugin.PluginMetadata;
+import tech.kayys.gamelan.engine.plugin.PluginService;
 import tech.kayys.gamelan.engine.run.RetryPolicy;
 import tech.kayys.gamelan.engine.run.ValidationResult;
 import tech.kayys.gamelan.engine.saga.CompensationPolicy;
@@ -25,6 +31,7 @@ import tech.kayys.gamelan.engine.tenant.TenantId;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinition;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinitionId;
 import tech.kayys.gamelan.engine.workflow.WorkflowMode;
+import tech.kayys.gamelan.plugin.validator.WorkflowValidatorPlugin;
 
 class WorkflowDefinitionAdmissionServiceTest {
 
@@ -93,6 +100,42 @@ class WorkflowDefinitionAdmissionServiceTest {
     }
 
     @Test
+    void admit_whenDagPolicyPluginRejectsDefinition_doesNotCompile() {
+        WorkflowValidator validator = new WorkflowValidator();
+        validator.dagPluginEnabled = true;
+
+        @SuppressWarnings("unchecked")
+        Instance<PluginService> pluginServiceInstance = mock(Instance.class);
+        PluginService pluginService = mock(PluginService.class);
+        WorkflowValidatorPlugin plugin = mock(WorkflowValidatorPlugin.class);
+        when(pluginServiceInstance.isResolvable()).thenReturn(true);
+        when(pluginServiceInstance.get()).thenReturn(pluginService);
+        when(pluginService.getPluginsByType(WorkflowValidatorPlugin.class)).thenReturn(List.of(plugin));
+        when(plugin.getMetadata()).thenReturn(new PluginMetadata(
+                "dag-policy", "DAG Policy", "1.0.0", "test", null, List.of(), Map.of()));
+        when(plugin.validate(any())).thenReturn(List.of(new WorkflowValidatorPlugin.ValidationError(
+                "dag.join",
+                "requires explicit join",
+                "workflow",
+                WorkflowValidatorPlugin.ValidationError.Severity.ERROR)));
+        validator.pluginService = pluginServiceInstance;
+        admission.validator = validator;
+
+        WorkflowDefinition definition = workflow(
+                "wf-policy-rejected",
+                WorkflowMode.DAG,
+                List.of(node("start")));
+
+        GamelanException error = assertThrows(GamelanException.class,
+                () -> admission.admit(definition).await().indefinitely());
+
+        assertTrue(error.getSafeMessage().contains("dag-policy [workflow]: requires explicit join"));
+        assertEquals(0, compiler.compileCount);
+        assertAdmissionOutcome("rejected", 1.0, 1);
+        assertAdmissionOutcome("accepted", 0.0, 0);
+    }
+
+    @Test
     void admit_whenCompilationFails_recordsCompilationFailureOutcome() {
         admission.definitionCompiler = new WorkflowDefinitionCompiler() {
             @Override
@@ -130,13 +173,20 @@ class WorkflowDefinitionAdmissionServiceTest {
     }
 
     private static WorkflowDefinition workflow(String id, List<NodeDefinition> nodes) {
+        return workflow(id, WorkflowMode.FLOW, nodes);
+    }
+
+    private static WorkflowDefinition workflow(
+            String id,
+            WorkflowMode mode,
+            List<NodeDefinition> nodes) {
         return new WorkflowDefinition(
                 WorkflowDefinitionId.of(id),
                 TENANT,
                 id,
                 "1.0.0",
                 null,
-                WorkflowMode.FLOW,
+                mode,
                 nodes,
                 Map.of(),
                 Map.of(),
