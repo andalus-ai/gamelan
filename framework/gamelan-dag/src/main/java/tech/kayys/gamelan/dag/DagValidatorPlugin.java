@@ -115,7 +115,7 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
         // Depth and width are DAG metrics. Do not run their longest-path traversals
         // when a cycle exists: level updates would otherwise continue indefinitely.
         if (!cyclic) {
-            errors.addAll(validateSizeConstraints(adjacency, definition.nodes(), graph.roots()));
+            errors.addAll(validateSizeConstraints(graph));
         }
 
         return errors;
@@ -204,105 +204,80 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
         }
 
         for (NodeDefinitionInfo node : nodes) {
-            if (!reachable.contains(node.nodeId()))
+            if (!reachableNodes.contains(node.nodeId()))
                 errors.add(error("dag.unreachable", "Node is unreachable: " + node.nodeId(), node.nodeId()));
         }
         return errors;
     }
 
-    private List<ValidationError> validateSizeConstraints(
-            Map<String, Set<String>> adjacency,
-            List<NodeDefinitionInfo> nodes,
-            Set<String> rootNodes) {
+    private record DagMetrics(int depth, int width) { }
+
+    private List<ValidationError> validateSizeConstraints(GraphAnalysis graph) {
         List<ValidationError> errors = new ArrayList<>();
+        DagMetrics metrics = calculateDagMetrics(graph);
 
-        // Calculate depth of the DAG
-        int depth = calculateMaxDepth(adjacency, rootNodes);
-        if (depth > getMaxDepth()) {
+        if (metrics.depth() > getMaxDepth()) {
             errors.add(error("dag.depth-limit",
-                String.format("DAG depth (%d) exceeds maximum allowed depth (%d)", depth, getMaxDepth()),
-                "workflow"));
+                    String.format("DAG depth (%d) exceeds maximum allowed depth (%d)",
+                            metrics.depth(), getMaxDepth()),
+                    "workflow"));
         }
-
-        // Calculate width of the DAG (max number of nodes at any level)
-        int width = calculateMaxWidth(adjacency, rootNodes);
-        if (width > getMaxWidth()) {
+        if (metrics.width() > getMaxWidth()) {
             errors.add(error("dag.width-limit",
-                String.format("DAG width (%d) exceeds maximum allowed width (%d)", width, getMaxWidth()),
-                "workflow"));
+                    String.format("DAG width (%d) exceeds maximum allowed width (%d)",
+                            metrics.width(), getMaxWidth()),
+                    "workflow"));
         }
-
         return errors;
     }
 
-    private int calculateMaxDepth(Map<String, Set<String>> adjacency, Set<String> rootNodes) {
-        int maxDepth = 0;
-        for (String rootNode : rootNodes) {
-            maxDepth = Math.max(maxDepth, calculateDepthFromNode(rootNode, adjacency));
+    /**
+     * Computes longest-path levels and maximum level width in one Kahn
+     * topological traversal. Roots start at level zero; a shared descendant
+     * is assigned the greatest level among all of its predecessors.
+     */
+    private DagMetrics calculateDagMetrics(GraphAnalysis graph) {
+        Map<String, Integer> remainingIncoming = new HashMap<>();
+        Map<String, Integer> levels = new HashMap<>();
+        Map<Integer, Integer> nodesPerLevel = new HashMap<>();
+        Deque<String> ready = new ArrayDeque<>();
+
+        graph.incoming().forEach((nodeId, predecessors) ->
+                remainingIncoming.put(nodeId, predecessors.size()));
+
+        for (String root : graph.roots()) {
+            levels.put(root, 0);
+            ready.offer(root);
         }
 
-        return maxDepth;
-    }
+        int maxLevel = 0;
+        int maxWidth = graph.roots().size();
 
-    private int calculateDepthFromNode(String startNode, Map<String, Set<String>> adjacency) {
-        Map<String, Integer> depths = new HashMap<>();
-        Deque<String> queue = new ArrayDeque<>();
-        queue.offer(startNode);
-        depths.put(startNode, 1);
+        while (!ready.isEmpty()) {
+            String current = ready.poll();
+            int currentLevel = levels.get(current);
 
-        while (!queue.isEmpty()) {
-            String currentNode = queue.poll();
-            int currentDepth = depths.get(currentNode);
-
-            Set<String> children = adjacency.get(currentNode);
-            if (children != null) {
-                for (String child : children) {
-                    int childDepth = Math.max(depths.getOrDefault(child, 0), currentDepth + 1);
-                    depths.put(child, childDepth);
-                    queue.offer(child);
+            for (String child : graph.outgoing().getOrDefault(current, Set.of())) {
+                int childLevel = currentLevel + 1;
+                levels.merge(child, childLevel, Math::max);
+                int remaining = remainingIncoming.merge(child, -1, Integer::sum);
+                if (remaining == 0) {
+                    ready.offer(child);
+                    maxLevel = Math.max(maxLevel, levels.get(child));
                 }
             }
         }
 
-        return depths.values().stream().mapToInt(Integer::intValue).max().orElse(0);
-    }
-
-    private int calculateMaxWidth(Map<String, Set<String>> adjacency, Set<String> rootNodes) {
-        // Track nodes at each depth level
-        Map<Integer, Set<String>> levels = new HashMap<>();
-        Deque<String> queue = new ArrayDeque<>();
-        Map<String, Integer> nodeLevels = new HashMap<>();
-
-        // Initialize root nodes at level 0
-        for (String rootNode : rootNodes) {
-            queue.offer(rootNode);
-            nodeLevels.put(rootNode, 0);
-            levels.computeIfAbsent(0, k -> new HashSet<>()).add(rootNode);
+        for (int level : levels.values()) {
+            nodesPerLevel.merge(level, 1, Integer::sum);
         }
+        maxWidth = Math.max(maxWidth, nodesPerLevel.values().stream()
+                .mapToInt(Integer::intValue)
+                .max()
+                .orElse(0));
 
-        // BFS to assign levels to all nodes
-        while (!queue.isEmpty()) {
-            String currentNode = queue.poll();
-            int currentLevel = nodeLevels.get(currentNode);
-
-            Set<String> children = adjacency.get(currentNode);
-            if (children != null) {
-                for (String child : children) {
-                    int childLevel = currentLevel + 1;
-                    if (!nodeLevels.containsKey(child) || nodeLevels.get(child) < childLevel) {
-                        nodeLevels.put(child, childLevel);
-                        levels.computeIfAbsent(childLevel, k -> new HashSet<>()).add(child);
-                        queue.offer(child);
-                    }
-                }
-            }
-        }
-
-        // Find the maximum number of nodes at any level
-        return levels.values().stream()
-            .mapToInt(Set::size)
-            .max()
-            .orElse(0);
+        // Depth has historically counted nodes, while width uses zero-based levels.
+        return new DagMetrics(levels.isEmpty() ? 0 : maxLevel + 1, maxWidth);
     }
 
     /**
@@ -355,8 +330,6 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
         recStack.put(nodeId, false);
         return null;
     }
-
-    private record GraphAnalysis(Map<String, Set<String>> outgoing, Map<String, Set<String>> incoming) { }
 
     private boolean isDagValidatorEnabled() {
         return config == null || config.isDagValidatorEnabled();
