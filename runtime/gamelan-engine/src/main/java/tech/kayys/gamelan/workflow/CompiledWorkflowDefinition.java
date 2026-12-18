@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import tech.kayys.gamelan.engine.error.ErrorCode;
+import tech.kayys.gamelan.engine.error.GamelanException;
 import tech.kayys.gamelan.engine.node.NodeDefinition;
 import tech.kayys.gamelan.engine.node.NodeId;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinition;
@@ -38,6 +40,18 @@ public record CompiledWorkflowDefinition(
     public static CompiledWorkflowDefinition compile(WorkflowDefinition definition) {
         if (definition == null) {
             throw new IllegalArgumentException("WorkflowDefinition cannot be null");
+        }
+
+        var validation = definition.validate();
+        if (!validation.isValid()) {
+            List<String> errors = validation.errors() != null && !validation.errors().isEmpty()
+                    ? validation.errors()
+                    : List.of(validation.message() != null && !validation.message().isBlank()
+                            ? validation.message()
+                            : "Workflow definition is invalid");
+            throw new GamelanException(
+                    ErrorCode.WORKFLOW_INVALID_DEFINITION,
+                    "Workflow compilation rejected invalid definition: " + String.join("; ", errors));
         }
 
         List<NodeDefinition> nodes = definition.nodes() != null ? definition.nodes() : List.of();
