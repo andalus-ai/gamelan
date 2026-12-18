@@ -1,0 +1,55 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>tech.kayys.gamelan</groupId>
+        <artifactId>gamelan-parent</artifactId>
+        <version>0.1.1</version>
+    </parent>
+    <artifactId>gamelan-sdk-parent</artifactId>
+    <packaging>pom</packaging>
+
+    <properties>
+
+
+    </properties>
+
+    <modules>
+        <module>gamelan-sdk-client-local</module>
+    </modules>
+
+    <profiles>
+        <profile>
+            <id>core</id>
+        </profile>
+
+        <profile>
+            <id>all</id>
+            <activation>
+                <activeByDefault>true</activeByDefault>
+            </activation>
+            <modules>
+                <module>gamelan-sdk-client-remote</module>
+                <module>gamelan-sdk-executor-local</module>
+                <module>gamelan-sdk-executor-remote</module>
+            </modules>
+        </profile>
+
+        <profile>
+            <id>client</id>
+            <modules>
+                <module>gamelan-sdk-client-remote</module>
+            </modules>
+        </profile>
+
+        <profile>
+            <id>executor</id>
+            <modules>
+                <module>gamelan-sdk-executor-local</module>
+                <module>gamelan-sdk-executor-remote</module>
+            </modules>
+        </profile>
+    </profiles>
+
+</project>
