@@ -256,9 +256,14 @@ public class WorkflowServiceImpl implements WorkflowService {
                 tech.kayys.gamelan.engine.run.RunStatus status = !request.getStatus().isBlank()
                                 ? tech.kayys.gamelan.engine.run.RunStatus.valueOf(request.getStatus().trim())
                                 : null;
-                WorkflowRunQueryCursor cursor = !request.getCursor().isBlank()
-                                ? WorkflowRunQueryCursorCodec.decode(request.getCursor(), definitionId, status)
-                                : null;
+                WorkflowRunQueryCursor cursor;
+                try {
+                        cursor = !request.getCursor().isBlank()
+                                        ? WorkflowRunQueryCursorCodec.decode(request.getCursor(), definitionId, status)
+                                        : null;
+                } catch (IllegalArgumentException exception) {
+                        return Uni.createFrom().failure(mapException(exception));
+                }
 
                 return runManager.queryRuns(
                                 tenantId,
