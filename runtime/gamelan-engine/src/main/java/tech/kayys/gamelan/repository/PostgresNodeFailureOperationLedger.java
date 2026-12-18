@@ -78,15 +78,15 @@ class PostgresNodeFailureOperationLedger {
         try {
             String serializedOutcome = objectMapper.writeValueAsString(outcome);
             return client.preparedQuery(INSERT_SQL)
-                    .execute(Tuple.of(
-                            request.key().tenantId(),
-                            request.key().runId(),
-                            request.key().idempotencyKey(),
-                            request.nodeId(),
-                            request.attempt(),
-                            request.requestFingerprint(),
-                            status.name(),
-                            serializedOutcome))
+                    .execute(Tuple.tuple()
+                            .addValue(request.key().tenantId())
+                            .addValue(request.key().runId())
+                            .addValue(request.key().idempotencyKey())
+                            .addValue(request.nodeId())
+                            .addValue(request.attempt())
+                            .addValue(request.requestFingerprint())
+                            .addValue(status.name())
+                            .addValue(serializedOutcome))
                     .map(rows -> rows.rowCount() == 1);
         } catch (JsonProcessingException error) {
             return Uni.createFrom().failure(error);
