@@ -63,3 +63,18 @@ remains the final uniqueness guard.
    snapshot/history/outbox write.
 6. Packaging test: verify the canonical V13 migration is applied by both standalone and
    distributed runtime packaging.
+
+## PostgreSQL integration coverage
+
+PostgresNodeFailureTransitionIntegrationTest runs against an isolated PostgreSQL 16 Testcontainer and verifies:
+
+- An applied transition commits the run snapshot, execution history, terminal ledger outcome, and wake-up intent.
+- A duplicate history event forces a failure after the ledger and snapshot writes have been issued; the transaction rolls all of them back.
+- An exact replay returns DUPLICATE without repeating side effects.
+- Two concurrent first-use submissions with the same key serialize on the run row and produce one APPLIED plus one DUPLICATE.
+- Reusing the key with a different fingerprint is rejected without additional writes.
+- A stale expected version persists a replayable STALE outcome without changing the snapshot, history, or outbox.
+
+The integration fixture creates only the database objects used by these tests. The production migration remains authoritative. The V13 operation-ledger migration is kept byte-for-byte aligned in the distributed and standalone migration trees.
+
+The coordinator remains package-private and the public manager API remains unchanged until the PostgreSQL integration suite and the full repository CI pass.
