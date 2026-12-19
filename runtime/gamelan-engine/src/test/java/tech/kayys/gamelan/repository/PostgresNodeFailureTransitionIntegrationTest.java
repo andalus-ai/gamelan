@@ -62,6 +62,8 @@ class PostgresNodeFailureTransitionIntegrationTest {
         assertEquals(1L, runVersion());
         assertEquals("APPLIED", scalarText(
                 "SELECT outcome_status FROM workflow_node_failure_operations"));
+        assertEquals("object", scalarText(
+                "SELECT jsonb_typeof(outcome) FROM workflow_node_failure_operations"));
     }
 
     @Test
