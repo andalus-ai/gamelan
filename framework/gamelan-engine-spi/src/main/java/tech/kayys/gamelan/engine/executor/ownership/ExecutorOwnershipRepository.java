@@ -16,7 +16,7 @@ public interface ExecutorOwnershipRepository {
 
     /**
      * Atomically claims an unowned executor ID, or returns the existing
-     * ownership when the same stable workload owner already holds it.
+     * ownership when the same stable workload owner already holds it with the same normalized executor type.
      *
      * <p>An existing binding owned by another workload (including a revoked
      * binding retained for audit) must never be overwritten or transferred.
@@ -33,7 +33,9 @@ public interface ExecutorOwnershipRepository {
 
     /**
      * Revokes an active binding only when its complete stable owner identity
-     * matches. Must be atomic and idempotent for the same owner.
+     * matches. Must be atomic. Repeated revocation by that same owner must not
+     * reactivate or transfer the binding; implementations may report whether
+     * this call performed the state transition.
      */
     Uni<Boolean> revoke(String executorId, ExecutorWorkloadIdentity owner, Instant revokedAt);
 }
