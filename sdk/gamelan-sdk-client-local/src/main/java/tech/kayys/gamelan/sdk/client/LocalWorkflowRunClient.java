@@ -15,6 +15,7 @@ import tech.kayys.gamelan.engine.workflow.WorkflowRunId;
 import tech.kayys.gamelan.engine.workflow.WorkflowRunManager;
 import tech.kayys.gamelan.engine.repository.WorkflowRunQueryCursor;
 import tech.kayys.gamelan.engine.repository.WorkflowRunQueryCursorCodec;
+import tech.kayys.gamelan.engine.repository.WorkflowRunQueryLimits;
 
 import java.time.Duration;
 import java.util.List;
@@ -124,6 +125,7 @@ public class LocalWorkflowRunClient implements WorkflowRunClient {
     @Override
     public Uni<WorkflowRunPage> queryRunsCursor(String workflowId, String status, String cursor, int size) {
         checkClosed();
+        WorkflowRunQueryLimits.validateSize(size);
         WorkflowDefinitionId definitionId = workflowId != null && !workflowId.isBlank()
                 ? WorkflowDefinitionId.of(workflowId.trim())
                 : null;

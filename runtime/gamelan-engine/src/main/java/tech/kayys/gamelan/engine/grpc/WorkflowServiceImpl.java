@@ -18,6 +18,7 @@ import tech.kayys.gamelan.engine.workflow.WorkflowDefinitionId;
 import tech.kayys.gamelan.engine.workflow.WorkflowRunId;
 import tech.kayys.gamelan.engine.repository.WorkflowRunQueryCursor;
 import tech.kayys.gamelan.engine.repository.WorkflowRunQueryCursorCodec;
+import tech.kayys.gamelan.engine.repository.WorkflowRunQueryLimits;
 import tech.kayys.gamelan.engine.error.ErrorCode;
 import tech.kayys.gamelan.engine.error.GamelanException;
 import tech.kayys.gamelan.grpc.GrpcMapper;
@@ -248,6 +249,12 @@ public class WorkflowServiceImpl implements WorkflowService {
         @Override
         public Uni<QueryRunsCursorResponse> queryRunsCursor(QueryRunsCursorRequest request) {
                 LOG.debug("gRPC: Querying runs with cursor");
+
+                try {
+                        WorkflowRunQueryLimits.validateSize(request.getSize());
+                } catch (IllegalArgumentException exception) {
+                        return Uni.createFrom().failure(mapException(exception));
+                }
 
                 TenantId tenantId = tenant();
                 WorkflowDefinitionId definitionId = !request.getWorkflowDefinitionId().isBlank()

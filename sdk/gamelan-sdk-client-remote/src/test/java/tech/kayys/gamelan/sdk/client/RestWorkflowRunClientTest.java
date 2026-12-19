@@ -115,6 +115,16 @@ class RestWorkflowRunClientTest {
     }
 
     @Test
+    void cursorQueryRejectsOutOfRangePageSizeBeforeSendingRequest() {
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> client.queryRunsCursor("workflow-1", "RUNNING", null, 0));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> client.queryRunsCursor("workflow-1", "RUNNING", null, 1001));
+        verify(0, com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor(
+                com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo("/api/v1/workflow-runs/cursor")));
+    }
+
+    @Test
     void activeRunCountUsesRuntimeActiveCountEndpoint() {
         stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(
                 urlEqualTo("/api/v1/workflow-runs/active-count"))
