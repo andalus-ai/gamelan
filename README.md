@@ -142,7 +142,7 @@ Run Maven and Gradle verification independently. A passing profile or build does
 - Tenant isolation, executor ownership, queue lease/fencing and workflow execution-token validation are separate controls; none substitutes for another.
 - Never log bearer tokens, secrets or secret-bearing workflow payloads.
 
-See [security documentation](docs/security/) and the [roadmap](docs/ROADMAP.md).
+See [executor workload identity security contract](docs/security/release-scoped-executor-workload-identity.md) and the [roadmap](docs/ROADMAP.md).
 
 ## Documentation map
 
