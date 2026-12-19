@@ -72,7 +72,7 @@ Do not move Quarkus-specific runtime behavior into framework/ to simplify wiring
 
 ## Agentic workload priority and Andalus boundary
 
-See [Andalus integration and capability ownership boundary](architecture/andalus-integration-boundary.md).
+See [Andalus integration and capability ownership boundary](docs/architecture/andalus-integration-boundary.md).
 
 Gamelan prioritizes agentic workloads for engineering and production qualification while remaining a semantics-neutral workflow engine.
 
