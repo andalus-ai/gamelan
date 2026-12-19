@@ -308,11 +308,12 @@ accessing registry, broker, or workflow state:
 Focused service tests now cover strict-mode compatibility and rejection of
 cross-executor selectors/message identities in both implementations.
 
-**Status:** service wiring and focused unit-test updates are committed on the
-Phase 3B branch. Maven/Gradle builds, gRPC integration tests, and PostgreSQL
-concurrency tests have not yet been run. Distributed configuration remains
-`gamelan.executor-ownership.mode=strict`; workload mode must remain disabled
-until both runtime profiles pass the complete security and integration suite.
+**Status:** Phase 3B is merged. Phase 3C's dedicated PostgreSQL Testcontainers
+suite is now added in PR #396; its CI run is queued, not yet passed. Maven/Gradle
+builds and real gRPC workload-mode integration tests remain unverified.
+Distributed configuration remains `gamelan.executor-ownership.mode=strict`;
+workload mode must remain disabled until the complete security and integration
+suite passes.
 
 
 ## Source conformance note
