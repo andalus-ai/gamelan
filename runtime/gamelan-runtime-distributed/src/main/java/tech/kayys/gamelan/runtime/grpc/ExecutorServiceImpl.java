@@ -51,92 +51,106 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
     @ExecutorRoleRequired
     @Override
     public Uni<ExecutorRegistration> registerExecutor(RegisterExecutorRequest request) {
-        executorIdentity.requireOwns(request.getExecutorId());
+        AuthenticatedExecutorIdentity.Caller caller = executorIdentity.capture();
+        String executorType = executorType(request);
         LOG.info("Received registration request from executor: {}", request.getExecutorId());
 
-        ExecutorInfo executorInfo = new ExecutorInfo(
-                request.getExecutorId(),
-                executorType(request),
-                mapCommunicationType(request),
-                request.getEndpoint(),
-                Duration.ofHours(24),
-                registrationMetadata(request)
-        );
-
-        return executorRegistry.registerExecutor(executorInfo)
-                .map(v -> ExecutorRegistration.newBuilder()
-                        .setExecutorId(request.getExecutorId())
-                        .setStatus("REGISTERED")
-                        .setRegisteredAt(mapper.toProtoTimestamp(Instant.now()))
-                        .build());
+        return executorIdentity.authorizeRegistration(caller, request.getExecutorId(), executorType)
+                .chain(executorId -> {
+                    ExecutorInfo executorInfo = new ExecutorInfo(
+                            executorId, executorType, mapCommunicationType(request),
+                            request.getEndpoint(), Duration.ofHours(24), registrationMetadata(request));
+                    return executorRegistry.registerExecutor(executorInfo)
+                            .map(v -> ExecutorRegistration.newBuilder()
+                                    .setExecutorId(executorId)
+                                    .setStatus("REGISTERED")
+                                    .setRegisteredAt(mapper.toProtoTimestamp(Instant.now()))
+                                    .build());
+                });
     }
     @ExecutorRoleRequired
     @Override
     public Uni<Empty> unregisterExecutor(UnregisterExecutorRequest request) {
-        executorIdentity.requireOwns(request.getExecutorId());
-        LOG.info("Received unregistration request from executor: {}", request.getExecutorId());
-        return executorRegistry.unregisterExecutor(request.getExecutorId())
-                .map(v -> Empty.getDefaultInstance());
+        AuthenticatedExecutorIdentity.Caller caller = executorIdentity.capture();
+        return executorIdentity.authorizeExecutor(caller, request.getExecutorId())
+                .chain(executorId -> {
+                    LOG.info("Received unregistration request from executor: {}", executorId);
+                    return executorRegistry.unregisterExecutor(executorId)
+                            .map(v -> Empty.getDefaultInstance());
+                });
     }
     @ExecutorRoleRequired
     @Override
     public Uni<Empty> heartbeat(HeartbeatRequest request) {
-        String executorId = executorIdentity.requireOwns(request.getExecutorId());
-        LOG.trace("Received heartbeat from executor: {}", request.getExecutorId());
-        return heartbeat(request, executorId)
+        AuthenticatedExecutorIdentity.Caller caller = executorIdentity.capture();
+        return executorIdentity.authorizeExecutor(caller, request.getExecutorId())
+                .chain(executorId -> heartbeat(request, executorId))
                 .map(v -> Empty.getDefaultInstance());
     }
     @ExecutorRoleRequired
     @Override
     public Multi<ExecutionTask> streamTasks(StreamTasksRequest request) {
-        executorIdentity.requireOwns(request.getExecutorId());
-        LOG.info("Executor {} requested task stream", request.getExecutorId());
-
-        if (taskStreamBroker == null) {
-            LOG.warn("Executor {} requested task stream, but no task stream broker is available",
-                    request.getExecutorId());
-            return Multi.createFrom().empty();
-        }
-
-        return taskStreamBroker.stream(request.getExecutorId(), request.getMaxConcurrent())
-                .onItem().transform(task -> mapper.toProtoExecutionTask(
-                        task.taskId(), task.task(), task.context().leaseId(), task.context().fencingToken()));
+        AuthenticatedExecutorIdentity.Caller caller = executorIdentity.capture();
+        return executorIdentity.authorizeExecutor(caller, request.getExecutorId())
+                .onItem().transformToMulti(executorId -> {
+                    LOG.info("Executor {} requested task stream", executorId);
+                    if (taskStreamBroker == null) {
+                        LOG.warn("Executor {} requested task stream, but no task stream broker is available", executorId);
+                        return Multi.createFrom().empty();
+                    }
+                    return taskStreamBroker.stream(executorId, request.getMaxConcurrent())
+                            .onItem().transform(task -> mapper.toProtoExecutionTask(
+                                    task.taskId(), task.task(), task.context().leaseId(), task.context().fencingToken()));
+                });
     }
     @ExecutorRoleRequired
     @Override
     public Uni<Empty> acknowledgeTask(TaskAcknowledgement request) {
-        String executorId = executorIdentity.requireExecutorId();
-        LOG.trace("Task acknowledged: {}", request.getTaskId());
-        DispatchContext context = new DispatchContext(request.getQueueLeaseId(), request.getQueueFencingToken());
-        return acknowledgeTask(request.getTaskId(), executorId, context)
+        AuthenticatedExecutorIdentity.Caller caller = executorIdentity.capture();
+        return executorIdentity.authorizeExecutorMessage(caller, request.getExecutorId())
+                .chain(executorId -> {
+                    LOG.trace("Task acknowledged: {}", request.getTaskId());
+                    DispatchContext context = new DispatchContext(request.getQueueLeaseId(), request.getQueueFencingToken());
+                    return acknowledgeTask(request.getTaskId(), executorId, context);
+                })
                 .replaceWith(Empty.getDefaultInstance());
     }
     @ExecutorRoleRequired
     @Override
     public Uni<Empty> reportResults(Multi<TaskResult> request) {
-        String executorId = executorIdentity.requireExecutorId();
+        AuthenticatedExecutorIdentity.Caller caller = executorIdentity.capture();
         return request
-                .onItem().transformToUniAndConcatenate(result -> handleTaskResult(result, executorId))
+                .onItem().transformToUniAndConcatenate(result ->
+                        executorIdentity.authorizeExecutorMessage(caller, result.getExecutorId())
+                                .chain(executorId -> handleTaskResult(result, executorId)))
                 .collect().asList()
                 .replaceWith(Empty.getDefaultInstance());
     }
     @ExecutorRoleRequired
     @Override
     public Multi<EngineMessage> executeStream(Multi<ExecutorMessage> request) {
-        String executorId = executorIdentity.requireExecutorId();
+        AuthenticatedExecutorIdentity.Caller caller = executorIdentity.capture();
         return request.onItem().transformToUniAndConcatenate(message -> {
             if (message.hasHeartbeat()) {
-                return heartbeat(message.getHeartbeat(), executorId).replaceWith(EngineMessage.getDefaultInstance());
+                HeartbeatRequest heartbeat = message.getHeartbeat();
+                return executorIdentity.authorizeExecutor(caller, heartbeat.getExecutorId())
+                        .chain(executorId -> heartbeat(heartbeat, executorId))
+                        .replaceWith(EngineMessage.getDefaultInstance());
             }
             if (message.hasResult()) {
-                return handleTaskResult(message.getResult(), executorId).replaceWith(EngineMessage.getDefaultInstance());
+                TaskResult result = message.getResult();
+                return executorIdentity.authorizeExecutorMessage(caller, result.getExecutorId())
+                        .chain(executorId -> handleTaskResult(result, executorId))
+                        .replaceWith(EngineMessage.getDefaultInstance());
             }
             if (message.hasAck()) {
-                LOG.trace("Task acknowledged: {}", message.getAck().getTaskId());
                 TaskAcknowledgement acknowledgement = message.getAck();
-                DispatchContext context = new DispatchContext(
-                        acknowledgement.getQueueLeaseId(), acknowledgement.getQueueFencingToken());
-                return acknowledgeTask(acknowledgement.getTaskId(), executorId, context)
+                return executorIdentity.authorizeExecutorMessage(caller, acknowledgement.getExecutorId())
+                        .chain(executorId -> {
+                            DispatchContext context = new DispatchContext(
+                                    acknowledgement.getQueueLeaseId(), acknowledgement.getQueueFencingToken());
+                            return acknowledgeTask(acknowledgement.getTaskId(), executorId, context);
+                        })
                         .replaceWith(EngineMessage.getDefaultInstance());
             }
             return Uni.createFrom().item(EngineMessage.getDefaultInstance());
