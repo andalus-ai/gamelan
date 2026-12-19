@@ -66,6 +66,20 @@ wait_http() {
   fail "$name did not become ready at $url"
 }
 
+wait_tcp() {
+  local port="$1"
+  local pid="$2"
+  local name="$3"
+  for _ in $(seq 1 120); do
+    if (echo >/dev/tcp/127.0.0.1/"$port") >/dev/null 2>&1; then
+      return 0
+    fi
+    kill -0 "$pid" 2>/dev/null || fail "$name process exited before opening port $port"
+    sleep 1
+  done
+  fail "$name did not open port $port"
+}
+
 start_engine() {
   (
     cd "$WORK"
@@ -81,7 +95,7 @@ start_engine() {
         -jar "$ENGINE_APP/quarkus-run.jar"
   ) >"$WORK/engine.log" 2>&1 &
   ENGINE_PID=$!
-  wait_http "http://127.0.0.1:$ENGINE_PORT/q/health/ready" "$ENGINE_PID" engine
+  wait_http "http://127.0.0.1:$ENGINE_PORT/api/v1/workflow-definitions" "$ENGINE_PID" engine
 }
 
 start_worker() {
@@ -96,7 +110,7 @@ start_worker() {
         -jar "$WORKER_APP/quarkus-run.jar"
   ) >"$WORK/worker.log" 2>&1 &
   WORKER_PID=$!
-  wait_http "http://127.0.0.1:$WORKER_PORT/q/health/ready" "$WORKER_PID" worker
+  wait_tcp "$WORKER_PORT" "$WORKER_PID" worker
 }
 
 start_client() {
@@ -113,7 +127,7 @@ start_client() {
         -jar "$CLIENT_APP/quarkus-run.jar"
   ) >"$WORK/client.log" 2>&1 &
   CLIENT_PID=$!
-  wait_http "http://127.0.0.1:$CLIENT_PORT/q/health/ready" "$CLIENT_PID" client
+  wait_tcp "$CLIENT_PORT" "$CLIENT_PID" client
 }
 
 wait_for_executor_registration() {
