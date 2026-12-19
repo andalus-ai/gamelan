@@ -39,6 +39,7 @@ public class PostgresWorkflowRunRepositoryTestResource implements QuarkusTestRes
                 "quarkus.hibernate-orm.schema-management.strategy", "none",
                 "quarkus.hibernate-reactive.schema-management.strategy", "none",
                 "quarkus.hibernate-orm.mapping.format.global", "ignore",
+                "quarkus.arc.selected-alternatives", "tech.kayys.gamelan.repository.PostgresWorkflowRunRepository",
                 "gamelan.workflow.persistence.store", "postgres",
                 "gamelan.workflow.wakeup.outbox.store", "postgres",
                 "gamelan.recovery.enabled", "false",
