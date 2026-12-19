@@ -51,6 +51,7 @@ public class PostgresWorkflowRunCursorQueryTestResource implements QuarkusTestRe
                         suspension_info JSONB,
                         pending_signals JSONB,
                         compensation_state JSONB,
+                        metadata JSONB,
                         created_at TIMESTAMPTZ NOT NULL,
                         started_at TIMESTAMPTZ,
                         completed_at TIMESTAMPTZ,
