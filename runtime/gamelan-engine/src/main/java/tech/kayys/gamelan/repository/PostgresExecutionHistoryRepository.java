@@ -3,6 +3,7 @@ package tech.kayys.gamelan.repository;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -597,7 +598,7 @@ public class PostgresExecutionHistoryRepository implements ExecutionHistoryRepos
                             .addValue(tenantValue(tenantId))
                             .addValue(eventType)
                             .addValue(writeJson(eventData))
-                            .addValue(occurredAt)
+                            .addValue(OffsetDateTime.ofInstant(occurredAt, ZoneOffset.UTC))
                             .addValue(writeJson(metadata != null ? metadata : Map.of())))
                     .map(rows -> rows.rowCount() == 1 || rows.iterator().hasNext());
         } catch (JsonProcessingException error) {

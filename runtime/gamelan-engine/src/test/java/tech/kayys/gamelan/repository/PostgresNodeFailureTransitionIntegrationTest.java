@@ -11,6 +11,8 @@ import jakarta.inject.Inject;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 
 import io.quarkus.test.common.QuarkusTestResource;
 import io.quarkus.test.junit.QuarkusTest;
@@ -27,6 +29,7 @@ import tech.kayys.gamelan.engine.workflow.WorkflowRunId;
 
 @QuarkusTest
 @QuarkusTestResource(PostgresNodeFailureTransitionTestResource.class)
+@Execution(ExecutionMode.SAME_THREAD)
 class PostgresNodeFailureTransitionIntegrationTest {
 
     private static final String TENANT_ID = "tenant-atomic";
