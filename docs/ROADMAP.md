@@ -1,8 +1,6 @@
 # Gamelan roadmap
 
-> Status: proposal, 2026-12-09. Nothing here was run for this document; it comes from reading the
-> repository at `00eafce`. Each claim is tagged **[read]** (seen in code or docs, not executed) or
-> **[verify]** (believed, needs a test before anyone relies on it). Update the tags as work lands.
+> Status: implementation roadmap, reconciled 2026-12-19 against the current `main` source/build files and recent merged changes. Historical phase notes retain their original evidence labels and dates; re-verify them before treating them as current. A source-level implementation note is not a passing test or production qualification.
 
 This roadmap says what Gamelan should provide so the same engine and workflow semantics serve three
 kinds of consumer, as [runtime-modes.md](architecture/runtime-modes.md) already requires:
@@ -17,16 +15,25 @@ Gamelan stays independent of any product that consumes it (AGENTS.md). Products 
 workflow factory are named below only as examples of an embedding host; nothing here asks Gamelan to
 import them.
 
+## Current repository snapshot — 2026-12-19
+
+This snapshot reconciles the older phase notes with the implementation visible on the current transition repository's `main` branch. It is deliberately conservative: source and configuration inspection do not establish that a feature is production-qualified.
+
+- **Build baseline:** Maven and Gradle centrally align Quarkus 4.0.1; Java 25 is the selected compiler release. Keep the two build systems independently verified.
+- **Framework extraction:** `gamelan-engine-core` no longer directly declares Quarkus Arc/Vert.x as production dependencies in its current Maven POM, but CDI API, MicroProfile Config API and Mutiny remain. The SPI still exposes framework/container-oriented API dependencies. Plain-JVM end-to-end execution remains open.
+- **Canonical topology:** `WorkflowDefinitionValidator` owns mandatory structural/DAG validation; `CompiledWorkflowDefinition` is the immutable topology used by runtime planning and passed to optional policy plugins. Keep policy extension behavior without duplicating mandatory cycle detection.
+- **Worker lifecycle:** queue contracts and lease-renewal/dispatch-timeout coordination have been extracted incrementally. Executor selection, dead-letter decisions and a complete portable worker lifecycle remain follow-up work.
+- **Plugin hosting:** `PluginHost` and registry state have been separated from concrete classloader ownership; concrete plugin manager/classloader and CDI service composition live in runtime modules. Remaining async/Mutiny and plugin-host extraction work is not complete.
+- **Executor ownership:** portable workload identity/ownership contracts, PostgreSQL persistence work, caller resolution and additive executor identity fields in ACK/result messages exist. Runtime enforcement across both gRPC service implementations and concurrency/integration tests remain open. Strict per-executor JWT mode remains the default; do not enable workload mode yet.
+- **Recent RPC correctness:** task-result reporting retains task ownership after failed result reports; cursor page-size validation has been added across SDK/transports. The open PR #380 adds cursor-query repository conformance tests; it is not merged and must not be described as part of `main`.
+- **Standalone/distributed:** both runtime modules and optional protocol/infrastructure integrations exist. Their compile status does not prove operational readiness, crash consistency or production qualification.
+
 ## Where Gamelan stands today
 
 - **[read]** The model is right: `framework/` (plain Java by intent), `runtime/` (Quarkus hosting and
   adapters), `sdk/` (local and remote client and executor SDKs). The three modes and the dependency
   rule are written down in `runtime-modes.md`.
-- **[read]** The framework is **not yet Quarkus-free**, as `framework-decoupling-audit.md` says.
-  `gamelan-engine-core` still depends on `quarkus-arc` and `quarkus-vertx`; `gamelan-engine-spi`
-  still pulls CDI, MicroProfile OpenAPI and Jackson annotations; `gamelan-sdk-executor-local` pulls
-  `quarkus-arc`, `quarkus-messaging-kafka` and `quarkus-grpc`; `gamelan-sdk-client-local` uses Lombok.
-  So "embedded library" is a target, not something a plain `java -jar` host can do today.
+- **[read, 2026-12-19]** The framework is **not yet proven plain-JVM/container-free**. The current `gamelan-engine-core` Maven production dependency block no longer directly declares Quarkus Arc or Quarkus Vert.x, but it still declares CDI API, MicroProfile Config API and Mutiny; Quarkus JUnit dependencies are test-scoped. `gamelan-engine-spi` still declares CDI/Inject, Mutiny, Jackson annotations, Jakarta Validation and MicroProfile OpenAPI. The plugin SPI and local SDKs require separate current source/resolved-graph verification. See [dependency-boundaries.md](architecture/dependency-boundaries.md). A complete plain-JVM end-to-end execution path remains unproven.
 - **[read]** Durable single-node pieces exist in `gamelan-runtime-core`: file-backed run, definition,
   execution-history and recovery-lease repositories, next to in-memory ones, with repository tests.
   Nothing I found proves crash safety (atomic replace, fsync, single-writer lock) or that a waiting
