@@ -96,3 +96,12 @@ The cross-project capability inventory and consolidation register is maintained 
 - Ownership claims must be atomic across replicas, idempotent only for the same stable owner and executor type, and must never transfer a retained or revoked ID to another owner implicitly.
 - Preserve the existing strict `executor_id` token mode until release-scoped persistence and all RPC authorization tests are complete. Fail closed when the ownership store is unavailable.
 - Keep task broker ownership, queue fencing, and workflow execution-token validation independent from executor ownership.
+
+## PostgreSQL executor ownership persistence
+
+- In distributed mode, PostgreSQL is the sole authority for workload-to-executor ownership. Redis executor discovery/cache data must never be used to authorize ownership.
+- Claims use a unique executor ID and an insert-first transaction; never implement check-then-insert with an application lock or upsert that rewrites the owner.
+- A conflict is idempotent only for the same issuer, subject, tenant, release, workload, and normalized executor type while the binding is ACTIVE.
+- Revocation is owner-checked and leaves a permanent tombstone. Do not delete or recycle ownership rows as part of ordinary executor unregister/cleanup.
+- Persist successful claim/revocation audit events in the same transaction as the ownership transition. Never persist bearer tokens or mutable endpoint metadata in the ownership record.
+- Keep this adapter in the distributed runtime; do not pull PostgreSQL/Quarkus dependencies into framework SPI or plain embedded mode.
