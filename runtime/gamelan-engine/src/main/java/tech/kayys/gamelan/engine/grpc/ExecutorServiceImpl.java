@@ -89,7 +89,7 @@ public class ExecutorServiceImpl implements ExecutorService {
             UnregisterExecutorRequest request) {
 
         AuthenticatedExecutorIdentity.Caller caller = executorIdentity.capture();
-        return executorIdentity.authorizeExecutor(caller, request.getExecutorId())
+        return executorIdentity.revokeExecutor(caller, request.getExecutorId())
                 .chain(executorId -> {
                     LOG.info("gRPC: Unregistering executor: {}", executorId);
                     return executorRegistry.unregisterExecutor(executorId)
