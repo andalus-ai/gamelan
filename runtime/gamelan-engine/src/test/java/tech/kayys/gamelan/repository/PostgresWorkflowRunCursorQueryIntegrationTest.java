@@ -1,0 +1,127 @@
+package tech.kayys.gamelan.repository;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+
+import jakarta.inject.Inject;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
+
+import io.quarkus.test.InjectMock;
+import io.quarkus.test.common.QuarkusTestResource;
+import io.quarkus.test.junit.QuarkusTest;
+import io.smallrye.mutiny.Uni;
+import io.vertx.mutiny.sqlclient.Pool;
+import io.vertx.mutiny.sqlclient.Tuple;
+import tech.kayys.gamelan.engine.repository.WorkflowDefinitionRepository;
+import tech.kayys.gamelan.engine.repository.WorkflowRunQueryCursor;
+import tech.kayys.gamelan.engine.repository.WorkflowRunQueryPage;
+import tech.kayys.gamelan.engine.repository.contract.WorkflowRunCursorQueryContract;
+import tech.kayys.gamelan.engine.run.RunStatus;
+import tech.kayys.gamelan.engine.tenant.TenantId;
+import tech.kayys.gamelan.engine.workflow.WorkflowDefinition;
+import tech.kayys.gamelan.engine.workflow.WorkflowRun;
+
+@QuarkusTest
+@QuarkusTestResource(PostgresWorkflowRunCursorQueryTestResource.class)
+@Execution(ExecutionMode.SAME_THREAD)
+class PostgresWorkflowRunCursorQueryIntegrationTest {
+
+    private static final String TENANT_ID = WorkflowRunCursorQueryContract.CURSOR_QUERY_TENANT.value();
+    private static final String OTHER_TENANT_ID = WorkflowRunCursorQueryContract.CURSOR_QUERY_OTHER_TENANT.value();
+    private static final String DEFINITION_ID = "cursor-contract-definition";
+    private static final Instant SHARED_CREATED_AT = Instant.parse("2026-01-02T03:04:05.123456Z");
+
+    @Inject
+    PostgresWorkflowRunRepository repository;
+
+    @Inject
+    Pool pgPool;
+
+    @InjectMock
+    WorkflowDefinitionRepository definitionRepository;
+
+    private WorkflowDefinition definition;
+
+    @BeforeEach
+    void resetDatabase() {
+        definition = WorkflowRunCursorQueryContract.cursorQueryDefinition();
+        when(definitionRepository.findByIdIncludingInactive(any(), any()))
+                .thenReturn(Uni.createFrom().item(definition));
+
+        pgPool.query("TRUNCATE TABLE workflow_runs").execute().await().indefinitely();
+        insertRun("cursor-run-a", TENANT_ID, "RUNNING", SHARED_CREATED_AT);
+        insertRun("cursor-run-b", TENANT_ID, "RUNNING", SHARED_CREATED_AT);
+        insertRun("cursor-run-c", TENANT_ID, "RUNNING", SHARED_CREATED_AT);
+        insertRun("cursor-run-not-running", TENANT_ID, "CREATED", SHARED_CREATED_AT);
+        insertRun("cursor-run-other-tenant", OTHER_TENANT_ID, "RUNNING", SHARED_CREATED_AT);
+    }
+
+    @Test
+    void queryCursorUsesRunIdAsTieBreakerAcrossPostgresPages() {
+        List<WorkflowRun> actual = new ArrayList<>();
+        WorkflowRunQueryCursor cursor = null;
+        boolean hasMore;
+
+        do {
+            WorkflowRunQueryPage page = repository.query(
+                    TenantId.of(TENANT_ID),
+                    definition.id(),
+                    RunStatus.RUNNING,
+                    cursor,
+                    1).await().indefinitely();
+
+            assertEquals(1, page.runs().size());
+            actual.addAll(page.runs());
+            hasMore = page.hasMore();
+            if (hasMore) {
+                assertNotNull(page.nextCursor());
+                cursor = page.nextCursor();
+            } else {
+                assertNull(page.nextCursor());
+            }
+        } while (hasMore);
+
+        assertEquals(List.of("cursor-run-c", "cursor-run-b", "cursor-run-a"),
+                actual.stream().map(run -> run.getId().value()).toList());
+        assertEquals(3, actual.stream().map(WorkflowRun::getId).distinct().count());
+    }
+
+    @Test
+    void queryCursorAppliesTenantAndStatusFiltersInPostgres() {
+        WorkflowRunQueryPage tenantPage = repository.query(
+                TenantId.of(TENANT_ID), definition.id(), RunStatus.RUNNING, null, 10)
+                .await().indefinitely();
+        WorkflowRunQueryPage otherTenantPage = repository.query(
+                TenantId.of(OTHER_TENANT_ID), definition.id(), RunStatus.RUNNING, null, 10)
+                .await().indefinitely();
+
+        assertEquals(List.of("cursor-run-c", "cursor-run-b", "cursor-run-a"),
+                tenantPage.runs().stream().map(run -> run.getId().value()).toList());
+        assertTrue(otherTenantPage.runs().isEmpty());
+    }
+
+    private void insertRun(String runId, String tenantId, String status, Instant createdAt) {
+        pgPool.preparedQuery("""
+                INSERT INTO workflow_runs
+                    (run_id, tenant_id, definition_id, definition_version, status,
+                     context_variables, node_executions, execution_path,
+                     created_at, last_updated_at, version)
+                VALUES ($1, $2, $3, '1.0.0', $4, '{}'::jsonb, '{}'::jsonb,
+                        '[]'::jsonb, $5, $5, 0)
+                """)
+                .execute(Tuple.of(runId, tenantId, DEFINITION_ID, status, createdAt))
+                .await().indefinitely();
+    }
+}
