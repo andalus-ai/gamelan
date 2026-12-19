@@ -195,6 +195,18 @@ The following distinctions were confirmed in the current `main` source. This inv
 | `DagValidatorPlugin` | Rebuilds graph analysis and repeats cycle detection; additionally applies configurable single-root, orphan/connectivity, depth/width policies | Separate mandatory cycle logic from genuinely optional DAG policy rules; preserve plugin extension behavior during migration |
 | `DefaultDagSchedulerService` | Deprecated legacy compatibility service; its own topological ordering is documented as unused by the current runtime | Do not treat it as an active competing scheduler. Retain/deprecate per compatibility policy; do not invest in it as the canonical ordering implementation |
 
+### Canonical validation implementation update
+
+The mandatory definition checks now have one framework-neutral implementation: `WorkflowDefinitionValidator.validate(WorkflowDefinition)` in engine SPI.
+
+- `WorkflowDefinition.validate()` remains source-compatible and delegates to the canonical validator.
+- `CompiledWorkflowDefinition.compile(...)` invokes the canonical validator before building topology.
+- Runtime `WorkflowValidator` invokes the same canonical validator before adding optional plugin diagnostics and metrics.
+- The iterative DAG cycle check and existing structural/executor/I/O checks live in the canonical validator; optional plugins cannot replace or disable them.
+- A parity test asserts that the compatibility facade returns the same result as the canonical validator for valid and invalid DAG definitions.
+
+This is an extraction, not a new graph model or compiler. It preserves the current validation result shape and existing diagnostic strings. Build/test execution is not claimed until CI reports a result for this branch.
+
 ### Immediate consolidation direction
 
 1. Keep `WorkflowDefinition.validate()` source/binary compatibility while moving toward one canonical validator implementation used by both direct callers and runtime admission.

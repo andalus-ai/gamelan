@@ -20,6 +20,7 @@ import tech.kayys.gamelan.engine.node.NodeDefinition;
 import tech.kayys.gamelan.engine.node.NodeId;
 import tech.kayys.gamelan.engine.run.ValidationResult;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinition;
+import tech.kayys.gamelan.engine.workflow.WorkflowDefinitionValidator;
 import tech.kayys.gamelan.engine.workflow.WorkflowMode;
 import tech.kayys.gamelan.engine.plugin.PluginService;
 import tech.kayys.gamelan.plugin.validator.WorkflowValidatorPlugin;
@@ -62,7 +63,7 @@ public class WorkflowValidator {
 
         int structuralErrors = 0;
         try {
-            ValidationResult structural = workflow.validate();
+            ValidationResult structural = WorkflowDefinitionValidator.validate(workflow);
             if (!structural.isValid()) {
                 if (structural.errors().isEmpty()) {
                     errors.add(defaultedMessage(
