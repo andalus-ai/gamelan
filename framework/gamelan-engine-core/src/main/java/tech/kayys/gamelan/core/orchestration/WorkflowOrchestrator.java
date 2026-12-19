@@ -374,7 +374,7 @@ public class WorkflowOrchestrator {
                         inputs.put(binding.targetPort(), value);
                 }
 
-                return Map.copyOf(inputs);
+                return inputs;
         }
 
         /**
