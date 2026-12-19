@@ -98,6 +98,32 @@ class WorkflowDefinitionCompilerTest {
     }
 
     @Test
+    void compile_doesNotAliasDefinitionsWithCollidingHashCodes() {
+        WorkflowDefinitionCompiler compiler = new WorkflowDefinitionCompiler();
+        compiler.cacheEnabled = true;
+        WorkflowDefinition first = workflow(
+                "wf-hash-collision",
+                WorkflowMode.FLOW,
+                List.of(nodeWithId("Aa")));
+        WorkflowDefinition second = workflow(
+                "wf-hash-collision",
+                WorkflowMode.FLOW,
+                List.of(nodeWithId("BB")));
+
+        assertEquals(first.hashCode(), second.hashCode(),
+                "The fixture must exercise a real WorkflowDefinition hash collision");
+
+        CompiledWorkflowDefinition firstCompiled = compiler.compile(first);
+        CompiledWorkflowDefinition secondCompiled = compiler.compile(second);
+
+        assertEquals(List.of(NodeId.of("Aa")), firstCompiled.startNodeIds());
+        assertEquals(List.of(NodeId.of("BB")), secondCompiled.startNodeIds());
+        assertTrue(firstCompiled != secondCompiled,
+                "Different compilation inputs must not reuse the same cached topology");
+        assertEquals(2, compiler.cacheSize());
+    }
+
+    @Test
     void compile_usesBoundedLruCacheWhenEnabled() {
         WorkflowDefinitionCompiler compiler = new WorkflowDefinitionCompiler();
         compiler.cacheEnabled = true;
@@ -230,6 +256,20 @@ class WorkflowDefinitionCompilerTest {
                 "local",
                 Map.of(),
                 java.util.Arrays.stream(dependencies).map(NodeId::of).toList(),
+                List.of(),
+                RetryPolicy.none(),
+                Duration.ZERO,
+                false);
+    }
+
+    private static NodeDefinition nodeWithId(String id) {
+        return new NodeDefinition(
+                NodeId.of(id),
+                "same-node-name",
+                NodeType.TASK,
+                "local",
+                Map.of(),
+                List.of(),
                 List.of(),
                 RetryPolicy.none(),
                 Duration.ZERO,
