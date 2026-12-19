@@ -10,7 +10,6 @@ import io.quarkus.test.common.QuarkusTestResource;
 import io.quarkus.test.junit.QuarkusTest;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRepository;
 import tech.kayys.gamelan.engine.repository.contract.WorkflowRunRepositoryContract;
-import tech.kayys.gamelan.engine.tenant.TenantId;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinition;
 
 @QuarkusTest
@@ -39,7 +38,6 @@ class PostgresWorkflowRunRepositoryContractTest implements WorkflowRunRepository
 
     @Override
     public WorkflowRunRepository newWorkflowRunRepository(WorkflowDefinition definition) {
-        prepareWorkflowDefinition(definition);
         return workflowRunRepository;
     }
 
