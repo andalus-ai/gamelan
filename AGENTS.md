@@ -127,3 +127,12 @@ The cross-project capability inventory and consolidation register is maintained 
 - DAG, FLOW and STATE remain the workflow modes. Agentic is a workload qualification profile, not a fourth mode.
 - Keep executor ownership, tenant isolation, role/scope authorization, queue lease/fencing and workflow execution-token validation as separate security controls. Workload-scoped executor authorization remains disabled until every relevant RPC path in both service implementations enforces persisted ownership and integration tests pass.
 - Documentation status must distinguish source presence from test proof and production qualification. Never claim a build, test, crash-recovery guarantee or security control passed unless it was actually verified.
+
+
+## PostgreSQL executor ownership integration tests
+
+- Test the distributed ownership adapter against real PostgreSQL with Testcontainers; mocks cannot establish unique-index arbitration, transaction visibility, or concurrent revocation behavior.
+- Assert competing workload claims have exactly one winner, same-owner/type retries are idempotent only while ACTIVE, conflicting owners/types never receive the existing owner's record, and revoked IDs remain reserved.
+- Assert claim/revocation audit rows commit exactly once with their ownership transition.
+- Keep these tests isolated with their own database/schema and run them serially when they share a database.
+- Do not describe a test as restart coverage unless the test actually restarts the application/database or proves persisted state across a new repository/application instance.
