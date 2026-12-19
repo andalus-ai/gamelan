@@ -1,6 +1,7 @@
 package tech.kayys.gamelan.sdk.client;
 
 import io.smallrye.mutiny.Uni;
+import tech.kayys.gamelan.engine.repository.WorkflowRunQueryLimits;
 
 /**
  * Fluent builder for cursor-based workflow-run queries.
@@ -36,7 +37,13 @@ public class QueryRunsCursorBuilder {
         return this;
     }
 
+    /**
+     * Sets the requested page size. Supported values are 1 through 1000.
+     *
+     * @throws IllegalArgumentException when the size is outside the supported range
+     */
     public QueryRunsCursorBuilder size(int size) {
+        WorkflowRunQueryLimits.validateSize(size);
         this.size = size;
         return this;
     }
