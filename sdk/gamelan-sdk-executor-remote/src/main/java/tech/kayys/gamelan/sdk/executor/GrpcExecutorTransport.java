@@ -68,6 +68,18 @@ import tech.kayys.gamelan.engine.workflow.WorkflowRunId;
 public class GrpcExecutorTransport implements RemoteExecutorTransport {
 
     private static final Logger LOG = LoggerFactory.getLogger(GrpcExecutorTransport.class);
+
+    /** The longest wait between two retries when the configured delay is shorter. */
+    private static final Duration MAX_RETRY_BACKOFF = Duration.ofSeconds(30);
+
+    /**
+     * The upper bound for Mutiny's exponential back-off that starts at {@code initial}. It must not be below the initial delay: Mutiny draws its
+     * jitter from a range that is empty then and throws {@code IllegalArgumentException: bound must be greater than origin} instead of retrying,
+     * which is what the default {@code grpc.retry.delay=5s} with a 1 s bound did to every registration retry.
+     */
+    static Duration maxRetryBackOff(Duration initial) {
+        return initial.compareTo(MAX_RETRY_BACKOFF) > 0 ? initial : MAX_RETRY_BACKOFF;
+    }
     static final String METADATA_RUNTIME_ID = "gamelan.executor.runtime-id";
     static final String METADATA_EXECUTOR_TYPE = "gamelan.executor.type";
     static final String METADATA_EXECUTOR_VERSION = "gamelan.executor.version";
@@ -288,7 +300,7 @@ public class GrpcExecutorTransport implements RemoteExecutorTransport {
                     startTaskStream(registration);
                     LOG.info("Executor registered successfully with ID: {}", resp.getExecutorId());
                 })
-                .onFailure().retry().withBackOff(retryDelay, Duration.ofSeconds(1)).atMost(maxRetries)
+                .onFailure().retry().withBackOff(retryDelay, maxRetryBackOff(retryDelay)).atMost(maxRetries)
                 .onFailure()
                 .invoke(error -> LOG.error("Failed to register executor {} after {} retries",
                         request.getExecutorId(), maxRetries, error))
@@ -315,7 +327,7 @@ public class GrpcExecutorTransport implements RemoteExecutorTransport {
 
         return stub.unregisterExecutor(request)
                 .onItem().invoke(resp -> LOG.info("Executor unregistered successfully: {}", executorId))
-                .onFailure().retry().withBackOff(retryDelay, Duration.ofSeconds(1)).atMost(maxRetries)
+                .onFailure().retry().withBackOff(retryDelay, maxRetryBackOff(retryDelay)).atMost(maxRetries)
                 .onFailure()
                 .invoke(error -> LOG.error("Failed to unregister executor {} after {} retries", executorId, maxRetries,
                         error))
@@ -489,7 +501,7 @@ public class GrpcExecutorTransport implements RemoteExecutorTransport {
                 .build();
 
         stub.acknowledgeTask(acknowledgement)
-                .onFailure().retry().withBackOff(retryDelay, Duration.ofSeconds(1)).atMost(maxRetries)
+                .onFailure().retry().withBackOff(retryDelay, maxRetryBackOff(retryDelay)).atMost(maxRetries)
                 .subscribe().with(
                         ignored -> LOG.trace("Acknowledged gRPC task: {}", taskId),
                         error -> LOG.warn("Failed to acknowledge gRPC task {} after {} retries",
@@ -583,7 +595,7 @@ public class GrpcExecutorTransport implements RemoteExecutorTransport {
 
         return stub.reportResults(Multi.createFrom().item(protoResult))
                 .onItem().invoke(() -> LOG.debug("Result sent successfully for task: {}", result.getNodeId()))
-                .onFailure().retry().withBackOff(retryDelay, Duration.ofSeconds(1)).atMost(maxRetries)
+                .onFailure().retry().withBackOff(retryDelay, maxRetryBackOff(retryDelay)).atMost(maxRetries)
                 .onFailure().invoke(error -> LOG.error("Failed to send result for task {} after {} retries",
                         result.getNodeId(), maxRetries, error))
                 .onTermination().invoke(() -> completeStreamedTask(taskId))
