@@ -63,6 +63,26 @@ class PostgresExecutorOwnershipRepositoryTest {
     }
 
     @Test
+    void concurrentDifferentWorkloadsCannotBothClaimTheSameExecutorId() {
+        var pair = Uni.combine().all()
+                .unis(repository.claim(ownership(EXECUTOR_ID, OWNER)),
+                        repository.claim(ownership(EXECUTOR_ID, OTHER_OWNER)))
+                .asTuple()
+                .await().indefinitely();
+
+        List<OwnershipClaimResult.Status> statuses = List.of(
+                pair.getItem1().status(), pair.getItem2().status());
+        assertEquals(1L, statuses.stream()
+                .filter(status -> status == OwnershipClaimResult.Status.CLAIMED).count());
+        assertEquals(1L, statuses.stream()
+                .filter(status -> status == OwnershipClaimResult.Status.OWNED_BY_ANOTHER).count());
+        assertTrue(Set.of("workload-a", "workload-b")
+                .contains(scalarText("SELECT workload_id FROM executor_ownerships")));
+        assertEquals(1L, count("SELECT COUNT(*) FROM executor_ownerships"));
+        assertEquals(1L, count("SELECT COUNT(*) FROM executor_ownership_events"));
+    }
+
+    @Test
     void anotherWorkloadCannotTakeOverAnExistingExecutorId() {
         repository.claim(ownership(EXECUTOR_ID, OWNER)).await().indefinitely();
 
@@ -75,7 +95,7 @@ class PostgresExecutorOwnershipRepositoryTest {
     }
 
     @Test
-    void revokedExecutorIdRemainsReservedAfterRestartLikeRepositoryRecreation() {
+    void revokedExecutorIdRemainsReservedAcrossSubsequentLookups() {
         repository.claim(ownership(EXECUTOR_ID, OWNER)).await().indefinitely();
         assertTrue(repository.revoke(EXECUTOR_ID, OWNER, Instant.now()).await().indefinitely());
 
@@ -102,6 +122,22 @@ class PostgresExecutorOwnershipRepositoryTest {
         assertEquals(ExecutorOwnership.Status.REVOKED, binding.status());
         assertEquals(1L, binding.version());
         assertEquals(2L, count("SELECT COUNT(*) FROM executor_ownership_events"));
+    }
+
+    @Test
+    void concurrentRevocationProducesOneAuditTransition() {
+        repository.claim(ownership(EXECUTOR_ID, OWNER)).await().indefinitely();
+
+        var pair = Uni.combine().all()
+                .unis(repository.revoke(EXECUTOR_ID, OWNER, Instant.now()),
+                        repository.revoke(EXECUTOR_ID, OWNER, Instant.now()))
+                .asTuple()
+                .await().indefinitely();
+
+        assertEquals(1L, List.of(pair.getItem1(), pair.getItem2()).stream().filter(Boolean::booleanValue).count());
+        assertEquals(1L, count("SELECT COUNT(*) FROM executor_ownership_events WHERE event_type = 'REVOKED'"));
+        assertEquals(ExecutorOwnership.Status.REVOKED,
+                repository.findByExecutorId(EXECUTOR_ID).await().indefinitely().orElseThrow().status());
     }
 
     @Test
