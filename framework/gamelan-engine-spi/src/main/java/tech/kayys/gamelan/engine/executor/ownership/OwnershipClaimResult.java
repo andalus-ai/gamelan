@@ -14,6 +14,9 @@ public record OwnershipClaimResult(Status status, Optional<ExecutorOwnership> ow
         if ((status == Status.CLAIMED || status == Status.ALREADY_OWNED) && ownership.isEmpty()) {
             throw new IllegalArgumentException(status + " requires the resulting ownership");
         }
+        if (status == Status.OWNED_BY_ANOTHER && ownership.isPresent()) {
+            throw new IllegalArgumentException("Conflicting ownership must not expose the existing owner");
+        }
     }
 
     public static OwnershipClaimResult claimed(ExecutorOwnership ownership) {
