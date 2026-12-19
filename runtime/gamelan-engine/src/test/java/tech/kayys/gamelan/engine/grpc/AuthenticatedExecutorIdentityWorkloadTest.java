@@ -108,6 +108,28 @@ class AuthenticatedExecutorIdentityWorkloadTest {
                 org.mockito.ArgumentMatchers.any());
     }
 
+    @Test
+    void repeatedUnregisterCanFinishCleanupAfterOwnershipWasRevoked() {
+        AuthenticatedExecutorIdentity resolver = workloadResolver();
+        ExecutorOwnershipRepository repository = mock(ExecutorOwnershipRepository.class);
+        resolver.ownershipRepositories = resolvable(repository);
+        var caller = resolver.capture();
+        Instant now = Instant.now();
+        ExecutorOwnership revoked = new ExecutorOwnership(
+                "executor-1", caller.workloadIdentity().issuer(), caller.workloadIdentity().subject(),
+                caller.workloadIdentity().tenantId(), caller.workloadIdentity().releaseId(),
+                caller.workloadIdentity().workloadId(), "email", now, now,
+                ExecutorOwnership.Status.REVOKED, 1);
+        when(repository.findByExecutorId("executor-1"))
+                .thenReturn(Uni.createFrom().item(Optional.of(revoked)));
+
+        assertEquals("executor-1", resolver.revokeExecutor(caller, "executor-1").await().indefinitely());
+        org.mockito.Mockito.verify(repository, org.mockito.Mockito.never())
+                .revoke(org.mockito.ArgumentMatchers.anyString(),
+                        org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any());
+    }
+
     @SuppressWarnings("unchecked")
     private Instance<ExecutorOwnershipRepository> resolvable(ExecutorOwnershipRepository repository) {
         Instance<ExecutorOwnershipRepository> instance = mock(Instance.class);
