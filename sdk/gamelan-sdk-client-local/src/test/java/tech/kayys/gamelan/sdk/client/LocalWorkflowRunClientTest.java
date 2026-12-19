@@ -36,6 +36,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -139,7 +140,7 @@ class LocalWorkflowRunClientTest {
                 () -> client.queryRunsCursor("wf-1", "RUNNING", null, 0));
         assertThrows(IllegalArgumentException.class,
                 () -> client.queryRunsCursor("wf-1", "RUNNING", null, 1001));
-        verify(runManager, never()).queryRuns(any(), any(), any(), any(), any());
+        verifyNoInteractions(runManager);
     }
 
     @Test
