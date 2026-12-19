@@ -123,8 +123,8 @@ Registration must be a single atomic ownership operation:
 - If the ID is bound to another owner or type, reject with permission denied /
   conflict. Never overwrite or transfer ownership during registration.
 - Concurrent first registrations for the same ID must have exactly one winner.
-- Unregistration revokes/removes the binding according to retention policy; an
-  ID must not become claimable by a different workload through a race.
+- Unregistration revokes the active binding and retains its tombstone. An
+  executor ID is never recycled or claimable by a different workload.
 
 ### Authorization on every operation
 
@@ -301,8 +301,9 @@ accessing registry, broker, or workflow state:
 
 - Registration claims the executor ID before publishing the executor to the
   registry. The claim is atomic in the configured ownership repository.
-- Unregister, heartbeat, and task streaming verify the ACTIVE persisted
-  binding before operating on the selected executor.
+- Unregister first verifies and revokes the ACTIVE persisted binding; the
+  revoked row remains reserved. Heartbeat and task streaming verify the ACTIVE
+  persisted binding before operating on the selected executor.
 - Unary ACKs and client-streamed results authorize each message's explicit
   `executor_id` when present. Workload mode requires it; legacy strict tokens
   may omit it because their JWT identifies exactly one executor.
