@@ -1,6 +1,6 @@
 # Release-scoped executor workload identity
 
-**Status:** Proposed contract; implementation not yet enabled  
+**Status:** Contract accepted; portable SPI/domain model added; runtime enforcement not yet enabled  
 **Scope:** Gamelan executor control-plane authorization and Wayang remote releases
 
 ## Context
@@ -206,6 +206,27 @@ tenant or release.
     continue to reject cross-executor and stale work.
 13. Ownership-store failures fail closed.
 14. Revoked workload and revoked executor bindings cannot continue operating.
+
+## Implementation status
+
+The first implementation slice adds the portable types in
+`framework/gamelan-engine-spi`:
+
+- `ExecutorWorkloadIdentity`: verified owner claims plus an explicit
+  normalized executor-type allow-list; it is not a JWT parser.
+- `ExecutorOwnership`: immutable owner binding separate from mutable executor
+  registration metadata.
+- `OwnershipClaimResult`: explicit new-claim, same-owner-idempotent, and
+  conflicting-owner outcomes.
+- `ExecutorOwnershipRepository`: asynchronous SPI for atomic claim, lookup,
+  and owner-checked revocation.
+
+The SPI is not yet wired into runtime registration or any gRPC operation.
+There is no persistent adapter or release-scoped JWT mode enabled yet. The
+existing strict `executor_id` authorization remains unchanged. The next
+implementation phase is a durable ownership adapter and atomic registration
+integration; only after that should the shared RPC authorization policy be
+connected.
 
 ## Rollout
 
