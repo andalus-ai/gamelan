@@ -23,6 +23,7 @@ import tech.kayys.gamelan.engine.run.RunResponse;
 import tech.kayys.gamelan.engine.run.RunResponseMapper;
 import tech.kayys.gamelan.engine.run.RunStatus;
 import tech.kayys.gamelan.engine.repository.WorkflowRunQueryCursor;
+import tech.kayys.gamelan.engine.repository.WorkflowRunQueryLimits;
 import tech.kayys.gamelan.engine.repository.WorkflowRunQueryPage;
 import tech.kayys.gamelan.engine.run.dto.ResumeRunRequest;
 import tech.kayys.gamelan.engine.signal.Signal;
@@ -137,8 +138,10 @@ public class WorkflowRunResource {
             @QueryParam("status") RunStatus status,
             @QueryParam("cursor") String cursorToken,
             @QueryParam("size") @jakarta.ws.rs.DefaultValue("10") int size) {
-        if (size < 1 || size > 1000) {
-            throw new BadRequestException("size must be between 1 and 1000");
+        try {
+            WorkflowRunQueryLimits.validateSize(size);
+        } catch (IllegalArgumentException exception) {
+            throw new BadRequestException(exception.getMessage(), exception);
         }
         WorkflowDefinitionId wfDefId = definitionId != null && !definitionId.isBlank()
                 ? new WorkflowDefinitionId(definitionId.trim())
