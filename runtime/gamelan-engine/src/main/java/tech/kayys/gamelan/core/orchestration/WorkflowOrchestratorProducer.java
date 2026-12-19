@@ -5,6 +5,7 @@ import jakarta.enterprise.inject.Produces;
 
 import tech.kayys.gamelan.core.engine.WorkflowEngine;
 import tech.kayys.gamelan.engine.context.EngineContext;
+import tech.kayys.gamelan.engine.binding.WorkflowBindingResolver;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRepository;
 import tech.kayys.gamelan.engine.saga.CompensationService;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinitionService;
@@ -28,13 +29,15 @@ public class WorkflowOrchestratorProducer {
             WorkflowRunRepository runRepository,
             WorkflowDefinitionService definitionService,
             WorkflowRunManager runManager,
-            CompensationService compensationService) {
+            CompensationService compensationService,
+            WorkflowBindingResolver bindingResolver) {
         return new WorkflowOrchestrator(
                 workflowEngine,
                 engineContext,
                 runRepository,
                 definitionService,
                 runManager,
-                compensationService);
+                compensationService,
+                bindingResolver);
     }
 }
