@@ -32,6 +32,22 @@ class WorkflowDefinitionValidationTest {
     private static final TenantId TENANT = TenantId.of("tenant-1");
 
     @Test
+    void validate_compatibilityEntryPointDelegatesToCanonicalValidator() {
+        WorkflowDefinition valid = workflow(WorkflowMode.FLOW, List.of(node("start")), Map.of(), Map.of());
+        WorkflowDefinition invalidDag = workflow(
+                WorkflowMode.DAG,
+                List.of(
+                        node("anchor"),
+                        node("a", List.of("b"), List.of()),
+                        node("b", List.of("a"), List.of())),
+                Map.of(),
+                Map.of());
+
+        assertEquals(WorkflowDefinitionValidator.validate(valid), valid.validate());
+        assertEquals(WorkflowDefinitionValidator.validate(invalidDag), invalidDag.validate());
+    }
+
+    @Test
     void validate_returnsDetailedErrorsForInvalidGraph() {
         WorkflowDefinition definition = workflow(
                 WorkflowMode.DAG,
