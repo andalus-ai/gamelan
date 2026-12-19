@@ -52,7 +52,7 @@ public final class WorkflowDefinitionValidator {
                 : ValidationResult.failure("Invalid workflow definition", errors);
     }
 
-    private static void validateNodes(List<String> errors) {
+    private static void validateNodes(WorkflowDefinition definition, List<String> errors) {
         if (definition.nodes().isEmpty()) {
             errors.add("Workflow must have at least one node");
             return;
@@ -73,7 +73,7 @@ public final class WorkflowDefinitionValidator {
         }
     }
 
-    private static void validateExecutorSelection(List<String> errors) {
+    private static void validateExecutorSelection(WorkflowDefinition definition, List<String> errors) {
         for (NodeDefinition node : definition.nodes()) {
             try {
                 ExecutorSelectionPolicy policy = ExecutorSelectionPolicy.fromContext(node.configuration());
@@ -92,8 +92,8 @@ public final class WorkflowDefinitionValidator {
      * Detects dependency cycles with an explicit DFS stack. Workflow definitions can
      * contain very deep graphs, so cycle validation must not consume the JVM call stack.
      */
-    private static boolean hasCircularDependencies() {
-        Map<NodeId, List<NodeId>> graph = buildDependencyGraph();
+    private static boolean hasCircularDependencies(WorkflowDefinition definition) {
+        Map<NodeId, List<NodeId>> graph = buildDependencyGraph(definition);
         Set<NodeId> visited = new HashSet<>();
         Set<NodeId> active = new HashSet<>();
 
@@ -136,7 +136,7 @@ public final class WorkflowDefinitionValidator {
         return false;
     }
 
-    private static Map<NodeId, List<NodeId>> buildDependencyGraph() {
+    private static Map<NodeId, List<NodeId>> buildDependencyGraph(WorkflowDefinition definition) {
         Map<NodeId, List<NodeId>> graph = new HashMap<>();
         for (NodeDefinition node : definition.nodes()) {
             graph.put(node.id(), List.copyOf(node.dependsOn()));
@@ -144,7 +144,7 @@ public final class WorkflowDefinitionValidator {
         return graph;
     }
 
-    private static void validateDependencies(List<String> errors) {
+    private static void validateDependencies(WorkflowDefinition definition, List<String> errors) {
         Set<NodeId> nodeIds = definition.nodes().stream()
                 .map(NodeDefinition::id)
                 .collect(Collectors.toSet());
@@ -162,7 +162,7 @@ public final class WorkflowDefinitionValidator {
         }
     }
 
-    private static void validateTransitions(List<String> errors) {
+    private static void validateTransitions(WorkflowDefinition definition, List<String> errors) {
         Set<NodeId> nodeIds = definition.nodes().stream()
                 .map(NodeDefinition::id)
                 .collect(Collectors.toSet());
@@ -180,7 +180,7 @@ public final class WorkflowDefinitionValidator {
         }
     }
 
-    private static void validateIO(List<String> errors) {
+    private static void validateIO(WorkflowDefinition definition, List<String> errors) {
         definition.inputs().keySet().stream()
                 .filter(key -> key == null || key.isBlank())
                 .forEach(key -> errors.add("Workflow input name cannot be blank"));
