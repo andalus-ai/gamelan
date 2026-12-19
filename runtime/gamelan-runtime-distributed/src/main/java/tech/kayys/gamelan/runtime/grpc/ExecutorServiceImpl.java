@@ -72,7 +72,7 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
     @Override
     public Uni<Empty> unregisterExecutor(UnregisterExecutorRequest request) {
         AuthenticatedExecutorIdentity.Caller caller = executorIdentity.capture();
-        return executorIdentity.authorizeExecutor(caller, request.getExecutorId())
+        return executorIdentity.revokeExecutor(caller, request.getExecutorId())
                 .chain(executorId -> {
                     LOG.info("Received unregistration request from executor: {}", executorId);
                     return executorRegistry.unregisterExecutor(executorId)
