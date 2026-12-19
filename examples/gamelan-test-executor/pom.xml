@@ -17,11 +17,16 @@
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
     </properties>
 
-
     <dependencies>
         <dependency>
             <groupId>tech.kayys.gamelan</groupId>
             <artifactId>gamelan-sdk-executor-core</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!-- Enables this example worker to register and consume tasks over the remote gRPC stream. -->
+        <dependency>
+            <groupId>tech.kayys.gamelan</groupId>
+            <artifactId>gamelan-sdk-executor-remote</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
