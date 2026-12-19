@@ -163,11 +163,29 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
         for (NodeDefinitionInfo node : definition.nodes()) {
             incoming.put(node.nodeId(), new HashSet<>());
         }
-        for (TransitionInfo transition : definition.transitions()) {
-            outgoing.computeIfAbsent(transition.fromNodeId(), ignored -> new HashSet<>())
-                    .add(transition.toNodeId());
-            incoming.computeIfAbsent(transition.toNodeId(), ignored -> new HashSet<>())
-                    .add(transition.fromNodeId());
+        if (definition.hasExplicitDependencies()) {
+            List<WorkflowValidatorPlugin.DependencyInfo> dependencies = definition.dependencies();
+            if (dependencies != null) {
+                for (WorkflowValidatorPlugin.DependencyInfo dependency : dependencies) {
+                    if (dependency == null
+                            || dependency.fromNodeId() == null
+                            || dependency.toNodeId() == null) {
+                        continue;
+                    }
+                    addEdge(outgoing, incoming, dependency.fromNodeId(), dependency.toNodeId());
+                }
+            }
+        } else if (definition.transitions() != null) {
+            // Backward compatibility: legacy WorkflowDefinitionInfo implementations
+            // represented their graph exclusively through TransitionInfo.
+            for (TransitionInfo transition : definition.transitions()) {
+                if (transition == null
+                        || transition.fromNodeId() == null
+                        || transition.toNodeId() == null) {
+                    continue;
+                }
+                addEdge(outgoing, incoming, transition.fromNodeId(), transition.toNodeId());
+            }
         }
         Set<String> roots = new HashSet<>();
         for (NodeDefinitionInfo node : definition.nodes()) {
@@ -176,6 +194,15 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
             }
         }
         return new GraphAnalysis(outgoing, incoming, roots);
+    }
+
+    private static void addEdge(
+            Map<String, Set<String>> outgoing,
+            Map<String, Set<String>> incoming,
+            String fromNodeId,
+            String toNodeId) {
+        outgoing.computeIfAbsent(fromNodeId, ignored -> new HashSet<>()).add(toNodeId);
+        incoming.computeIfAbsent(toNodeId, ignored -> new HashSet<>()).add(fromNodeId);
     }
 
     private Set<String> findOrphanNodes(GraphAnalysis graph, List<NodeDefinitionInfo> nodes) {
