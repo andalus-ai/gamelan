@@ -13,6 +13,8 @@ import tech.kayys.gamelan.engine.workflow.WorkflowDefinitionId;
 import tech.kayys.gamelan.engine.workflow.WorkflowRun;
 import tech.kayys.gamelan.engine.workflow.WorkflowRunId;
 import tech.kayys.gamelan.engine.workflow.WorkflowRunManager;
+import tech.kayys.gamelan.engine.repository.WorkflowRunQueryCursor;
+import tech.kayys.gamelan.engine.repository.WorkflowRunQueryCursorCodec;
 
 import java.time.Duration;
 import java.util.List;
@@ -117,6 +119,28 @@ public class LocalWorkflowRunClient implements WorkflowRunClient {
                 page,
                 size)
                 .map(runs -> runs.stream().map(this::mapToResponse).collect(Collectors.toList()));
+    }
+
+    @Override
+    public Uni<WorkflowRunPage> queryRunsCursor(String workflowId, String status, String cursor, int size) {
+        checkClosed();
+        WorkflowDefinitionId definitionId = workflowId != null && !workflowId.isBlank()
+                ? WorkflowDefinitionId.of(workflowId.trim())
+                : null;
+        RunStatus runStatus = status != null && !status.isBlank()
+                ? RunStatus.valueOf(status.trim())
+                : null;
+        WorkflowRunQueryCursor position = cursor != null && !cursor.isBlank()
+                ? WorkflowRunQueryCursorCodec.decode(cursor, definitionId, runStatus)
+                : null;
+
+        return runManager().queryRuns(tenantId, definitionId, runStatus, position, size)
+                .map(page -> new WorkflowRunPage(
+                        page.runs().stream().map(this::mapToResponse).toList(),
+                        page.hasMore()
+                                ? WorkflowRunQueryCursorCodec.encode(page.nextCursor(), definitionId, runStatus)
+                                : null,
+                        page.hasMore()));
     }
 
     @Override

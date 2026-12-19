@@ -106,6 +106,15 @@ public class WorkflowRunOperations {
     }
 
     /**
+     * Starts a cursor-based query of workflow runs.
+     *
+     * @return a builder for filters, page size, and continuation cursor
+     */
+    public QueryRunsCursorBuilder queryCursor() {
+        return new QueryRunsCursorBuilder(client);
+    }
+
+    /**
      * Retrieves the count of currently active (running or suspended) workflow runs.
      * 
      * @return a Uni containing the active run count
