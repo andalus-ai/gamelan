@@ -30,6 +30,7 @@ import tech.kayys.gamelan.engine.repository.WorkflowRunQueryCursor;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRecoveryCursor;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRecoveryPage;
 import tech.kayys.gamelan.engine.repository.contract.WorkflowRunRepositoryContract;
+import tech.kayys.gamelan.engine.repository.contract.WorkflowRunCursorQueryContract;
 import tech.kayys.gamelan.engine.run.RetryPolicy;
 import tech.kayys.gamelan.engine.saga.CompensationPolicy;
 import tech.kayys.gamelan.engine.tenant.TenantId;
@@ -39,7 +40,7 @@ import tech.kayys.gamelan.engine.workflow.WorkflowMode;
 import tech.kayys.gamelan.engine.workflow.WorkflowRun;
 import tech.kayys.gamelan.engine.workflow.WorkflowRunId;
 
-class InMemoryWorkflowRunRepositoryTest implements WorkflowRunRepositoryContract {
+class InMemoryWorkflowRunRepositoryTest implements WorkflowRunRepositoryContract, WorkflowRunCursorQueryContract {
 
     private static final TenantId TENANT = TenantId.of("tenant-1");
     private static final NodeId NODE_ID = NodeId.of("node-1");
