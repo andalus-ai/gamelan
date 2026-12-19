@@ -367,6 +367,20 @@ class DagValidatorPluginTest {
         assertSame(hostScheduler, registry.getService(DagSchedulerService.class).orElseThrow());
     }
 
+    @Test
+    void stopPreservesHostReplacementOfPluginOwnedScheduler() throws Exception {
+        DagValidatorPlugin plugin = new DagValidatorPlugin();
+        TestServiceRegistry registry = new TestServiceRegistry();
+
+        plugin.initialize(new TestPluginContext(registry));
+        DagSchedulerService hostReplacement = new DefaultDagSchedulerService();
+        registry.registerService(DagSchedulerService.class, hostReplacement);
+
+        plugin.stop();
+
+        assertSame(hostReplacement, registry.getService(DagSchedulerService.class).orElseThrow());
+    }
+
     private static class TestDefinition implements WorkflowValidatorPlugin.WorkflowDefinitionInfo {
         private final List<WorkflowValidatorPlugin.NodeDefinitionInfo> nodes;
         private final List<WorkflowValidatorPlugin.TransitionInfo> transitions;
