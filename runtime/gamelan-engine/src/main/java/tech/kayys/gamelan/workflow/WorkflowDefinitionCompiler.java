@@ -1,6 +1,7 @@
 package tech.kayys.gamelan.workflow;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -12,9 +13,11 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import tech.kayys.gamelan.engine.node.NodeDefinition;
 import tech.kayys.gamelan.engine.tenant.TenantId;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinition;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinitionId;
+import tech.kayys.gamelan.engine.workflow.WorkflowMode;
 
 /**
  * Bounded compiler/cache for immutable workflow definition topology.
@@ -160,18 +163,25 @@ public class WorkflowDefinitionCompiler {
         return current;
     }
 
+    /**
+     * The key contains the exact immutable inputs used to build the compiled
+     * topology. A hash-only fingerprint is insufficient because distinct
+     * workflow definitions can legally have colliding hash codes.
+     */
     private record CacheKey(
             String tenantId,
             String definitionId,
             String version,
-            int fingerprint) {
+            WorkflowMode mode,
+            List<NodeDefinition> nodes) {
 
         private static CacheKey from(WorkflowDefinition definition) {
             return new CacheKey(
                     definition.tenantId().value(),
                     definition.id().value(),
                     definition.version(),
-                    definition.hashCode());
+                    definition.mode(),
+                    definition.nodes());
         }
 
         private boolean matches(WorkflowDefinitionId definitionId, TenantId tenantId) {
