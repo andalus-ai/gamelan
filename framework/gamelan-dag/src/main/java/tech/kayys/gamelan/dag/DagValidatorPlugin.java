@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import tech.kayys.gamelan.engine.plugin.PluginContext;
@@ -83,7 +84,7 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
         Map<String, Set<String>> adjacency = graph.outgoing();
 
         // Detect cycles and capture the diagnostic path in a single DFS traversal.
-        List<String> cyclePath = findCyclePath(adjacency);
+        List<String> cyclePath = graph.cycleCheckRequired() ? findCyclePath(adjacency) : null;
         boolean cyclic = cyclePath != null;
         if (cyclic) {
             errors.add(error(
@@ -152,16 +153,49 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
     private record GraphAnalysis(
             Map<String, Set<String>> outgoing,
             Map<String, Set<String>> incoming,
-            Set<String> roots) {
+            Set<String> roots,
+            boolean cycleCheckRequired) {
     }
 
-    /** Build both edge directions in one pass; predecessor sets retain the old
-     * distinct-source semantics for duplicate transitions. */
+    /**
+     * Prefer the compiler's immutable topology snapshot. Legacy standalone
+     * callers retain the dependency/transition adaptation path and local cycle
+     * diagnostics; a supplied snapshot is already proof of successful canonical
+     * DAG compilation, so repeating cycle detection would duplicate work.
+     */
     private GraphAnalysis analyzeGraph(WorkflowDefinitionInfo definition) {
+        Optional<WorkflowValidatorPlugin.DependencyTopology> supplied =
+                definition.dependencyTopology();
+        if (supplied != null && supplied.isPresent()) {
+            WorkflowValidatorPlugin.DependencyTopology topology = supplied.get();
+            Map<String, Set<String>> outgoing = new HashMap<>();
+            Map<String, Set<String>> incoming = new HashMap<>();
+            for (NodeDefinitionInfo node : definition.nodes()) {
+                if (node != null && node.nodeId() != null) {
+                    outgoing.put(node.nodeId(), new HashSet<>());
+                    incoming.put(node.nodeId(), new HashSet<>());
+                }
+            }
+            topology.successorsByNode().forEach((from, targets) -> {
+                if (targets != null) {
+                    for (String to : targets) {
+                        if (from != null && to != null) {
+                            addEdge(outgoing, incoming, from, to);
+                        }
+                    }
+                }
+            });
+            Set<String> roots = new HashSet<>(topology.rootNodeIds());
+            return new GraphAnalysis(outgoing, incoming, roots, false);
+        }
+
         Map<String, Set<String>> outgoing = new HashMap<>();
         Map<String, Set<String>> incoming = new HashMap<>();
         for (NodeDefinitionInfo node : definition.nodes()) {
-            incoming.put(node.nodeId(), new HashSet<>());
+            if (node != null && node.nodeId() != null) {
+                incoming.put(node.nodeId(), new HashSet<>());
+                outgoing.put(node.nodeId(), new HashSet<>());
+            }
         }
         if (definition.hasExplicitDependencies()) {
             List<WorkflowValidatorPlugin.DependencyInfo> dependencies = definition.dependencies();
@@ -189,11 +223,12 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
         }
         Set<String> roots = new HashSet<>();
         for (NodeDefinitionInfo node : definition.nodes()) {
-            if (incoming.getOrDefault(node.nodeId(), Set.of()).isEmpty()) {
+            if (node != null && node.nodeId() != null
+                    && incoming.getOrDefault(node.nodeId(), Set.of()).isEmpty()) {
                 roots.add(node.nodeId());
             }
         }
-        return new GraphAnalysis(outgoing, incoming, roots);
+        return new GraphAnalysis(outgoing, incoming, roots, true);
     }
 
     private static void addEdge(
