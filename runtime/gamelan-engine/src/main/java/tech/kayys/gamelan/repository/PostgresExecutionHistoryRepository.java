@@ -598,7 +598,7 @@ public class PostgresExecutionHistoryRepository implements ExecutionHistoryRepos
                             .addValue(tenantValue(tenantId))
                             .addValue(eventType)
                             .addValue(writeJson(eventData))
-                            .addValue(occurredAt)
+                            .addValue(OffsetDateTime.ofInstant(occurredAt, ZoneOffset.UTC))
                             .addValue(writeJson(metadata != null ? metadata : Map.of())))
                     .map(rows -> rows.rowCount() == 1 || rows.iterator().hasNext());
         } catch (JsonProcessingException error) {
