@@ -10,6 +10,7 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
+import tech.kayys.gamelan.engine.error.GamelanException;
 import tech.kayys.gamelan.engine.node.NodeDefinition;
 import tech.kayys.gamelan.engine.node.NodeId;
 import tech.kayys.gamelan.engine.node.NodeType;
@@ -57,6 +58,20 @@ class CompiledWorkflowDefinitionTest {
         assertEquals(
                 List.of("third", "first", "second"),
                 compiled.orderedNodes().stream().map(node -> node.id().value()).toList());
+    }
+
+    @Test
+    void compile_rejectsCyclicDagBeforeProducingTopology() {
+        WorkflowDefinition definition = workflow(WorkflowMode.DAG, List.of(
+                node("root", List.of()),
+                node("a", List.of("b")),
+                node("b", List.of("a"))));
+
+        GamelanException error = assertThrows(
+                GamelanException.class,
+                () -> CompiledWorkflowDefinition.compile(definition));
+
+        assertTrue(error.getSafeMessage().contains("DAG workflow contains circular dependencies"));
     }
 
     @Test
