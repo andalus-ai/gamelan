@@ -39,6 +39,24 @@ public interface WorkflowValidatorPlugin extends GamelanPlugin {
         List<NodeDefinitionInfo> nodes();
 
         List<TransitionInfo> transitions();
+
+        /**
+         * Explicit execution prerequisites, distinct from conditional control-flow
+         * transitions. The default preserves compatibility with existing plugins
+         * and callers that expose only the legacy transition list.
+         */
+        default List<DependencyInfo> dependencies() {
+            return List.of();
+        }
+
+        /**
+         * Indicates whether {@link #dependencies()} is authoritative, including
+         * when the workflow has no dependency edges. Legacy implementations may
+         * leave this false and continue exposing their graph through transitions.
+         */
+        default boolean hasExplicitDependencies() {
+            return false;
+        }
     }
 
     /**
@@ -61,6 +79,21 @@ public interface WorkflowValidatorPlugin extends GamelanPlugin {
         String toNodeId();
 
         String condition();
+
+        /** Optional control-flow outcome such as SUCCESS, FAILURE, or DEFAULT. */
+        default String transitionType() {
+            return null;
+        }
+    }
+
+    /**
+     * Unconditional execution prerequisite: {@code fromNodeId} must complete
+     * before {@code toNodeId} is eligible to execute.
+     */
+    interface DependencyInfo {
+        String fromNodeId();
+
+        String toNodeId();
     }
 
     /**

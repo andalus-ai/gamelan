@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import jakarta.enterprise.inject.Instance;
@@ -22,6 +23,7 @@ import tech.kayys.gamelan.engine.plugin.PluginContext;
 import tech.kayys.gamelan.engine.plugin.PluginMetadata;
 import tech.kayys.gamelan.engine.plugin.PluginService;
 import tech.kayys.gamelan.engine.run.RetryPolicy;
+import tech.kayys.gamelan.engine.run.Transition;
 import tech.kayys.gamelan.engine.run.ValidationResult;
 import tech.kayys.gamelan.engine.saga.CompensationPolicy;
 import tech.kayys.gamelan.engine.tenant.TenantId;
@@ -108,6 +110,42 @@ class WorkflowValidatorTest {
                 "gamelan.workflow.validation.errors",
                 "source",
                 "plugin_runtime"));
+    }
+
+    @Test
+    void validate_exposesControlTransitionsSeparatelyFromExecutionDependencies() {
+        AtomicReference<WorkflowValidatorPlugin.WorkflowDefinitionInfo> captured = new AtomicReference<>();
+        WorkflowValidatorPlugin plugin = new CapturingValidatorPlugin(captured);
+        validator.pluginService = pluginService(plugin);
+        NodeDefinition root = new NodeDefinition(
+                NodeId.of("root"),
+                "root",
+                NodeType.TASK,
+                "local",
+                Map.of(),
+                List.of(),
+                List.of(new Transition(NodeId.of("branch"), "approved", Transition.TransitionType.CONDITION)),
+                RetryPolicy.none(),
+                Duration.ZERO,
+                false);
+        WorkflowDefinition definition = workflow("wf-distinct-edges", WorkflowMode.DAG, List.of(
+                root,
+                nodeWithDependencies("child", List.of("root")),
+                node("branch")));
+
+        ValidationResult result = validator.validate(definition).await().indefinitely();
+
+        assertTrue(result.isValid());
+        var info = captured.get();
+        assertTrue(info.hasExplicitDependencies());
+        assertEquals(1, info.dependencies().size());
+        assertEquals("root", info.dependencies().get(0).fromNodeId());
+        assertEquals("child", info.dependencies().get(0).toNodeId());
+        assertEquals(1, info.transitions().size());
+        assertEquals("root", info.transitions().get(0).fromNodeId());
+        assertEquals("branch", info.transitions().get(0).toNodeId());
+        assertEquals("approved", info.transitions().get(0).condition());
+        assertEquals("CONDITION", info.transitions().get(0).transitionType());
     }
 
     @Test
@@ -328,6 +366,22 @@ class WorkflowValidatorTest {
         @Override
         public PluginMetadata getMetadata() {
             return metadata;
+        }
+    }
+
+    private static final class CapturingValidatorPlugin extends TestValidatorPlugin {
+        private final AtomicReference<WorkflowValidatorPlugin.WorkflowDefinitionInfo> captured;
+
+        private CapturingValidatorPlugin(
+                AtomicReference<WorkflowValidatorPlugin.WorkflowDefinitionInfo> captured) {
+            super("capturing-validator", List.of());
+            this.captured = captured;
+        }
+
+        @Override
+        public List<ValidationError> validate(WorkflowDefinitionInfo definition) {
+            captured.set(definition);
+            return List.of();
         }
     }
 

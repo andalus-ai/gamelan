@@ -71,6 +71,51 @@ class DagValidatorPluginTest {
     }
 
     @Test
+    void prefersExplicitExecutionDependenciesOverControlFlowTransitions() {
+        DagValidatorPlugin plugin = new DagValidatorPlugin();
+        WorkflowValidatorPlugin.WorkflowDefinitionInfo definition = new TestDefinition(
+                List.of(
+                        new TestNode("A", "task"),
+                        new TestNode("B", "task"),
+                        new TestNode("C", "task")),
+                List.of(
+                        new TestTransition("A", "B"),
+                        new TestTransition("B", "C"),
+                        new TestTransition("C", "B"))) {
+            @Override
+            public boolean hasExplicitDependencies() {
+                return true;
+            }
+
+            @Override
+            public List<WorkflowValidatorPlugin.DependencyInfo> dependencies() {
+                return List.of(
+                        dependency("A", "B"),
+                        dependency("B", "C"));
+            }
+        };
+
+        List<WorkflowValidatorPlugin.ValidationError> errors = plugin.validate(definition);
+
+        assertFalse(errors.stream().anyMatch(error -> "dag.cycle".equals(error.rule())));
+        assertFalse(errors.stream().anyMatch(error -> "dag.unreachable".equals(error.rule())));
+    }
+
+    private static WorkflowValidatorPlugin.DependencyInfo dependency(String from, String to) {
+        return new WorkflowValidatorPlugin.DependencyInfo() {
+            @Override
+            public String fromNodeId() {
+                return from;
+            }
+
+            @Override
+            public String toNodeId() {
+                return to;
+            }
+        };
+    }
+
+    @Test
     void detectsDeepCycleWithoutUsingTheJvmCallStack() {
         int nodeCount = 20_000;
         List<WorkflowValidatorPlugin.NodeDefinitionInfo> nodes = new java.util.ArrayList<>(nodeCount);
