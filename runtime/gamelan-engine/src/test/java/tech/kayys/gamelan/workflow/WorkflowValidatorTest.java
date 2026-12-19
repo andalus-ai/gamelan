@@ -89,6 +89,28 @@ class WorkflowValidatorTest {
     }
 
     @Test
+    void validate_skipsOptionalPluginsWhenCoreDefinitionValidationFails() {
+        SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+        validator.meterRegistry = meterRegistry;
+        validator.pluginService = pluginService(new FailingValidatorPlugin("must-not-run"));
+        WorkflowDefinition definition = workflow("wf-cyclic-dag-plugin-skip", WorkflowMode.DAG, List.of(
+                node("root"),
+                nodeWithDependencies("a", List.of("b")),
+                nodeWithDependencies("b", List.of("a"))));
+
+        ValidationResult result = validator.validate(definition).await().indefinitely();
+
+        assertFalse(result.isValid());
+        assertTrue(result.errors().contains("DAG workflow contains circular dependencies"));
+        assertFalse(result.errors().toString().contains("must-not-run"));
+        assertEquals(0.0, counter(
+                meterRegistry,
+                "gamelan.workflow.validation.errors",
+                "source",
+                "plugin_runtime"));
+    }
+
+    @Test
     void validate_includesOnlyPluginErrorSeverityMessages() {
         WorkflowValidatorPlugin plugin = new TestValidatorPlugin(
                 "dag-validator",
