@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -21,6 +22,7 @@ import tech.kayys.gamelan.engine.saga.CompensationPolicy;
 import tech.kayys.gamelan.engine.tenant.TenantId;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinition;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinitionId;
+import tech.kayys.gamelan.engine.workflow.WorkflowMetadata;
 import tech.kayys.gamelan.engine.workflow.WorkflowMode;
 
 class WorkflowDefinitionCompilerTest {
@@ -243,7 +245,7 @@ class WorkflowDefinitionCompilerTest {
                 nodes,
                 Map.of(),
                 Map.of(),
-                null,
+                new WorkflowMetadata(Map.of(), Map.of(), Instant.EPOCH, "system"),
                 RetryPolicy.none(),
                 CompensationPolicy.disabled());
     }
