@@ -47,7 +47,7 @@ class PostgresNodeFailureOperationLedger {
             INSERT INTO workflow_node_failure_operations
                 (tenant_id, run_id, idempotency_key, node_id, attempt,
                  request_fingerprint, outcome_status, outcome)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
             ON CONFLICT (tenant_id, run_id, idempotency_key) DO NOTHING
             RETURNING 1
             """;
@@ -79,10 +79,8 @@ class PostgresNodeFailureOperationLedger {
         Objects.requireNonNull(status, "status");
         Objects.requireNonNull(outcome, "outcome");
 
-        // The persisted contract requires a JSON object. Encode the map directly
-        // with Vert.x JSON instead of the application ObjectMapper, whose global
-        // polymorphic/default-typing configuration may wrap maps as JSON arrays.
-        String serializedOutcome = new JsonObject(outcome).encode();
+        // Bind a Vert.x JsonObject so the PostgreSQL client encodes the parameter
+        // as JSON rather than relying on an application-wide Jackson typing policy.
         return client.preparedQuery(INSERT_SQL)
                 .execute(Tuple.tuple()
                         .addValue(request.key().tenantId())
@@ -92,7 +90,7 @@ class PostgresNodeFailureOperationLedger {
                         .addValue(request.attempt())
                         .addValue(request.requestFingerprint())
                         .addValue(status.name())
-                        .addValue(serializedOutcome))
+                        .addValue(new JsonObject(outcome)))
                 .map(rows -> rows.rowCount() == 1);
     }
 
