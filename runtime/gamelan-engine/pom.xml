@@ -101,6 +101,8 @@
             <groupId>io.netty</groupId><artifactId>netty-transport-native-epoll</artifactId>
             <classifier>linux-x86_64</classifier>
         </dependency>
+        <!-- Directly used by PostgresNodeFailureOperationLedger when decoding JSONB row values. -->
+        <dependency><groupId>io.vertx</groupId><artifactId>vertx-core</artifactId></dependency>
         <dependency><groupId>io.smallrye.reactive</groupId><artifactId>smallrye-mutiny-vertx-core</artifactId></dependency>
         <dependency><groupId>io.smallrye.reactive</groupId><artifactId>smallrye-mutiny-vertx-web-client</artifactId></dependency>
         <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-rest</artifactId><scope>test</scope></dependency>
