@@ -1,0 +1,136 @@
+package tech.kayys.gamelan.runtime.executor.ownership;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Set;
+
+import jakarta.inject.Inject;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
+
+import io.quarkus.test.common.QuarkusTestResource;
+import io.quarkus.test.junit.QuarkusTest;
+import io.smallrye.mutiny.Uni;
+import io.vertx.mutiny.sqlclient.Pool;
+import tech.kayys.gamelan.engine.executor.ownership.ExecutorOwnership;
+import tech.kayys.gamelan.engine.executor.ownership.ExecutorWorkloadIdentity;
+import tech.kayys.gamelan.engine.executor.ownership.OwnershipClaimResult;
+
+@QuarkusTest
+@QuarkusTestResource(PostgresExecutorOwnershipTestResource.class)
+@Execution(ExecutionMode.SAME_THREAD)
+class PostgresExecutorOwnershipRepositoryTest {
+
+    private static final String EXECUTOR_ID = "executor-postgres-1";
+    private static final ExecutorWorkloadIdentity OWNER = owner("workload-a");
+    private static final ExecutorWorkloadIdentity OTHER_OWNER = owner("workload-b");
+
+    @Inject
+    PostgresExecutorOwnershipRepository repository;
+
+    @Inject
+    Pool pgPool;
+
+    @BeforeEach
+    void resetDatabase() {
+        pgPool.query("TRUNCATE TABLE executor_ownership_events, executor_ownerships RESTART IDENTITY")
+                .execute().await().indefinitely();
+    }
+
+    @Test
+    void concurrentFirstClaimsHaveExactlyOneWinnerAndOneIdempotentReplay() {
+        var requested = ownership(EXECUTOR_ID, OWNER);
+        var pair = Uni.combine().all()
+                .unis(repository.claim(requested), repository.claim(requested))
+                .asTuple()
+                .await().indefinitely();
+
+        List<OwnershipClaimResult.Status> statuses = List.of(
+                pair.getItem1().status(), pair.getItem2().status());
+        assertEquals(1L, statuses.stream()
+                .filter(status -> status == OwnershipClaimResult.Status.CLAIMED).count());
+        assertEquals(1L, statuses.stream()
+                .filter(status -> status == OwnershipClaimResult.Status.ALREADY_OWNED).count());
+        assertEquals(1L, count("SELECT COUNT(*) FROM executor_ownerships"));
+        assertEquals(1L, count("SELECT COUNT(*) FROM executor_ownership_events"));
+    }
+
+    @Test
+    void anotherWorkloadCannotTakeOverAnExistingExecutorId() {
+        repository.claim(ownership(EXECUTOR_ID, OWNER)).await().indefinitely();
+
+        var conflict = repository.claim(ownership(EXECUTOR_ID, OTHER_OWNER)).await().indefinitely();
+
+        assertEquals(OwnershipClaimResult.Status.OWNED_BY_ANOTHER, conflict.status());
+        assertTrue(conflict.ownership().isEmpty());
+        assertEquals("workload-a", scalarText("SELECT workload_id FROM executor_ownerships"));
+        assertEquals(1L, count("SELECT COUNT(*) FROM executor_ownership_events"));
+    }
+
+    @Test
+    void revokedExecutorIdRemainsReservedAfterRestartLikeRepositoryRecreation() {
+        repository.claim(ownership(EXECUTOR_ID, OWNER)).await().indefinitely();
+        assertTrue(repository.revoke(EXECUTOR_ID, OWNER, Instant.now()).await().indefinitely());
+
+        var revoked = repository.findByExecutorId(EXECUTOR_ID).await().indefinitely().orElseThrow();
+        var replay = repository.claim(ownership(EXECUTOR_ID, OWNER)).await().indefinitely();
+        var takeover = repository.claim(ownership(EXECUTOR_ID, OTHER_OWNER)).await().indefinitely();
+
+        assertEquals(ExecutorOwnership.Status.REVOKED, revoked.status());
+        assertEquals(OwnershipClaimResult.Status.OWNED_BY_ANOTHER, replay.status());
+        assertEquals(OwnershipClaimResult.Status.OWNED_BY_ANOTHER, takeover.status());
+        assertEquals(1L, count("SELECT COUNT(*) FROM executor_ownerships"));
+        assertEquals(2L, count("SELECT COUNT(*) FROM executor_ownership_events"));
+    }
+
+    @Test
+    void revokeRequiresExactOwnerAndIsSingleTransition() {
+        repository.claim(ownership(EXECUTOR_ID, OWNER)).await().indefinitely();
+
+        assertFalse(repository.revoke(EXECUTOR_ID, OTHER_OWNER, Instant.now()).await().indefinitely());
+        assertTrue(repository.revoke(EXECUTOR_ID, OWNER, Instant.now()).await().indefinitely());
+        assertFalse(repository.revoke(EXECUTOR_ID, OWNER, Instant.now()).await().indefinitely());
+
+        var binding = repository.findByExecutorId(EXECUTOR_ID).await().indefinitely().orElseThrow();
+        assertEquals(ExecutorOwnership.Status.REVOKED, binding.status());
+        assertEquals(1L, binding.version());
+        assertEquals(2L, count("SELECT COUNT(*) FROM executor_ownership_events"));
+    }
+
+    @Test
+    void claimIsIdempotentOnlyForSameExecutorTypeAndSameOwner() {
+        repository.claim(ownership(EXECUTOR_ID, OWNER)).await().indefinitely();
+
+        var sameOwnerDifferentType = repository.claim(
+                ExecutorOwnership.active(EXECUTOR_ID, "http", OWNER, Instant.now()))
+                .await().indefinitely();
+
+        assertEquals(OwnershipClaimResult.Status.OWNED_BY_ANOTHER, sameOwnerDifferentType.status());
+        assertFalse(sameOwnerDifferentType.ownership().isPresent());
+    }
+
+    private static ExecutorWorkloadIdentity owner(String workloadId) {
+        return new ExecutorWorkloadIdentity(
+                "https://issuer.example", "release-subject", "tenant-a",
+                "release-a", workloadId, Set.of("email", "http"), true);
+    }
+
+    private static ExecutorOwnership ownership(String executorId, ExecutorWorkloadIdentity owner) {
+        return ExecutorOwnership.active(executorId, "email", owner, Instant.now());
+    }
+
+    private long count(String sql) {
+        return pgPool.query(sql).execute().await().indefinitely().iterator().next().getLong(0);
+    }
+
+    private String scalarText(String sql) {
+        return pgPool.query(sql).execute().await().indefinitely().iterator().next().getString(0);
+    }
+}
