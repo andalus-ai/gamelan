@@ -1,6 +1,6 @@
 # Typed Graph Contract and Compiler Design
 
-**Status:** Proposed — implementation must follow the existing-contract reconciliation gate  
+**Status:** Partially implemented — typed node-port and node-to-node binding SPI foundation  
 **Owner:** Gamelan  
 **Related:** [Runtime modes and framework boundary](runtime-modes.md), [Andalus integration boundary](andalus-integration-boundary.md)
 
@@ -258,3 +258,17 @@ DAG topology policies aligned with the same prerequisite graph used by
 compilation without discarding conditional control-flow metadata for other
 validator plugins. Regression tests cover both compatibility fallback and the
 new explicit-dependency path.
+
+
+## 14. Typed node-port implementation increment (2026-12-19)
+
+The first additive API increment introduces:
+
+- NodeDefinition.inputs and NodeDefinition.outputs, reusing the existing workflow-level InputDefinition and OutputDefinition contracts rather than creating parallel port DTOs.
+- A compatibility constructor retaining the original ten-argument NodeDefinition signature. Existing builder methods remain; inputs, outputs, addInput, and addOutput are additive.
+- DataBinding, which identifies a source node/output port and target node/input port.
+- WorkflowDefinition.bindings, with the original twelve-argument constructor retained for old callers and persisted definitions.
+- Canonical validation for node-to-node binding references, exact declared type matching, duplicate target bindings, and required input coverage. A non-null input default satisfies required-input coverage.
+- Data bindings are added to the prerequisite topology used by DAG cycle validation and CompiledWorkflowDefinition.
+
+This increment intentionally does not yet provide workflow-input-to-node bindings, constants, expressions/transforms, schema assignability beyond exact type identifiers, runtime payload mapping, or output publication. A data binding currently establishes scheduling prerequisite topology; the runtime execution path must be wired to materialize the bound values before this contract is considered executable. These are explicit follow-up gates, not implied capabilities.
