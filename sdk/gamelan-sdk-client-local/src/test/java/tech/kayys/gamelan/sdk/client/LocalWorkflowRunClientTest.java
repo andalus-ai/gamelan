@@ -19,6 +19,9 @@ import tech.kayys.gamelan.engine.workflow.WorkflowDefinitionId;
 import tech.kayys.gamelan.engine.workflow.WorkflowRun;
 import tech.kayys.gamelan.engine.workflow.WorkflowRunId;
 import tech.kayys.gamelan.engine.workflow.WorkflowRunManager;
+import tech.kayys.gamelan.engine.repository.WorkflowRunQueryCursor;
+import tech.kayys.gamelan.engine.repository.WorkflowRunQueryCursorCodec;
+import tech.kayys.gamelan.engine.repository.WorkflowRunQueryPage;
 
 import java.time.Instant;
 import java.util.Map;
@@ -28,6 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -101,6 +105,32 @@ class LocalWorkflowRunClientTest {
         verify(runManager).signal(eq(WorkflowRunId.of("run-1")), eq(TENANT), captor.capture());
         assertEquals("signal-1", captor.getValue().idempotencyKey());
         assertNull(captor.getValue().targetNodeId());
+    }
+
+    @Test
+    void cursorQueryUsesTenantFiltersAndReturnsEncodedContinuation() {
+        WorkflowRunQueryCursor next = new WorkflowRunQueryCursor(Instant.EPOCH, "run-1");
+        when(runManager.queryRuns(
+                eq(TENANT),
+                eq(WorkflowDefinitionId.of("wf-1")),
+                eq(RunStatus.RUNNING),
+                isNull(),
+                eq(10)))
+                .thenReturn(Uni.createFrom().item(new WorkflowRunQueryPage(java.util.List.of(run), next, true)));
+
+        WorkflowRunPage page = client.queryRunsCursor("wf-1", "RUNNING", null, 10)
+                .await().indefinitely();
+
+        assertEquals(1, page.runs().size());
+        assertEquals(true, page.hasMore());
+        assertEquals(next, WorkflowRunQueryCursorCodec.decode(
+                page.nextCursor(), WorkflowDefinitionId.of("wf-1"), RunStatus.RUNNING));
+        verify(runManager).queryRuns(
+                eq(TENANT),
+                eq(WorkflowDefinitionId.of("wf-1")),
+                eq(RunStatus.RUNNING),
+                isNull(),
+                eq(10));
     }
 
     @Test

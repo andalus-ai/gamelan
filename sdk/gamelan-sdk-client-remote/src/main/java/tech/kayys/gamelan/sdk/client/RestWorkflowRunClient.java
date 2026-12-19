@@ -13,6 +13,8 @@ import tech.kayys.gamelan.engine.run.RunResponse;
 
 import java.util.List;
 import java.util.Map;
+import java.nio.charset.StandardCharsets;
+import java.net.URLEncoder;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -236,6 +238,32 @@ public class RestWorkflowRunClient implements WorkflowRunClient {
                             new com.fasterxml.jackson.core.type.TypeReference<List<RunResponse>>() {
                             });
                 });
+    }
+
+    @Override
+    public Uni<WorkflowRunPage> queryRunsCursor(String workflowId, String status, String cursor, int size) {
+        checkClosed();
+        StringBuilder path = new StringBuilder("/api/v1/workflow-runs/cursor?size=").append(size);
+        appendQueryParameter(path, "definitionId", workflowId);
+        appendQueryParameter(path, "status", status);
+        appendQueryParameter(path, "cursor", cursor);
+
+        return createRequest(io.vertx.core.http.HttpMethod.GET, path.toString())
+                .send()
+                .onItem().transformToUni(response -> {
+                    if (response.statusCode() >= 400) {
+                        return Uni.createFrom().failure(new GamelanClientException(
+                                "Failed to query runs with cursor: " + response.bodyAsString(), response.statusCode()));
+                    }
+                    return deserialize(response.bodyAsString(), WorkflowRunPage.class);
+                });
+    }
+
+    private static void appendQueryParameter(StringBuilder path, String name, String value) {
+        if (value != null && !value.isBlank()) {
+            path.append('&').append(name).append('=')
+                    .append(URLEncoder.encode(value.trim(), StandardCharsets.UTF_8));
+        }
     }
 
     @Override
