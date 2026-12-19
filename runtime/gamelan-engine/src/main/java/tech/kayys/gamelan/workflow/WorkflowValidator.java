@@ -378,26 +378,60 @@ public class WorkflowValidator {
             public List<WorkflowValidatorPlugin.TransitionInfo> transitions() {
                 List<WorkflowValidatorPlugin.TransitionInfo> transitions = new ArrayList<>();
                 for (NodeDefinition node : workflow.nodes()) {
-                    for (NodeId dep : node.dependsOn()) {
+                    for (tech.kayys.gamelan.engine.run.Transition transition : node.transitions()) {
+                        if (transition == null || transition.targetNodeId() == null) {
+                            continue;
+                        }
                         transitions.add(new WorkflowValidatorPlugin.TransitionInfo() {
                             @Override
                             public String fromNodeId() {
-                                return dep.value();
+                                return node.id().value();
+                            }
+
+                            @Override
+                            public String toNodeId() {
+                                return transition.targetNodeId().value();
+                            }
+
+                            @Override
+                            public String condition() {
+                                return transition.condition();
+                            }
+
+                            @Override
+                            public String transitionType() {
+                                return transition.type() != null ? transition.type().name() : null;
+                            }
+                        });
+                    }
+                }
+                return transitions;
+            }
+
+            @Override
+            public List<WorkflowValidatorPlugin.DependencyInfo> dependencies() {
+                List<WorkflowValidatorPlugin.DependencyInfo> dependencies = new ArrayList<>();
+                for (NodeDefinition node : workflow.nodes()) {
+                    for (NodeId dependency : node.dependsOn()) {
+                        dependencies.add(new WorkflowValidatorPlugin.DependencyInfo() {
+                            @Override
+                            public String fromNodeId() {
+                                return dependency.value();
                             }
 
                             @Override
                             public String toNodeId() {
                                 return node.id().value();
                             }
-
-                            @Override
-                            public String condition() {
-                                return null;
-                            }
                         });
                     }
                 }
-                return transitions;
+                return dependencies;
+            }
+
+            @Override
+            public boolean hasExplicitDependencies() {
+                return true;
             }
         };
     }
