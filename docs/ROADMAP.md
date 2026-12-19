@@ -469,3 +469,27 @@ The next persistence slice adds a PostgreSQL implementation in
 concurrent database integration tests, and gRPC authorization remain open.
 The existing strict `executor_id` JWT mode is unchanged. No build or database
 integration test is claimed for this slice.
+
+### Workload-scoped caller resolution and protocol identity
+
+The next security slice prepares the authenticated caller and wire contract:
+
+- `AuthenticatedExecutorIdentity` can capture either the legacy strict
+  `executor_id` principal or a verified workload principal containing issuer,
+  subject, tenant, release, workload, allowed executor types, and explicit
+  registration permission.
+- The workload principal uses the portable ownership repository for atomic
+  registration claims and ACTIVE-owner checks. Missing repository storage
+  fails closed.
+- `TaskAcknowledgement` and `TaskResult` now have backward-compatible
+  `executor_id` fields. Workload-scoped clients must identify which executor
+  is acknowledging or reporting a result; a workload token may own multiple
+  executor IDs.
+- Distributed configuration explicitly keeps
+  `gamelan.executor-ownership.mode=strict`.
+
+**Status:** caller resolver, protocol fields, and focused resolver tests added.
+The two gRPC service implementations are not yet wired to these asynchronous
+authorization methods. Do not switch mode to `workload` until registration,
+heartbeat, stream, ACK, result, unregister, and bidirectional RPCs all enforce
+ownership in both implementations and integration tests pass.
