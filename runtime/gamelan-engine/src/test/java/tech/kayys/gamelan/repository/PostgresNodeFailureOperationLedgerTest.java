@@ -71,7 +71,7 @@ class PostgresNodeFailureOperationLedgerTest {
         assertEquals(2, tuple.getInteger(4));
         assertEquals(FINGERPRINT, tuple.getString(5));
         assertEquals("APPLIED", tuple.getString(6));
-        assertEquals("{\"result\":\"applied\"}", tuple.getString(7));
+        assertEquals(new JsonObject().put("result", "applied"), tuple.getValue(7));
         verify(client, times(1)).preparedQuery(anyString());
     }
 
