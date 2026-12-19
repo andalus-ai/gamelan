@@ -272,3 +272,28 @@ This is persistence groundwork, not an enabled release-scoped authentication
 mode. Existing strict `executor_id` JWT authorization remains authoritative
 until the shared registration/RPC enforcement and concurrency integration
 tests are complete.
+
+### Authenticated workload caller and protocol identity
+
+The runtime identity resolver now has an opt-in workload mode. It constructs
+the workload identity only from the verified JWT principal and requires
+issuer, subject, tenant, release, workload, an explicit
+`allowed_executor_types` collection, and a boolean `registration_allowed`
+claim. Workload tokens containing an `executor_id` claim are rejected to
+avoid mixing the two authentication models.
+
+The resolver exposes asynchronous operations to atomically claim an executor
+during registration and to verify an ACTIVE persisted binding for subsequent
+operations. If the ownership repository is unavailable, authorization fails
+closed.
+
+The gRPC protocol adds `executor_id` to `TaskAcknowledgement` and
+`TaskResult` using new field numbers. This is required because one workload
+credential may own multiple executor IDs; the server must not guess which
+executor sent an ACK or result. Existing strict per-executor clients remain
+compatible when these fields are omitted.
+
+**Important:** these authorization methods are not yet connected to both
+executor gRPC service implementations. The distributed runtime explicitly
+remains in strict mode. Workload mode must not be enabled until every RPC is
+wired and verified by integration tests.
