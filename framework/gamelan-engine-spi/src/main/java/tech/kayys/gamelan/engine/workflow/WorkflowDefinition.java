@@ -88,8 +88,11 @@ public record WorkflowDefinition(
 
     @JsonIgnore
     public List<NodeDefinition> getStartNodes() {
+        Set<NodeId> nodesWithBindingPrerequisites = bindings.stream()
+                .map(DataBinding::targetNodeId)
+                .collect(Collectors.toSet());
         return nodes.stream()
-                .filter(NodeDefinition::isStartNode)
+                .filter(node -> node.isStartNode() && !nodesWithBindingPrerequisites.contains(node.id()))
                 .toList();
     }
 
