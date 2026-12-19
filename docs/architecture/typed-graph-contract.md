@@ -191,8 +191,8 @@ The following distinctions were confirmed in the current `main` source. This inv
 | `WorkflowDefinition.validate()` in engine SPI | Synchronous structural checks, node uniqueness/start-node checks, executor selection validation, dependency/transition/I/O validation, and DAG dependency-cycle check | Existing mandatory validation entry point; preserve compatibility while extracting/reusing canonical validation logic |
 | `CompiledWorkflowDefinition.compile(...)` | Calls `WorkflowDefinition.validate()`, then builds immutable ordered-node and dependency/dependent indexes | Current canonical compiled-topology candidate; extend rather than create another compiled graph |
 | `WorkflowDefinitionCompiler` in runtime | Bounded cache around `CompiledWorkflowDefinition.compile(...)`, with metrics/configuration | Runtime cache/hosting concern; retain distinct from pure compilation |
-| `WorkflowValidator` in runtime | Calls `WorkflowDefinition.validate()`, records metrics, and optionally invokes DAG validator plugins | Runtime validation orchestration/diagnostics; avoid repeating mandatory structural checks |
-| `DagValidatorPlugin` | Rebuilds graph analysis and repeats cycle detection; additionally applies configurable single-root, orphan/connectivity, depth/width policies | Separate mandatory cycle logic from genuinely optional DAG policy rules; preserve plugin extension behavior during migration |
+| `WorkflowValidator` in runtime | Calls the canonical validator, records metrics, and invokes optional DAG policy plugins only after core validation succeeds | Runtime orchestration; malformed definitions never reach policy plugins, avoiding duplicate mandatory diagnostics and unsafe policy traversals |
+| `DagValidatorPlugin` | Rebuilds graph analysis and retains a cycle diagnostic for direct/standalone SPI callers; additionally applies configurable single-root, orphan/connectivity, depth/width policies | Standalone compatibility only; runtime admission relies on core acyclicity and invokes policy plugins only for valid definitions |
 | `DefaultDagSchedulerService` | Deprecated legacy compatibility service; its own topological ordering is documented as unused by the current runtime | Do not treat it as an active competing scheduler. Retain/deprecate per compatibility policy; do not invest in it as the canonical ordering implementation |
 
 ### Canonical validation implementation update
@@ -221,3 +221,15 @@ This is an extraction, not a new graph model or compiler. It preserves the curre
 The first parity-test increment is in place on `architecture/typed-graph-contract`: runtime validation is covered for cyclic DAGs with the DAG plugin explicitly disabled and with no plugin service available, and canonical compilation is covered for rejection of a cyclic DAG. The public `WorkflowDefinition.validate()` and `WorkflowValidatorPlugin` contracts remain unchanged. These tests establish the non-negotiable core invariant before any extraction or plugin behavior change. CI results are tracked by the pull request; no local build result is claimed.
 
 The current model still lacks explicit typed input/output ports on each `NodeDefinition`: its fields are identity/type/executor/configuration/dependencies/transitions/retry/timeout/criticality. `InputDefinition` and `OutputDefinition` currently describe workflow-level I/O with string `type` fields. This is the concrete gap the typed-port proposal addresses, but any node-port/edge extension must preserve serialized workflow compatibility.
+
+
+### Runtime plugin admission gate
+
+Runtime validation now invokes optional DAG validator plugins only when
+`WorkflowDefinitionValidator` succeeds. This is an admission-ordering rule,
+not a weakening of validation: malformed definitions are already rejected by
+the canonical validator, and plugin failures or duplicate policy diagnostics
+cannot obscure that result. The public `WorkflowValidatorPlugin` SPI and the
+DAG plugin's direct/standalone cycle diagnostic remain compatible. A runtime
+regression test verifies that a cyclic DAG is rejected by core validation
+without invoking a deliberately failing optional plugin.
