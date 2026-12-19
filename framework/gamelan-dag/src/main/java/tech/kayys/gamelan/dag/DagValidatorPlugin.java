@@ -28,6 +28,9 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
 
     private ServiceRegistry serviceRegistry;
 
+    /** True only when this plugin installed the default scheduler in the current registry. */
+    private boolean ownsSchedulerService;
+
     private static final PluginMetadata METADATA = PluginMetadataBuilder.builder()
             .id("gamelan-dag")
             .name("Gamelan DAG Validator")
@@ -43,8 +46,10 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
         }
         config = DagValidatorConfig.from(context);
         serviceRegistry = context.getServiceRegistry();
+        ownsSchedulerService = false;
         if (serviceRegistry != null && !serviceRegistry.hasService(DagSchedulerService.class)) {
             serviceRegistry.registerService(DagSchedulerService.class, new DefaultDagSchedulerService());
+            ownsSchedulerService = true;
         }
     }
 
@@ -55,8 +60,9 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
 
     @Override
     public void stop() throws PluginException {
-        if (serviceRegistry != null && serviceRegistry.hasService(DagSchedulerService.class)) {
+        if (ownsSchedulerService && serviceRegistry != null) {
             serviceRegistry.unregisterService(DagSchedulerService.class);
+            ownsSchedulerService = false;
         }
     }
 
