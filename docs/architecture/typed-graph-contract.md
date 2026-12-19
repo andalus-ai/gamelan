@@ -180,3 +180,28 @@ This proposal is implementation-ready only after:
 - Definition compatibility and migration strategy is approved.
 - Framework-only dependency checks pass.
 - Public API changes have conformance tests and documented compatibility impact.
+
+
+## 13. Current-source inventory (2026-12-19)
+
+The following distinctions were confirmed in the current `main` source. This inventory corrects the initial broad overlap hypothesis; it does not authorize removing any API.
+
+| Current implementation | Confirmed responsibility | Disposition |
+|---|---|---|
+| `WorkflowDefinition.validate()` in engine SPI | Synchronous structural checks, node uniqueness/start-node checks, executor selection validation, dependency/transition/I/O validation, and DAG dependency-cycle check | Existing mandatory validation entry point; preserve compatibility while extracting/reusing canonical validation logic |
+| `CompiledWorkflowDefinition.compile(...)` | Calls `WorkflowDefinition.validate()`, then builds immutable ordered-node and dependency/dependent indexes | Current canonical compiled-topology candidate; extend rather than create another compiled graph |
+| `WorkflowDefinitionCompiler` in runtime | Bounded cache around `CompiledWorkflowDefinition.compile(...)`, with metrics/configuration | Runtime cache/hosting concern; retain distinct from pure compilation |
+| `WorkflowValidator` in runtime | Calls `WorkflowDefinition.validate()`, records metrics, and optionally invokes DAG validator plugins | Runtime validation orchestration/diagnostics; avoid repeating mandatory structural checks |
+| `DagValidatorPlugin` | Rebuilds graph analysis and repeats cycle detection; additionally applies configurable single-root, orphan/connectivity, depth/width policies | Separate mandatory cycle logic from genuinely optional DAG policy rules; preserve plugin extension behavior during migration |
+| `DefaultDagSchedulerService` | Deprecated legacy compatibility service; its own topological ordering is documented as unused by the current runtime | Do not treat it as an active competing scheduler. Retain/deprecate per compatibility policy; do not invest in it as the canonical ordering implementation |
+
+### Immediate consolidation direction
+
+1. Keep `WorkflowDefinition.validate()` source/binary compatibility while moving toward one canonical validator implementation used by both direct callers and runtime admission.
+2. Keep mandatory DAG cycle correctness in the core validation/compiler path; the optional DAG plugin must not be able to disable or contradict it.
+3. Reclassify plugin checks: retain configurable root-count, orphan/connectivity, depth and width checks as optional policies only where their product semantics are explicit.
+4. Ensure `WorkflowValidator` composes diagnostics and metrics around canonical validation instead of recomputing graph facts.
+5. Keep `CompiledWorkflowDefinition` as the canonical topology consumed by runtime scheduling. The deprecated `DefaultDagSchedulerService` is not a reason to create a replacement topology.
+6. Add parity tests proving direct validation, runtime admission, and compilation agree on mandatory correctness, including when the DAG plugin is disabled or unavailable.
+
+The current model still lacks explicit typed input/output ports on each `NodeDefinition`: its fields are identity/type/executor/configuration/dependencies/transitions/retry/timeout/criticality. `InputDefinition` and `OutputDefinition` currently describe workflow-level I/O with string `type` fields. This is the concrete gap the typed-port proposal addresses, but any node-port/edge extension must preserve serialized workflow compatibility.
