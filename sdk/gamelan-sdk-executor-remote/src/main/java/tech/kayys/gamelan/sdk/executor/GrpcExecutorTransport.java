@@ -26,6 +26,8 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.google.protobuf.Timestamp;
+
 import io.grpc.ConnectivityState;
 import io.grpc.ManagedChannel;
 import io.grpc.Status;
@@ -540,10 +542,17 @@ public class GrpcExecutorTransport implements RemoteExecutorTransport {
         queueOwnershipByTask.put(taskId, new QueueOwnership(queueLeaseId, queueFencingToken));
     }
 
+    private static Timestamp protoTimestamp(Instant instant) {
+        return Timestamp.newBuilder()
+                .setSeconds(instant.getEpochSecond())
+                .setNanos(instant.getNano())
+                .build();
+    }
+
     TaskAcknowledgement acknowledgement(String taskId) {
         TaskAcknowledgement.Builder builder = TaskAcknowledgement.newBuilder()
                 .setTaskId(taskId)
-                .setAcknowledgedAt(mapper.toProtoTimestamp(Instant.now()));
+                .setAcknowledgedAt(protoTimestamp(Instant.now()));
         QueueOwnership ownership = queueOwnershipByTask.get(taskId);
         if (ownership != null) {
             if (ownership.leaseId() != null && !ownership.leaseId().isBlank()) {
