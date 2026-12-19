@@ -60,17 +60,8 @@ class ExecutorServiceImplTest {
         // enforcement are covered by AuthenticatedExecutorIdentity tests.
         service.executorIdentity = new AuthenticatedExecutorIdentity() {
             @Override
-            public String requireExecutorId() {
-                return "executor-1";
-            }
-
-            @Override
-            public String requireOwns(String requestedExecutorId) {
-                if (!"executor-1".equals(requestedExecutorId)) {
-                    throw new jakarta.ws.rs.ForbiddenException(
-                            "The authenticated executor cannot access the requested executor");
-                }
-                return "executor-1";
+            public Caller capture() {
+                return new Caller(false, "executor-1", null);
             }
         };
         service.runManager = runManager.proxy();
