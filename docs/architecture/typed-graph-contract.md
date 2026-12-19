@@ -214,7 +214,8 @@ This is an extraction, not a new graph model or compiler. It preserves the curre
 3. Reclassify plugin checks: retain configurable root-count, orphan/connectivity, depth and width checks as optional policies only where their product semantics are explicit. Avoid presenting duplicate plugin cycle diagnostics as a second mandatory validation phase.
 4. Ensure `WorkflowValidator` composes diagnostics and metrics around canonical validation instead of recomputing graph facts.
 5. Keep `CompiledWorkflowDefinition` as the canonical topology consumed by runtime scheduling. The deprecated `DefaultDagSchedulerService` is not a reason to create a replacement topology.
-6. Add parity tests proving direct validation, runtime admission, and compilation agree on mandatory correctness, including when the DAG plugin is disabled or unavailable.
+6. Preserve the distinction between execution dependencies and conditional control transitions. `NodeDefinition.dependsOn()` is the authoritative prerequisite relation used by DAG compilation and scheduling; `NodeDefinition.transitions()` is the directed conditional control-flow relation. Do not silently substitute one for the other in plugin adapters.
+7. Add parity tests proving direct validation, runtime admission, and compilation agree on mandatory correctness, including when the DAG plugin is disabled or unavailable.
 
 ### Consolidation progress
 
@@ -233,3 +234,27 @@ cannot obscure that result. The public `WorkflowValidatorPlugin` SPI and the
 DAG plugin's direct/standalone cycle diagnostic remain compatible. A runtime
 regression test verifies that a cyclic DAG is rejected by core validation
 without invoking a deliberately failing optional plugin.
+
+
+### Dependency and control-transition adapter contract
+
+The current node model contains two different edge concepts:
+
+- `dependsOn` is a prerequisite relation: the source dependency must complete before the target node is eligible to execute. It drives canonical DAG validation and the compiled dependency/dependent indexes.
+- `transitions` is a conditional control-flow relation: an outcome from the source node may select a target node, with a condition and transition type.
+
+The validator plugin SPI now exposes these separately. Its additive
+`WorkflowDefinitionInfo.dependencies()` and `hasExplicitDependencies()`
+default methods preserve existing plugin implementations. Legacy definitions
+that do not advertise explicit dependencies continue to have their
+`TransitionInfo` list interpreted as the graph for backward compatibility.
+The runtime adapter advertises explicit dependencies and maps actual
+`NodeDefinition.transitions()` to `TransitionInfo`, including condition and
+transition type.
+
+The DAG policy plugin uses explicit dependencies when available and falls
+back to legacy transitions only for older SPI callers. This keeps optional
+DAG topology policies aligned with the same prerequisite graph used by
+compilation without discarding conditional control-flow metadata for other
+validator plugins. Regression tests cover both compatibility fallback and the
+new explicit-dependency path.
