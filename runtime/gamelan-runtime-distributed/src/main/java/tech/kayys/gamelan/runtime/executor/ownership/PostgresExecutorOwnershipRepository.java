@@ -45,6 +45,10 @@ public class PostgresExecutorOwnershipRepository implements ExecutorOwnershipRep
         if (requested == null) {
             return Uni.createFrom().failure(new IllegalArgumentException("ownership is required"));
         }
+        if (requested.status() != ExecutorOwnership.Status.ACTIVE || requested.version() != 0) {
+            return Uni.createFrom().failure(new IllegalArgumentException(
+                    "new ownership claims must start ACTIVE at version 0"));
+        }
 
         return pgPool.withTransaction(connection ->
                 connection.preparedQuery("""
