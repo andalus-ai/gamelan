@@ -98,6 +98,7 @@ public interface WorkflowRunRepositoryContract {
     default void workflowRunRepositoryContract_appliesSurgicalContextAndNodeUpdates() {
         WorkflowDefinition definition = workflowDefinition("contract-run-repository-surgical", CONTRACT_TENANT);
         WorkflowRunRepository repository = newWorkflowRunRepository(definition);
+        prepareWorkflowDefinition(definition);
         WorkflowRun run = WorkflowRun.create(CONTRACT_TENANT, definition, Map.of("initial", "value"));
         run.start();
         repository.persist(run).await().indefinitely();
@@ -129,6 +130,7 @@ public interface WorkflowRunRepositoryContract {
     default void workflowRunRepositoryContract_validatesExecutionTokensWithExpiryAndTenantScope() {
         WorkflowDefinition definition = workflowDefinition("contract-run-repository-tokens", CONTRACT_TENANT);
         WorkflowRunRepository repository = newWorkflowRunRepository(definition);
+        prepareWorkflowDefinition(definition);
         WorkflowRunId runId = WorkflowRunId.of("contract-token-run");
 
         ExecutionToken expiredToken = new ExecutionToken("contract-expired-token", runId, CONTRACT_NODE, 1,
@@ -180,6 +182,7 @@ public interface WorkflowRunRepositoryContract {
     default void workflowRunRepositoryContract_validatesCallbacksWithExpiryRunAndTenantScope() {
         WorkflowDefinition definition = workflowDefinition("contract-run-repository-callbacks", CONTRACT_TENANT);
         WorkflowRunRepository repository = newWorkflowRunRepository(definition);
+        prepareWorkflowDefinition(definition);
         WorkflowRunId runId = WorkflowRunId.of("contract-callback-run");
 
         CallbackRegistration expiredCallback = callback("contract-expired-callback", runId, -1);
@@ -220,6 +223,7 @@ public interface WorkflowRunRepositoryContract {
     default void workflowRunRepositoryContract_withLockRejectsMissingRuns() {
         WorkflowDefinition definition = workflowDefinition("contract-run-repository-lock", CONTRACT_TENANT);
         WorkflowRunRepository repository = newWorkflowRunRepository(definition);
+        prepareWorkflowDefinition(definition);
 
         assertThrows(NoSuchElementException.class, () -> repository
                 .withLock(WorkflowRunId.of("contract-missing-run"), run -> Uni.createFrom().item(run))
