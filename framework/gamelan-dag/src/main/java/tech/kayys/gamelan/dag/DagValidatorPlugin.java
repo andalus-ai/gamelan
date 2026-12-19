@@ -154,6 +154,7 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
             Map<String, Set<String>> outgoing,
             Map<String, Set<String>> incoming,
             Set<String> roots,
+            List<String> topologicalOrder,
             boolean cycleCheckRequired) {
     }
 
@@ -186,7 +187,7 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
                 }
             });
             Set<String> roots = new HashSet<>(topology.rootNodeIds());
-            return new GraphAnalysis(outgoing, incoming, roots, false);
+            return new GraphAnalysis(outgoing, incoming, roots, topology.topologicalOrder(), false);
         }
 
         Map<String, Set<String>> outgoing = new HashMap<>();
@@ -228,7 +229,7 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
                 roots.add(node.nodeId());
             }
         }
-        return new GraphAnalysis(outgoing, incoming, roots, true);
+        return new GraphAnalysis(outgoing, incoming, roots, List.of(), true);
     }
 
     private static void addEdge(
@@ -295,11 +296,42 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
     }
 
     /**
+     * The compiler already supplies a deterministic topological order. A
+     * single predecessor pass computes longest-path levels without another
+     * Kahn traversal.
+     */
+    private DagMetrics calculateDagMetricsInCompiledOrder(GraphAnalysis graph) {
+        Map<String, Integer> levels = new HashMap<>();
+        Map<Integer, Integer> nodesPerLevel = new HashMap<>();
+        int maxLevel = 0;
+
+        for (String nodeId : graph.topologicalOrder()) {
+            int level = 0;
+            for (String predecessor : graph.incoming().getOrDefault(nodeId, Set.of())) {
+                level = Math.max(level, levels.getOrDefault(predecessor, -1) + 1);
+            }
+            levels.put(nodeId, level);
+            nodesPerLevel.merge(level, 1, Integer::sum);
+            maxLevel = Math.max(maxLevel, level);
+        }
+
+        int width = nodesPerLevel.values().stream()
+                .mapToInt(Integer::intValue)
+                .max()
+                .orElse(0);
+        return new DagMetrics(levels.isEmpty() ? 0 : maxLevel + 1, width);
+    }
+
+    /**
      * Computes longest-path levels and maximum level width in one Kahn
      * topological traversal. Roots start at level zero; a shared descendant
      * is assigned the greatest level among all of its predecessors.
      */
     private DagMetrics calculateDagMetrics(GraphAnalysis graph) {
+        if (!graph.topologicalOrder().isEmpty()) {
+            return calculateDagMetricsInCompiledOrder(graph);
+        }
+
         Map<String, Integer> remainingIncoming = new HashMap<>();
         Map<String, Integer> levels = new HashMap<>();
         Map<Integer, Integer> nodesPerLevel = new HashMap<>();
