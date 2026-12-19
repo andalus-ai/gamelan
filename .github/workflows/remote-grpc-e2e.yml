@@ -38,7 +38,7 @@ jobs:
       - name: Build engine, remote worker, and test client
         run: >
           mvn -B -ntp
-          -Pprotocols,runtimes,examples,remote-grpc
+          -Pexamples,remote-grpc
           -DskipTests
           package
 
