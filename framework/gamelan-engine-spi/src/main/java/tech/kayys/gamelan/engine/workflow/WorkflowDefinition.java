@@ -91,6 +91,10 @@ public record WorkflowDefinition(
         return validate().isValid();
     }
 
+    /**
+     * Performs mandatory, framework-neutral definition validation. DAG acyclicity
+     * is a core invariant and must never depend on optional validator plugins.
+     */
     @JsonIgnore
     public ValidationResult validate() {
         List<String> errors = new ArrayList<>();
