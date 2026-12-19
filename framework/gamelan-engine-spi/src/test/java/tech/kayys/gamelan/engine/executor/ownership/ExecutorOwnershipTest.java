@@ -24,6 +24,8 @@ class ExecutorOwnershipTest {
         assertEquals(ExecutorOwnership.Status.REVOKED, revoked.status());
         assertEquals(1, revoked.version());
         assertTrue(revoked.isOwnedBy(owner));
+        assertEquals(revoked, revoked.revoke(NOW.plusSeconds(2)),
+                "repeated revocation must not advance version or change audit time");
     }
 
     @Test
