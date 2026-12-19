@@ -19,6 +19,8 @@ import tech.kayys.gamelan.engine.node.NodeExecutionTask;
 import tech.kayys.gamelan.grpc.v1.CommunicationType;
 import tech.kayys.gamelan.grpc.v1.HeartbeatRequest;
 import tech.kayys.gamelan.grpc.v1.RegisterExecutorRequest;
+import tech.kayys.gamelan.grpc.v1.TaskAcknowledgement;
+import tech.kayys.gamelan.grpc.v1.TaskResult;
 import tech.kayys.gamelan.sdk.executor.core.WorkflowExecutor;
 
 class GrpcExecutorTransportTest {
@@ -98,6 +100,54 @@ class GrpcExecutorTransportTest {
             transport.completeStreamedTask("task-1");
 
             assertFalse(transport.hasActiveStreamedTask("task-1"));
+        } finally {
+            transport.cleanup();
+        }
+    }
+
+    @Test
+    void acknowledgementAndResultEchoQueueOwnership() {
+        GrpcExecutorTransport transport = new GrpcExecutorTransport();
+        try {
+            transport.trackStreamedTask(
+                    "task-fenced", "executor-1", Instant.now(), "lease-123", 42L);
+
+            TaskAcknowledgement acknowledgement = transport.acknowledgement("task-fenced");
+            TaskResult result = transport.applyQueueOwnership(
+                    "task-fenced", TaskResult.newBuilder()).build();
+
+            assertEquals("lease-123", acknowledgement.getQueueLeaseId());
+            assertEquals(42L, acknowledgement.getQueueFencingToken());
+            assertEquals("lease-123", result.getQueueLeaseId());
+            assertEquals(42L, result.getQueueFencingToken());
+        } finally {
+            transport.cleanup();
+        }
+    }
+
+    @Test
+    void queueOwnershipSurvivesAckRenewalExpiryUntilResultCompletion() {
+        GrpcExecutorTransport transport = new GrpcExecutorTransport();
+        try {
+            Instant now = Instant.parse("2026-05-26T00:00:00Z");
+            transport.ackRenewalMaxDuration = Duration.ofHours(1);
+            transport.trackStreamedTask(
+                    "task-long-running", "executor-1", now.minus(Duration.ofHours(2)), "lease-long", 7L);
+
+            assertTrue(transport.activeTaskIdsForRenewal(now).isEmpty());
+            TaskAcknowledgement acknowledgement = transport.acknowledgement("task-long-running");
+            TaskResult result = transport.applyQueueOwnership(
+                    "task-long-running", TaskResult.newBuilder()).build();
+
+            assertEquals("lease-long", acknowledgement.getQueueLeaseId());
+            assertEquals(7L, acknowledgement.getQueueFencingToken());
+            assertEquals("lease-long", result.getQueueLeaseId());
+            assertEquals(7L, result.getQueueFencingToken());
+
+            transport.completeStreamedTask("task-long-running");
+            assertEquals("", transport.acknowledgement("task-long-running").getQueueLeaseId());
+            assertEquals(0L, transport.applyQueueOwnership(
+                    "task-long-running", TaskResult.newBuilder()).build().getQueueFencingToken());
         } finally {
             transport.cleanup();
         }
