@@ -86,3 +86,13 @@ Gamelan prioritizes agentic workloads for engineering and production qualificati
 
 
 The cross-project capability inventory and consolidation register is maintained in [Andalus Framework](https://github.com/andalus-ai/andalus-framework/blob/main/docs/architecture/CROSS_PROJECT_CAPABILITY_CONSOLIDATION.md). Use it to check ownership and existing overlaps before adding new workflow or execution abstractions. Gamelan's internal compiler/validator/topology overlaps must also be consolidated under one authoritative compiled workflow representation.
+
+
+## Executor workload ownership security
+
+- Keep executor ownership as a separate immutable security binding; never encode it only in mutable `ExecutorInfo.metadata`.
+- The portable ownership model and repository contract belong in `framework/gamelan-engine-spi`; JWT claim extraction, persistence, transactions, and gRPC enforcement belong in runtime adapters.
+- A release-scoped workload identity must be created only from verified issuer/subject/tenant/release/workload claims. The `gamelan-executor` role alone never authorizes arbitrary executor IDs.
+- Ownership claims must be atomic across replicas, idempotent only for the same stable owner and executor type, and must never transfer a retained or revoked ID to another owner implicitly.
+- Preserve the existing strict `executor_id` token mode until release-scoped persistence and all RPC authorization tests are complete. Fail closed when the ownership store is unavailable.
+- Keep task broker ownership, queue fencing, and workflow execution-token validation independent from executor ownership.
