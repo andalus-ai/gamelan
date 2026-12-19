@@ -95,6 +95,15 @@ class GrpcWorkflowRunClientTest {
     }
 
     @Test
+    void cursorQueryRejectsOutOfRangePageSizeBeforeCallingGateway() {
+        assertThrows(IllegalArgumentException.class,
+                () -> client.queryRunsCursor("wf-1", "RUNNING", null, 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> client.queryRunsCursor("wf-1", "RUNNING", null, 1001));
+        assertEquals(null, gateway.cursorRequest);
+    }
+
+    @Test
     void closeStateRejectsCallsSynchronously() {
         client.close();
         assertThrows(IllegalStateException.class, () -> client.getRun("any"));
