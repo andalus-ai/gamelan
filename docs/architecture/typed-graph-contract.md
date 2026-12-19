@@ -198,10 +198,14 @@ The following distinctions were confirmed in the current `main` source. This inv
 ### Immediate consolidation direction
 
 1. Keep `WorkflowDefinition.validate()` source/binary compatibility while moving toward one canonical validator implementation used by both direct callers and runtime admission.
-2. Keep mandatory DAG cycle correctness in the core validation/compiler path; the optional DAG plugin must not be able to disable or contradict it.
-3. Reclassify plugin checks: retain configurable root-count, orphan/connectivity, depth and width checks as optional policies only where their product semantics are explicit.
+2. Keep mandatory DAG cycle correctness in the core validation/compiler path; runtime validation must reject a cyclic DAG even when the optional DAG plugin is disabled, absent, or unavailable. The plugin's existing cycle diagnostic may remain for standalone SPI compatibility during migration, but it is never the authority for admission or compilation.
+3. Reclassify plugin checks: retain configurable root-count, orphan/connectivity, depth and width checks as optional policies only where their product semantics are explicit. Avoid presenting duplicate plugin cycle diagnostics as a second mandatory validation phase.
 4. Ensure `WorkflowValidator` composes diagnostics and metrics around canonical validation instead of recomputing graph facts.
 5. Keep `CompiledWorkflowDefinition` as the canonical topology consumed by runtime scheduling. The deprecated `DefaultDagSchedulerService` is not a reason to create a replacement topology.
 6. Add parity tests proving direct validation, runtime admission, and compilation agree on mandatory correctness, including when the DAG plugin is disabled or unavailable.
+
+### Consolidation progress
+
+The first parity-test increment is in place on `architecture/typed-graph-contract`: runtime validation is covered for cyclic DAGs with the DAG plugin explicitly disabled and with no plugin service available, and canonical compilation is covered for rejection of a cyclic DAG. The public `WorkflowDefinition.validate()` and `WorkflowValidatorPlugin` contracts remain unchanged. These tests establish the non-negotiable core invariant before any extraction or plugin behavior change. CI results are tracked by the pull request; no local build result is claimed.
 
 The current model still lacks explicit typed input/output ports on each `NodeDefinition`: its fields are identity/type/executor/configuration/dependencies/transitions/retry/timeout/criticality. `InputDefinition` and `OutputDefinition` currently describe workflow-level I/O with string `type` fields. This is the concrete gap the typed-port proposal addresses, but any node-port/edge extension must preserve serialized workflow compatibility.
