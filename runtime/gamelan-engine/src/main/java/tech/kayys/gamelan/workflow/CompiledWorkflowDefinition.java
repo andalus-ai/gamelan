@@ -13,6 +13,7 @@ import tech.kayys.gamelan.engine.error.GamelanException;
 import tech.kayys.gamelan.engine.node.NodeDefinition;
 import tech.kayys.gamelan.engine.node.NodeId;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinition;
+import tech.kayys.gamelan.engine.workflow.WorkflowDefinitionValidator;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinitionId;
 import tech.kayys.gamelan.engine.workflow.WorkflowMode;
 
@@ -42,7 +43,7 @@ public record CompiledWorkflowDefinition(
             throw new IllegalArgumentException("WorkflowDefinition cannot be null");
         }
 
-        var validation = definition.validate();
+        var validation = WorkflowDefinitionValidator.validate(definition);
         if (!validation.isValid()) {
             List<String> errors = validation.errors() != null && !validation.errors().isEmpty()
                     ? validation.errors()
