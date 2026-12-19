@@ -89,7 +89,7 @@ class PostgresNodeFailureOperationLedger {
                             .addValue(request.attempt())
                             .addValue(request.requestFingerprint())
                             .addValue(status.name())
-                            .addValue(serializedOutcome))
+                            .addString(serializedOutcome))
                     .map(rows -> rows.rowCount() == 1);
         } catch (JsonProcessingException error) {
             return Uni.createFrom().failure(error);
