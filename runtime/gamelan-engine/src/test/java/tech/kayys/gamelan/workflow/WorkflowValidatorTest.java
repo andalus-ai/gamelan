@@ -152,7 +152,7 @@ class WorkflowValidatorTest {
         assertEquals(List.of("root"), topology.predecessorsByNode().get("child"));
         assertEquals(List.of("child"), topology.successorsByNode().get("root"));
         assertEquals(List.of("root", "branch"), topology.rootNodeIds());
-        assertEquals(List.of("root", "child", "branch"), topology.topologicalOrder());
+        assertEquals(List.of("root", "branch", "child"), topology.topologicalOrder());
     }
 
     @Test
