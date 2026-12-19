@@ -644,7 +644,7 @@ public class GrpcExecutorTransport implements RemoteExecutorTransport {
                 .onFailure().retry().withBackOff(retryDelay, maxRetryBackOff(retryDelay)).atMost(maxRetries)
                 .onFailure().invoke(error -> LOG.error("Failed to send result for task {} after {} retries",
                         result.getNodeId(), maxRetries, error))
-                .onTermination().invoke(() -> completeStreamedTask(taskId))
+                .onItem().invoke(() -> completeStreamedTask(taskId))
                 .replaceWithVoid();
     }
 
