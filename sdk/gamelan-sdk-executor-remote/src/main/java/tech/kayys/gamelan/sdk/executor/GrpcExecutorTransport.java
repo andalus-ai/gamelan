@@ -144,6 +144,8 @@ public class GrpcExecutorTransport implements RemoteExecutorTransport {
     private final BroadcastProcessor<NodeExecutionTask> taskProcessor = BroadcastProcessor.create();
     private final ConcurrentMap<String, RegisteredGrpcExecutor> registeredExecutors = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, ActiveStreamedTask> activeStreamedTasks = new ConcurrentHashMap<>();
+    // Keep queue ownership until the result is reported, even after ACK renewal expires.
+    private final ConcurrentMap<String, QueueOwnership> queueOwnershipByTask = new ConcurrentHashMap<>();
 
     // For background operations
     private final ScheduledExecutorService scheduledExecutor = Executors.newScheduledThreadPool(2, new ThreadFactory() {
@@ -424,11 +426,13 @@ public class GrpcExecutorTransport implements RemoteExecutorTransport {
                                     token,
                                     context,
                                     null // retryPolicy not provided in proto
-                            ));
+                            ),
+                            new QueueOwnership(protoTask.getQueueLeaseId(), protoTask.getQueueFencingToken()));
                 })
                 .subscribe().with(
                         receivedTask -> {
-                            trackStreamedTask(receivedTask.taskId(), executorId, Instant.now());
+                            trackStreamedTask(receivedTask.taskId(), executorId, Instant.now(),
+                                    receivedTask.ownership().leaseId(), receivedTask.ownership().fencingToken());
                             acknowledgeTask(receivedTask.taskId());
                             LOG.debug("Received task {} for execution", receivedTask.task().nodeId().value());
                             taskProcessor.onNext(receivedTask.task());
@@ -495,10 +499,7 @@ public class GrpcExecutorTransport implements RemoteExecutorTransport {
             return;
         }
 
-        TaskAcknowledgement acknowledgement = TaskAcknowledgement.newBuilder()
-                .setTaskId(taskId)
-                .setAcknowledgedAt(mapper.toProtoTimestamp(Instant.now()))
-                .build();
+        TaskAcknowledgement acknowledgement = acknowledgement(taskId);
 
         stub.acknowledgeTask(acknowledgement)
                 .onFailure().retry().withBackOff(retryDelay, maxRetryBackOff(retryDelay)).atMost(maxRetries)
@@ -521,17 +522,53 @@ public class GrpcExecutorTransport implements RemoteExecutorTransport {
     }
 
     void trackStreamedTask(String taskId, String executorId, Instant receivedAt) {
+        trackStreamedTask(taskId, executorId, receivedAt, "", 0L);
+    }
+
+    void trackStreamedTask(
+            String taskId,
+            String executorId,
+            Instant receivedAt,
+            String queueLeaseId,
+            long queueFencingToken) {
         if (taskId == null || taskId.isBlank()) {
             return;
         }
         activeStreamedTasks.putIfAbsent(taskId, new ActiveStreamedTask(
                 receivedAt != null ? receivedAt : Instant.now(),
                 executorId));
+        queueOwnershipByTask.put(taskId, new QueueOwnership(queueLeaseId, queueFencingToken));
+    }
+
+    TaskAcknowledgement acknowledgement(String taskId) {
+        TaskAcknowledgement.Builder builder = TaskAcknowledgement.newBuilder()
+                .setTaskId(taskId)
+                .setAcknowledgedAt(mapper.toProtoTimestamp(Instant.now()));
+        QueueOwnership ownership = queueOwnershipByTask.get(taskId);
+        if (ownership != null) {
+            if (ownership.leaseId() != null && !ownership.leaseId().isBlank()) {
+                builder.setQueueLeaseId(ownership.leaseId());
+            }
+            builder.setQueueFencingToken(ownership.fencingToken());
+        }
+        return builder.build();
+    }
+
+    TaskResult.Builder applyQueueOwnership(String taskId, TaskResult.Builder builder) {
+        QueueOwnership ownership = queueOwnershipByTask.get(taskId);
+        if (ownership == null) {
+            return builder;
+        }
+        if (ownership.leaseId() != null && !ownership.leaseId().isBlank()) {
+            builder.setQueueLeaseId(ownership.leaseId());
+        }
+        return builder.setQueueFencingToken(ownership.fencingToken());
     }
 
     void completeStreamedTask(String taskId) {
         if (taskId != null && !taskId.isBlank()) {
             activeStreamedTasks.remove(taskId);
+            queueOwnershipByTask.remove(taskId);
         }
     }
 
@@ -591,7 +628,7 @@ public class GrpcExecutorTransport implements RemoteExecutorTransport {
             builder.setTenantId(tenantId);
         }
 
-        TaskResult protoResult = builder.build();
+        TaskResult protoResult = applyQueueOwnership(taskId, builder).build();
 
         return stub.reportResults(Multi.createFrom().item(protoResult))
                 .onItem().invoke(() -> LOG.debug("Result sent successfully for task: {}", result.getNodeId()))
@@ -695,6 +732,7 @@ public class GrpcExecutorTransport implements RemoteExecutorTransport {
         taskStreamingFutures.keySet().forEach(this::cancelTaskStream);
         registeredExecutors.clear();
         activeStreamedTasks.clear();
+        queueOwnershipByTask.clear();
 
         // Shutdown processors
         taskProcessor.onComplete();
@@ -840,6 +878,9 @@ public class GrpcExecutorTransport implements RemoteExecutorTransport {
     private record ActiveStreamedTask(Instant receivedAt, String executorId) {
     }
 
-    private record ReceivedTask(String taskId, NodeExecutionTask task) {
+    private record QueueOwnership(String leaseId, long fencingToken) {
+    }
+
+    private record ReceivedTask(String taskId, NodeExecutionTask task, QueueOwnership ownership) {
     }
 }
