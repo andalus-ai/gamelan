@@ -142,6 +142,65 @@ class DefaultWorkflowRunManagerTest {
     }
 
     @Test
+    void signalAndDeadlineExpiry_raceUnderTheSameRunLockAndCommitOnlyOneNodeOutcome() throws Exception {
+        Instant deadline = Instant.parse("2026-01-01T00:00:00Z");
+        WorkflowRun run = runningRun();
+        run.waitNode(nodeId, 1, deadline);
+        run.markEventsAsCommitted();
+        runRepository.run = run;
+        runRepository.serializeLocks = true;
+
+        DueNodeWait dueWait = new DueNodeWait(TENANT, run.getId(), nodeId, 1, deadline);
+        Signal signal = new Signal(
+                "approved",
+                nodeId,
+                Map.of("approval.result", "yes"),
+                deadline);
+        CountDownLatch start = new CountDownLatch(1);
+
+        java.util.concurrent.CompletableFuture<Boolean> timeout = java.util.concurrent.CompletableFuture
+                .supplyAsync(() -> {
+                    awaitRaceStart(start);
+                    return runManager.expireWaitingNode(dueWait, deadline).await().indefinitely();
+                });
+        java.util.concurrent.CompletableFuture<Void> signalCompletion = java.util.concurrent.CompletableFuture
+                .runAsync(() -> {
+                    awaitRaceStart(start);
+                    runManager.signal(run.getId(), TENANT, signal).await().indefinitely();
+                });
+
+        start.countDown();
+        boolean expired = timeout.get(5, TimeUnit.SECONDS);
+        signalCompletion.get(5, TimeUnit.SECONDS);
+
+        NodeExecutionStatus finalStatus = run.getNodeExecution(nodeId).getStatus();
+        assertEquals(expired ? NodeExecutionStatus.FAILED : NodeExecutionStatus.COMPLETED, finalStatus);
+        assertEquals(1, runRepository.updateCount.get(),
+                "the run lock must allow only the winning transition to persist");
+        long committedNodeOutcomes = historyRepository.eventBatches.stream()
+                .flatMap(batch -> batch.events().stream())
+                .filter(event -> event instanceof NodeCompletedEvent || event instanceof NodeFailedEvent)
+                .count()
+                + historyRepository.appends.stream()
+                        .filter(append -> ExecutionEventTypes.NODE_COMPLETED.equals(append.type())
+                                || ExecutionEventTypes.NODE_FAILED.equals(append.type()))
+                        .count();
+        assertEquals(1, committedNodeOutcomes,
+                "signal completion and timeout failure must never both be committed");
+    }
+
+    private static void awaitRaceStart(CountDownLatch start) {
+        try {
+            if (!start.await(5, TimeUnit.SECONDS)) {
+                throw new AssertionError("Timed out waiting for concurrent node-wait operations to start");
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError("Interrupted while waiting to start node-wait race", interrupted);
+        }
+    }
+
+    @Test
     void createRun_propagatesDefinitionLoadFailure() {
         runManager.definitionRegistry = new FailingDefinitionRegistry();
         CreateRunRequest request = CreateRunRequest.builder()
@@ -2190,6 +2249,26 @@ class DefaultWorkflowRunManagerTest {
         final List<CallbackRegistration> callbacks = new ArrayList<>();
         TenantId lastLockTenant;
         RuntimeException updateFailure;
+        boolean serializeLocks;
+        private final Object runLock = new Object();
+
+        private <T> Uni<T> applyWithLock(Function<WorkflowRun, Uni<T>> action) {
+            if (!serializeLocks) {
+                return action.apply(run);
+            }
+            return Uni.createFrom().deferred(() -> {
+                synchronized (runLock) {
+                    try {
+                        T result = action.apply(run).await().indefinitely();
+                        return result != null
+                                ? Uni.createFrom().item(result)
+                                : Uni.createFrom().nullItem();
+                    } catch (Throwable failure) {
+                        return Uni.createFrom().failure(failure);
+                    }
+                }
+            });
+        }
 
         @Override
         public Uni<WorkflowRun> persist(WorkflowRun run) {
@@ -2220,13 +2299,13 @@ class DefaultWorkflowRunManagerTest {
         @Override
         public <T> Uni<T> withLock(WorkflowRunId runId, Function<WorkflowRun, Uni<T>> action) {
             lastLockTenant = null;
-            return action.apply(run);
+            return applyWithLock(action);
         }
 
         @Override
         public <T> Uni<T> withLock(WorkflowRunId runId, TenantId tenantId, Function<WorkflowRun, Uni<T>> action) {
             lastLockTenant = tenantId;
-            return action.apply(run);
+            return applyWithLock(action);
         }
 
         @Override
