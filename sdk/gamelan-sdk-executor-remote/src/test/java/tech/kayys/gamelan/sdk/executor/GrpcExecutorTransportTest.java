@@ -126,6 +126,26 @@ class GrpcExecutorTransportTest {
     }
 
     @Test
+    void failedResultSubmissionDoesNotReleaseQueueOwnership() {
+        GrpcExecutorTransport transport = new GrpcExecutorTransport();
+        try {
+            transport.trackStreamedTask(
+                    "task-retry", "executor-1", Instant.now(), "lease-retry", 19L);
+
+            // A failed report must leave the ownership token available for a later retry.
+            TaskResult retry = transport.applyQueueOwnership(
+                    "task-retry", TaskResult.newBuilder().setTaskId("task-retry")).build();
+
+            assertEquals("lease-retry", retry.getQueueLeaseId());
+            assertEquals(19L, retry.getQueueFencingToken());
+            assertTrue(transport.queueOwnershipByTask.containsKey("task-retry"));
+            assertTrue(transport.hasActiveStreamedTask("task-retry"));
+        } finally {
+            transport.cleanup();
+        }
+    }
+
+    @Test
     void queueOwnershipSurvivesAckRenewalExpiryUntilResultCompletion() {
         GrpcExecutorTransport transport = new GrpcExecutorTransport();
         try {
