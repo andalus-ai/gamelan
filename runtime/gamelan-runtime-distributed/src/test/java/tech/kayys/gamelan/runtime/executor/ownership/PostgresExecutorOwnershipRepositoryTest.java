@@ -111,6 +111,25 @@ class PostgresExecutorOwnershipRepositoryTest {
     }
 
     @Test
+    void auditInsertFailureRollsBackTheOwnershipClaim() {
+        pgPool.query("""
+                ALTER TABLE executor_ownership_events
+                ADD CONSTRAINT ck_test_reject_claim
+                CHECK (executor_id <> 'executor-postgres-1')
+                """).execute().await().indefinitely();
+        try {
+            org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,
+                    () -> repository.claim(ownership(EXECUTOR_ID, OWNER)).await().indefinitely());
+        } finally {
+            pgPool.query("ALTER TABLE executor_ownership_events DROP CONSTRAINT ck_test_reject_claim")
+                    .execute().await().indefinitely();
+        }
+
+        assertEquals(0L, count("SELECT COUNT(*) FROM executor_ownerships"));
+        assertEquals(0L, count("SELECT COUNT(*) FROM executor_ownership_events"));
+    }
+
+    @Test
     void revokeRequiresExactOwnerAndIsSingleTransition() {
         repository.claim(ownership(EXECUTOR_ID, OWNER)).await().indefinitely();
 
