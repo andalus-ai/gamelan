@@ -11,7 +11,7 @@ Gamelan is an independent, general-purpose workflow execution engine. Keep its w
 - Keep one canonical compiler/compiled topology and one authoritative run lifecycle.
 - Keep the framework portable by moving hosting/infrastructure concerns behind adapters; do not claim plain-JVM independence until dependency and end-to-end checks prove it.
 - Keep Quarkus 4.x and Java 25 aligned across runtime build configurations.
-- Keep executor workload-scoped authorization disabled until end-to-end enforcement and tests are complete.
+- Keep workload-scoped executor authorization opt-in; both gRPC services call the shared policy, but workload-mode RPC and PostgreSQL concurrency/integration tests remain incomplete.
 
 ## Read these sources of truth
 
@@ -25,10 +25,11 @@ Gamelan is an independent, general-purpose workflow execution engine. Keep its w
 
 ## Immediate implementation priorities
 
-1. Finish the compiler/validator/topology conformance work and preserve optional policy-plugin behavior.
-2. Continue portable orchestration and worker lifecycle decomposition without introducing parallel run managers or schedulers.
-3. Complete executor ownership persistence wiring and enforce ownership in both gRPC service implementations before changing the strict default.
-4. Prove a real plain-JVM embedded workflow path, including failure, cancellation, shutdown and dependency/socket checks.
-5. Qualify standalone and distributed runtime behavior with restart, crash-consistency, lease/fencing, tenant-isolation and recovery tests.
+1. Add PostgreSQL ownership repository integration tests, including competing claims, idempotency, revocation and transaction rollback.
+2. Add workload-mode RPC conformance tests for both engine and distributed gRPC service implementations.
+3. Test ownership-claim success followed by registry failure, then same-owner retry and cleanup.
+4. Continue portable orchestration and worker lifecycle decomposition without introducing parallel run managers or schedulers.
+5. Prove a real plain-JVM embedded workflow path, including failure, cancellation, shutdown and dependency/socket checks.
+6. Qualify standalone and distributed runtime behavior with restart, crash-consistency, lease/fencing, tenant-isolation and recovery tests.
 
 Use [docs/ROADMAP.md](ROADMAP.md) for phase status, evidence labels, acceptance criteria and open dependencies. Update this pointer whenever the roadmap changes; do not maintain a second competing priority list here.
