@@ -447,3 +447,25 @@ repository SPI under `framework/gamelan-engine-spi`:
 registration integration, gRPC enforcement, concurrency integration tests, and
 Wayang credential issuance remain open. Existing executor-scoped JWT behavior
 is unchanged. No release-scoped authorization is enabled by this slice.
+
+### PostgreSQL ownership adapter
+
+The next persistence slice adds a PostgreSQL implementation in
+`runtime/gamelan-runtime-distributed`:
+
+- A primary-key constraint on `executor_id` is the cross-replica claim arbiter.
+  The adapter inserts with `ON CONFLICT DO NOTHING`, then reads and classifies
+  the existing row in the same transaction. It never overwrites an owner.
+- Only an ACTIVE binding with the same stable issuer/subject/tenant/release/
+  workload identity and normalized executor type is idempotent.
+- Revocation updates only an ACTIVE row matching the complete owner identity.
+  The row remains reserved, including after revocation.
+- Successful claims and revocations append audit events transactionally.
+- The adapter is selected with
+  `gamelan.executor-ownership.store=postgres`; it is not yet called by the
+  gRPC registration/authorization path.
+
+**Status:** PostgreSQL adapter and V14 migration added; runtime wiring,
+concurrent database integration tests, and gRPC authorization remain open.
+The existing strict `executor_id` JWT mode is unchanged. No build or database
+integration test is claimed for this slice.

@@ -249,3 +249,26 @@ The existing `executor_id` mode remains supported. Existing executor tokens
 without release claims continue to work only in that strict per-executor mode.
 Release-scoped mode is opt-in until its durable ownership implementation and
 integration tests are complete.
+
+### PostgreSQL persistence adapter
+
+The distributed runtime now contains an opt-in PostgreSQL adapter and Flyway
+migration V14:
+
+- `executor_ownerships` reserves each executor ID with a unique primary key.
+  Claims use insert-first conflict handling; they do not update existing
+  ownership rows.
+- A duplicate is accepted only for the same stable owner and executor type
+  while the existing binding is ACTIVE. A revoked ID remains reserved.
+- `executor_ownership_events` records successful claims and revocations in
+  the same transaction as the state transition.
+- Revocation is conditional on the complete stable owner identity and current
+  ACTIVE status.
+- The adapter is selected with
+  `gamelan.executor-ownership.store=postgres`. It is not yet integrated into
+  executor registration or the gRPC RPC authorization policy.
+
+This is persistence groundwork, not an enabled release-scoped authentication
+mode. Existing strict `executor_id` JWT authorization remains authoritative
+until the shared registration/RPC enforcement and concurrency integration
+tests are complete.
