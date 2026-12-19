@@ -39,8 +39,6 @@ jobs:
         run: >
           mvn -B -ntp
           -Pprotocols,runtimes,examples,remote-grpc
-          -pl runtime/gamelan-runtime-standalone,examples/gamelan-test-executor,examples/gamelan-test-client
-          -am
           -DskipTests
           package
 
