@@ -47,7 +47,7 @@ class PostgresNodeFailureOperationLedger {
             INSERT INTO workflow_node_failure_operations
                 (tenant_id, run_id, idempotency_key, node_id, attempt,
                  request_fingerprint, outcome_status, outcome)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
             ON CONFLICT (tenant_id, run_id, idempotency_key) DO NOTHING
             RETURNING 1
             """;
@@ -92,7 +92,7 @@ class PostgresNodeFailureOperationLedger {
                         .addValue(request.attempt())
                         .addValue(request.requestFingerprint())
                         .addValue(status.name())
-                        .addValue(serializedOutcome))
+                        .addValue(new JsonObject(outcome)))
                 .map(rows -> rows.rowCount() == 1);
     }
 
