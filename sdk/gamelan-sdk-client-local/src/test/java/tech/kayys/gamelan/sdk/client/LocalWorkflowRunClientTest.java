@@ -134,6 +134,15 @@ class LocalWorkflowRunClientTest {
     }
 
     @Test
+    void cursorQueryRejectsOutOfRangePageSizeBeforeCallingManager() {
+        assertThrows(IllegalArgumentException.class,
+                () -> client.queryRunsCursor("wf-1", "RUNNING", null, 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> client.queryRunsCursor("wf-1", "RUNNING", null, 1001));
+        verify(runManager, never()).queryRuns(any(), any(), any(), any(), any());
+    }
+
+    @Test
     void closeStateRejectsCallsSynchronously() {
         client.close();
 
