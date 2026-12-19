@@ -60,8 +60,8 @@ class ExecutorServiceImplTest {
         service.taskStreamBroker = new InMemoryGrpcTaskStreamBroker();
         service.executorIdentity = new AuthenticatedExecutorIdentity() {
             @Override
-            public String requireExecutorId() {
-                return "executor-1";
+            public Caller capture() {
+                return new Caller(false, "executor-1", null);
             }
         };
     }
