@@ -2,6 +2,8 @@
 
 **Status: audit and extraction plan — not yet Quarkus-independent.**
 
+**Current snapshot pointer (2026-12-19):** use [dependency-boundaries.md](dependency-boundaries.md) for the latest reconciled Maven declaration-level status. Sections below include dated/historical inventories and incremental implementation notes; do not treat an older class/dependency list as current without checking the current POMs, Gradle files and source tree.
+
 This document records the current dependency boundary before code is moved. The target is a framework that runs in an ordinary JVM without Quarkus, CDI container, MicroProfile Config implementation, HTTP server, or message broker. Mutiny may remain an optional API choice only if its use is deliberate and does not force Quarkus into the framework.
 
 ## Historical baseline findings (superseded)
