@@ -422,3 +422,28 @@ The first implementation pass inspected the current validator/compiler/scheduler
 ### Verification status
 
 This is an audit/roadmap update only. No Gamelan runtime source or tests were changed in this pass, and no build/test result is claimed. The next code change must be a focused test-first change around validator/compile entry-point conformance, not an immediate deletion of the DAG plugin or compatibility scheduler.
+
+
+## Executor workload ownership implementation status
+
+The release-scoped workload identity contract is documented in
+[release-scoped-executor-workload-identity.md](security/release-scoped-executor-workload-identity.md).
+The first implementation slice adds portable domain types and an asynchronous
+repository SPI under `framework/gamelan-engine-spi`:
+
+- `ExecutorWorkloadIdentity` represents verified stable owner claims and an
+  explicit normalized executor-type allow-list. It does not parse JWTs.
+- `ExecutorOwnership` models the immutable executor-to-workload binding,
+  separate from mutable executor health and metadata.
+- `OwnershipClaimResult` distinguishes a new claim, an idempotent same-owner
+  claim, and an ID already held by another owner.
+- `ExecutorOwnershipRepository` defines atomic claim, lookup, and compare-owner
+  revocation contracts. Implementations must be atomic across replicas, not
+  merely protected by process-local locks.
+- Unit tests cover identity normalization, immutable allow-lists, stable owner
+  comparison, ownership creation, and revocation.
+
+**Status:** portable SPI and domain model added; runtime persistence, atomic
+registration integration, gRPC enforcement, concurrency integration tests, and
+Wayang credential issuance remain open. Existing executor-scoped JWT behavior
+is unchanged. No release-scoped authorization is enabled by this slice.
