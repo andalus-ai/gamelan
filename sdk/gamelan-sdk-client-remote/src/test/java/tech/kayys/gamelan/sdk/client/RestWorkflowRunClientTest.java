@@ -92,6 +92,29 @@ class RestWorkflowRunClientTest {
     }
 
     @Test
+    void cursorQueryPreservesOpaqueTokenAndReturnsPageMetadata() {
+        stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(
+                com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo("/api/v1/workflow-runs/cursor"))
+                .withQueryParam("size", equalTo("11"))
+                .withQueryParam("definitionId", equalTo("workflow/one"))
+                .withQueryParam("status", equalTo("RUNNING"))
+                .withQueryParam("cursor", equalTo("opaque+/token="))
+                .willReturn(aResponse().withStatus(200)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody("{\"runs\":[],\"nextCursor\":\"next-token\",\"hasMore\":true}")));
+
+        WorkflowRunPage page = client.queryRunsCursor("workflow/one", "RUNNING", "opaque+/token=", 11)
+                .await().indefinitely();
+
+        org.junit.jupiter.api.Assertions.assertTrue(page.runs().isEmpty());
+        org.junit.jupiter.api.Assertions.assertEquals("next-token", page.nextCursor());
+        org.junit.jupiter.api.Assertions.assertTrue(page.hasMore());
+        verify(com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor(
+                com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo("/api/v1/workflow-runs/cursor"))
+                .withHeader("X-Tenant-ID", equalTo("test-tenant")));
+    }
+
+    @Test
     void activeRunCountUsesRuntimeActiveCountEndpoint() {
         stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(
                 urlEqualTo("/api/v1/workflow-runs/active-count"))

@@ -261,6 +261,18 @@
     </build>
 
     <profiles>
+        <!-- Opt-in remote executor transport. The engine already contains the CDI gRPC
+             service adapters; this profile restores the Quarkus server extension that
+             the default embedded-only runtime deliberately excludes. -->
+        <profile>
+            <id>remote-grpc</id>
+            <dependencies>
+                <dependency>
+                    <groupId>io.quarkus</groupId>
+                    <artifactId>quarkus-grpc</artifactId>
+                </dependency>
+            </dependencies>
+        </profile>
         <profile>
             <id>runtime-http-tests</id>
             <activation>

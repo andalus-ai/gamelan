@@ -22,6 +22,7 @@ import io.vertx.mutiny.sqlclient.PreparedQuery;
 import io.vertx.mutiny.sqlclient.RowSet;
 import io.vertx.mutiny.sqlclient.SqlClient;
 import io.vertx.mutiny.sqlclient.Tuple;
+import io.vertx.core.json.JsonObject;
 
 class PostgresNodeFailureOperationLedgerTest {
 
@@ -70,7 +71,7 @@ class PostgresNodeFailureOperationLedgerTest {
         assertEquals(2, tuple.getInteger(4));
         assertEquals(FINGERPRINT, tuple.getString(5));
         assertEquals("APPLIED", tuple.getString(6));
-        assertTrue(tuple.getString(7).contains("\"result\":\"applied\""));
+        assertEquals("{\"result\":\"applied\"}", tuple.getString(7));
         verify(client, times(1)).preparedQuery(anyString());
     }
 
