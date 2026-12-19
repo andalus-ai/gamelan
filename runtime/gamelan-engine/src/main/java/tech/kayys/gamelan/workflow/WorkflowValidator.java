@@ -137,7 +137,11 @@ public class WorkflowValidator {
             return PluginValidationResult.empty();
         }
 
-        WorkflowValidatorPlugin.WorkflowDefinitionInfo info = toDefinitionInfo(workflow);
+        // The canonical validator has already accepted this definition. Build
+        // the same immutable topology representation used by runtime planning,
+        // without running structural validation a second time.
+        CompiledWorkflowDefinition compiled = CompiledWorkflowDefinition.compileValidated(workflow);
+        WorkflowValidatorPlugin.WorkflowDefinitionInfo info = toDefinitionInfo(workflow, compiled);
         List<String> errors = new ArrayList<>();
         int ruleErrors = 0;
         int runtimeFailures = 0;
@@ -336,7 +340,9 @@ public class WorkflowValidator {
         }
     }
 
-    private WorkflowValidatorPlugin.WorkflowDefinitionInfo toDefinitionInfo(WorkflowDefinition workflow) {
+    private WorkflowValidatorPlugin.WorkflowDefinitionInfo toDefinitionInfo(
+            WorkflowDefinition workflow,
+            CompiledWorkflowDefinition compiled) {
         return new WorkflowValidatorPlugin.WorkflowDefinitionInfo() {
             @Override
             public String definitionId() {
@@ -433,6 +439,31 @@ public class WorkflowValidator {
             public boolean hasExplicitDependencies() {
                 return true;
             }
+
+            @Override
+            public java.util.Optional<WorkflowValidatorPlugin.DependencyTopology> dependencyTopology() {
+                return java.util.Optional.of(toDependencyTopology(compiled));
+            }
         };
+    }
+
+    private static WorkflowValidatorPlugin.DependencyTopology toDependencyTopology(
+            CompiledWorkflowDefinition compiled) {
+        Map<String, List<String>> predecessors = new java.util.LinkedHashMap<>();
+        compiled.dependenciesByNode().forEach((nodeId, dependencies) ->
+                predecessors.put(nodeId.value(), dependencies.stream().map(NodeId::value).toList()));
+
+        Map<String, List<String>> successors = new java.util.LinkedHashMap<>();
+        compiled.dependentsByNode().forEach((nodeId, dependents) ->
+                successors.put(nodeId.value(), dependents.stream().map(NodeId::value).toList()));
+
+        List<String> roots = compiled.startNodeIds().stream().map(NodeId::value).toList();
+        List<String> order = compiled.orderedNodes().stream()
+                .map(NodeDefinition::id)
+                .filter(Objects::nonNull)
+                .map(NodeId::value)
+                .toList();
+
+        return new WorkflowValidatorPlugin.DependencyTopology(predecessors, successors, roots, order);
     }
 }

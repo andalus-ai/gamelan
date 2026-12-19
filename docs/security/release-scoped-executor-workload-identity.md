@@ -1,0 +1,230 @@
+# Release-scoped executor workload identity
+
+**Status:** Proposed contract; implementation not yet enabled  
+**Scope:** Gamelan executor control-plane authorization and Wayang remote releases
+
+## Context
+
+Gamelan currently requires the `gamelan-executor` role and a verified JWT containing
+an `executor_id` claim. `AuthenticatedExecutorIdentity` compares that claim with
+the executor ID selected by each RPC. This is a sound per-executor boundary, but it
+requires one independently provisioned credential for every executor ID.
+
+A Wayang release can create several executor instances dynamically (for example,
+one per element type) and may recreate them with new IDs. Requiring a separate
+credential for every generated ID creates unnecessary credential lifecycle
+coupling.
+
+This design extends the existing per-executor model. It does not replace its
+ownership checks, broker ownership checks, queue fencing, or execution-token
+validation.
+
+## Decision
+
+Add a **release-scoped workload identity** mode alongside the existing
+**executor-scoped identity** mode.
+
+A release workload identity represents one deployed release/workload. It may
+register multiple executor IDs, but only within the tenant, release, and executor
+type scope granted by its verified token. Gamelan persists the owner binding for
+each registered executor and checks that binding on every subsequent operation.
+
+The workload identity is not a cluster-wide group membership shortcut. The
+`gamelan-executor` role remains necessary but is never sufficient by itself.
+
+### Identity modes
+
+1. **Executor-scoped (existing):** a verified `executor_id` claim identifies one
+   executor. The claim must exactly match the RPC executor selector.
+2. **Release-scoped (new):** a verified `workload_id`, `release_id`, and
+   `tenant_id` identify the release workload. The token must carry an explicit
+   executor registration permission and an allow-list of executor types. It does
+   not assert ownership of arbitrary executor IDs; Gamelan establishes ownership
+   atomically during registration.
+
+Do not silently interpret a token without `executor_id` as a release token.
+Release-scoped mode requires all required claims and explicit permission.
+
+## Token contract
+
+The following is an illustrative payload, not a finalized identity-provider
+configuration:
+
+```json
+{
+  "iss": "https://identity.example",
+  "sub": "service-account:wayang-release-123",
+  "aud": "gamelan",
+  "tenant_id": "tenant-456",
+  "release_id": "release-123",
+  "workload_id": "workload-789",
+  "groups": ["gamelan-executor"],
+  "gamelan_executor": {
+    "register": true,
+    "executor_types": ["human", "http", "database", "agent"]
+  },
+  "iat": 1797680000,
+  "exp": 1797680300
+}
+```
+
+Requirements:
+
+- Signature, issuer, audience, expiry, and not-before validation occur at the
+  configured authentication boundary.
+- The workload identity key is derived from verified issuer plus subject and
+  the explicit stable `workload_id`; it must not come from RPC metadata.
+- Tenant and release claims are required and non-blank in release mode.
+- Executor type authorization uses a normalized exact allow-list. Wildcards and
+  implicit "all types" defaults are not allowed.
+- Tokens are short-lived and rotated. Registration permission can be separated
+  from operational permission in a later capability refinement.
+- Do not place private keys or long-lived shared secrets in generated release
+  artifacts or source control.
+
+## Durable ownership model
+
+Introduce a persistence contract separate from mutable executor health and
+registration metadata:
+
+```text
+ExecutorOwnership
+  executor_id       primary key / unique
+  tenant_id         immutable owner scope
+  release_id        immutable owner scope
+  workload_id       immutable owner identity
+  issuer            verified JWT issuer
+  subject           verified JWT subject
+  executor_type     normalized authorized type
+  created_at
+  updated_at
+  status            ACTIVE | REVOKED
+  version           optimistic/concurrency version
+```
+
+The exact storage mapping belongs in the runtime adapter. The engine-facing
+contract must remain transport- and persistence-implementation neutral.
+
+The ownership record is not the executor's mutable metadata. Updating endpoint,
+health, heartbeat, capacity, or supported-node metadata must never change its
+owner.
+
+### Atomic registration
+
+Registration must be a single atomic ownership operation:
+
+- Validate role, verified workload identity, tenant, release, registration
+  permission, and allowed executor type before writing.
+- If the executor ID is unowned, create its owner binding and executor record
+  atomically, or use a recoverable transaction/outbox strategy that cannot leave
+  an executable unowned record.
+- If the ID is already bound to the same workload, tenant, release, and type,
+  permit an idempotent retry without changing ownership.
+- If the ID is bound to another owner or type, reject with permission denied /
+  conflict. Never overwrite or transfer ownership during registration.
+- Concurrent first registrations for the same ID must have exactly one winner.
+- Unregistration revokes/removes the binding according to retention policy; an
+  ID must not become claimable by a different workload through a race.
+
+### Authorization on every operation
+
+For release-scoped identities, Gamelan must resolve the persisted ownership
+binding and require exact equality of the authenticated workload, tenant, and
+release before allowing:
+
+- register (atomic create/idempotent same-owner retry);
+- heartbeat;
+- task streaming;
+- unregister;
+- task acknowledgement;
+- result reporting; and
+- bidirectional execution-stream messages.
+
+Capture the verified immutable identity at RPC entry for client-streaming and
+bidirectional RPCs. Do not look up request-scoped security state from deferred
+stream callbacks.
+
+Keep existing broker-level task-owner and queue-fencing checks. A workload
+owning an executor does not thereby own every task; the executor must still be
+the recorded task owner and present the correct lease/fencing context.
+
+Keep workflow execution-token validation independent. Executor or workload
+identity must never replace execution-token validation.
+
+## SPI and module boundaries
+
+- Engine/core defines a small ownership model and asynchronous repository /
+  authorization SPI. It must not depend on a particular database, Quarkus
+  security implementation, JWT library, or Wayang release format.
+- Quarkus runtime adapters resolve verified JWT claims and provide persistence.
+- Both embedded/engine and distributed gRPC service implementations use the
+  same authorization policy and ownership contract.
+- Wayang is a workload-identity client, not the authority that decides whether
+  an executor ID is already owned.
+- Iket may enforce transport and gateway policy, but Gamelan remains the
+  authority for executor ownership.
+- Do not add a general-purpose "group claim" bypass.
+
+## Failure behavior
+
+Fail closed:
+
+- missing/invalid identity or role: unauthenticated / permission denied;
+- missing release claims or registration permission: permission denied;
+- executor type outside the allow-list: permission denied;
+- unknown executor for heartbeat, stream, ACK, result, or unregister: not found
+  or permission denied without disclosing another tenant's ownership;
+- owner, tenant, release, issuer/subject, or workload mismatch: permission
+  denied;
+- conflicting or racing registration by another owner: conflict / permission
+  denied;
+- ownership storage unavailable: unavailable; never fall back to role-only
+  authorization or accept an unverified request selector.
+
+Error mapping must avoid revealing whether an executor ID belongs to another
+tenant or release.
+
+## Required security tests
+
+1. Existing executor-scoped JWT still succeeds only for its exact executor ID.
+2. Missing, blank, malformed, expired, wrong-issuer, wrong-audience, and
+   wrong-role tokens are rejected by the authentication boundary.
+3. Release token without `workload_id`, `release_id`, `tenant_id`, registration
+   permission, or executor type allow-list is rejected.
+4. Release token can register two distinct allowed executor types with
+   independently generated executor IDs.
+5. Release token cannot register a disallowed executor type.
+6. Same-workload duplicate registration is idempotent.
+7. Different workload cannot claim an existing executor ID.
+8. Concurrent competing registration has one owner and no partial record.
+9. Same workload cannot cross tenant or release boundaries by changing request
+   fields or metadata.
+10. Heartbeat, streaming, unregister, ACK, result reporting, and bidirectional
+    messages all enforce the persisted owner binding.
+11. Deferred stream callbacks use the identity captured at RPC entry.
+12. Task broker owner, lease ID, fencing token, and execution token checks
+    continue to reject cross-executor and stale work.
+13. Ownership-store failures fail closed.
+14. Revoked workload and revoked executor bindings cannot continue operating.
+
+## Rollout
+
+1. Implement the SPI and durable ownership adapter without changing the
+   existing executor-scoped behavior.
+2. Add release-scoped identity resolution and the atomic registration path.
+3. Apply the shared policy to both engine and distributed service
+   implementations.
+4. Add unit, persistence/concurrency, and gRPC integration tests.
+5. Update the security guide and deployment examples.
+6. Update Wayang to obtain one short-lived release workload token and register
+   its dynamic executor IDs under that identity.
+7. Update the remote-release E2E to exercise positive and negative cases.
+8. Enable release-scoped mode only after the ownership store is configured;
+   do not introduce a permissive fallback.
+
+## Compatibility
+
+The existing `executor_id` mode remains supported. Existing executor tokens
+without release claims continue to work only in that strict per-executor mode.
+Release-scoped mode is opt-in until its durable ownership implementation and
+integration tests are complete.

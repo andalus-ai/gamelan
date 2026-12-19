@@ -1,6 +1,8 @@
 package tech.kayys.gamelan.plugin.validator;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 import tech.kayys.gamelan.engine.plugin.GamelanPlugin;
 
@@ -57,6 +59,15 @@ public interface WorkflowValidatorPlugin extends GamelanPlugin {
         default boolean hasExplicitDependencies() {
             return false;
         }
+
+        /**
+         * Canonical immutable prerequisite topology, when supplied by the runtime.
+         * Legacy and standalone callers may omit it and retain the dependency/
+         * transition adaptation path.
+         */
+        default Optional<DependencyTopology> dependencyTopology() {
+            return Optional.empty();
+        }
     }
 
     /**
@@ -94,6 +105,36 @@ public interface WorkflowValidatorPlugin extends GamelanPlugin {
         String fromNodeId();
 
         String toNodeId();
+    }
+
+    /**
+     * Immutable, runtime-neutral snapshot of the canonical prerequisite graph.
+     *
+     * Maps are keyed by every workflow node ID. Predecessors and successors
+     * contain distinct adjacent node IDs; roots and topological order are
+     * deterministic snapshots supplied by the compiler.
+     */
+    record DependencyTopology(
+            Map<String, List<String>> predecessorsByNode,
+            Map<String, List<String>> successorsByNode,
+            List<String> rootNodeIds,
+            List<String> topologicalOrder) {
+        public DependencyTopology {
+            predecessorsByNode = immutableAdjacency(predecessorsByNode);
+            successorsByNode = immutableAdjacency(successorsByNode);
+            rootNodeIds = rootNodeIds != null ? List.copyOf(rootNodeIds) : List.of();
+            topologicalOrder = topologicalOrder != null ? List.copyOf(topologicalOrder) : List.of();
+        }
+
+        private static Map<String, List<String>> immutableAdjacency(Map<String, List<String>> source) {
+            if (source == null || source.isEmpty()) {
+                return Map.of();
+            }
+            java.util.LinkedHashMap<String, List<String>> copy = new java.util.LinkedHashMap<>();
+            source.forEach((nodeId, adjacent) ->
+                    copy.put(nodeId, adjacent != null ? List.copyOf(adjacent) : List.of()));
+            return java.util.Collections.unmodifiableMap(copy);
+        }
     }
 
     /**

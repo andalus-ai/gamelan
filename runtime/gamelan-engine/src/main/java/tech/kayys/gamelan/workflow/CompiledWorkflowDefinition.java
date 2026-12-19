@@ -55,6 +55,20 @@ public record CompiledWorkflowDefinition(
                     "Workflow compilation rejected invalid definition: " + String.join("; ", errors));
         }
 
+        return compileValidated(definition);
+    }
+
+    /**
+     * Builds the immutable topology after the caller has successfully run the
+     * canonical {@link WorkflowDefinitionValidator}. Package visibility keeps
+     * the precondition inside the runtime module and avoids a public
+     * "already validated" escape hatch.
+     */
+    static CompiledWorkflowDefinition compileValidated(WorkflowDefinition definition) {
+        if (definition == null) {
+            throw new IllegalArgumentException("WorkflowDefinition cannot be null");
+        }
+
         List<NodeDefinition> nodes = definition.nodes() != null ? definition.nodes() : List.of();
         Map<NodeId, NodeDefinition> nodesById = indexNodes(nodes);
         Map<NodeId, List<NodeId>> dependenciesByNode = dependenciesByNode(nodes);
