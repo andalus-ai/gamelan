@@ -5,18 +5,18 @@ import java.sql.DriverManager;
 import java.sql.Statement;
 import java.util.Map;
 
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
 
 /** Isolated PostgreSQL schema for the executor ownership repository integration tests. */
 public class PostgresExecutorOwnershipTestResource implements QuarkusTestResourceLifecycleManager {
 
-    private PostgreSQLContainer<?> postgres;
+    private PostgreSQLContainer postgres;
 
     @Override
     public Map<String, String> start() {
-        postgres = new PostgreSQLContainer<>("postgres:16-alpine")
+        postgres = new PostgreSQLContainer("postgres:16-alpine")
                 .withDatabaseName("gamelan_ownership_test")
                 .withUsername("gamelan")
                 .withPassword("gamelan");
