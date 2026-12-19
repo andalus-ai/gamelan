@@ -27,24 +27,26 @@ public class PostgresWorkflowRunRepositoryTestResource implements QuarkusTestRes
                 .withPassword("gamelan");
         postgres.start();
         createSchema();
-        return Map.of(
-                "quarkus.datasource.db-kind", "postgresql",
-                "quarkus.datasource.username", postgres.getUsername(),
-                "quarkus.datasource.password", postgres.getPassword(),
-                "quarkus.datasource.reactive.url", "postgresql://" + postgres.getHost() + ":"
-                        + postgres.getMappedPort(5432) + "/" + postgres.getDatabaseName(),
-                "quarkus.datasource.jdbc.url", postgres.getJdbcUrl(),
-                "quarkus.datasource.devservices.enabled", "false",
-                "quarkus.datasource.reactive.max-size", "8",
-                "quarkus.hibernate-orm.schema-management.strategy", "none",
-                "quarkus.hibernate-reactive.schema-management.strategy", "none",
-                "quarkus.hibernate-orm.mapping.format.global", "ignore",
-                "quarkus.arc.selected-alternatives", "tech.kayys.gamelan.repository.PostgresWorkflowRunRepository",
-                "gamelan.workflow.persistence.store", "postgres",
-                "gamelan.workflow.wakeup.outbox.store", "postgres",
-                "gamelan.recovery.enabled", "false",
-                "quarkus.redis.devservices.enabled", "false",
-                "quarkus.kafka.devservices.enabled", "false");
+        Map<String, String> configuration = new java.util.LinkedHashMap<>();
+        configuration.put("quarkus.datasource.db-kind", "postgresql");
+        configuration.put("quarkus.datasource.username", postgres.getUsername());
+        configuration.put("quarkus.datasource.password", postgres.getPassword());
+        configuration.put("quarkus.datasource.reactive.url", "postgresql://" + postgres.getHost() + ":"
+                + postgres.getMappedPort(5432) + "/" + postgres.getDatabaseName());
+        configuration.put("quarkus.datasource.jdbc.url", postgres.getJdbcUrl());
+        configuration.put("quarkus.datasource.devservices.enabled", "false");
+        configuration.put("quarkus.datasource.reactive.max-size", "8");
+        configuration.put("quarkus.hibernate-orm.schema-management.strategy", "none");
+        configuration.put("quarkus.hibernate-reactive.schema-management.strategy", "none");
+        configuration.put("quarkus.hibernate-orm.mapping.format.global", "ignore");
+        configuration.put("quarkus.arc.selected-alternatives",
+                "tech.kayys.gamelan.repository.PostgresWorkflowRunRepository");
+        configuration.put("gamelan.workflow.persistence.store", "postgres");
+        configuration.put("gamelan.workflow.wakeup.outbox.store", "postgres");
+        configuration.put("gamelan.recovery.enabled", "false");
+        configuration.put("quarkus.redis.devservices.enabled", "false");
+        configuration.put("quarkus.kafka.devservices.enabled", "false");
+        return Map.copyOf(configuration);
     }
 
     private void createSchema() {
