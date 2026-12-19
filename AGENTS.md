@@ -108,8 +108,9 @@ The cross-project capability inventory and consolidation register is maintained 
 
 ## Workload-scoped executor RPC identity
 
-- Workload-scoped mode must remain explicitly opt-in until every executor RPC in both runtime service implementations enforces persisted ownership.
-- Capture verified JWT claims once at RPC entry and retain that immutable caller identity for the lifetime of streaming callbacks.
+- Workload-scoped mode must remain explicitly opt-in until every executor RPC in both runtime service implementations enforces persisted ownership and the complete integration suite passes.
+- Both engine and distributed executor service implementations must call the shared asynchronous authorization policy before registry, broker, or run-state access. Registration claims ownership before registry publication.
+- Capture verified JWT claims once at RPC entry and retain that immutable caller identity for the lifetime of streaming callbacks; authorize every heartbeat, ACK, and result message in client/bidirectional streams.
 - ACK and result protocol messages must carry the executor ID in workload-scoped mode; never infer which of several workload-owned executors sent a message.
 - New protobuf identity fields must use unused field numbers and remain backward-compatible with strict per-executor JWT clients.
 - Registration must atomically claim ownership before publishing the executor to the registry. All other RPCs must verify an ACTIVE binding before touching registry, broker, or run state.
