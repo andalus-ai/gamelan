@@ -1,5 +1,6 @@
 package tech.kayys.gamelan.repository;
 
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -72,28 +73,27 @@ class PostgresNodeFailureOperationLedger {
             SqlClient client,
             OperationRequest request,
             OutcomeStatus status,
-            Object outcome) {
+            Map<String, ?> outcome) {
         Objects.requireNonNull(client, "client");
         validateRequest(request);
         Objects.requireNonNull(status, "status");
         Objects.requireNonNull(outcome, "outcome");
 
-        try {
-            String serializedOutcome = objectMapper.writeValueAsString(outcome);
-            return client.preparedQuery(INSERT_SQL)
-                    .execute(Tuple.tuple()
-                            .addValue(request.key().tenantId())
-                            .addValue(request.key().runId())
-                            .addValue(request.key().idempotencyKey())
-                            .addValue(request.nodeId())
-                            .addValue(request.attempt())
-                            .addValue(request.requestFingerprint())
-                            .addValue(status.name())
-                            .addValue(serializedOutcome))
-                    .map(rows -> rows.rowCount() == 1);
-        } catch (JsonProcessingException error) {
-            return Uni.createFrom().failure(error);
-        }
+        // The persisted contract requires a JSON object. Encode the map directly
+        // with Vert.x JSON instead of the application ObjectMapper, whose global
+        // polymorphic/default-typing configuration may wrap maps as JSON arrays.
+        String serializedOutcome = new JsonObject(outcome).encode();
+        return client.preparedQuery(INSERT_SQL)
+                .execute(Tuple.tuple()
+                        .addValue(request.key().tenantId())
+                        .addValue(request.key().runId())
+                        .addValue(request.key().idempotencyKey())
+                        .addValue(request.nodeId())
+                        .addValue(request.attempt())
+                        .addValue(request.requestFingerprint())
+                        .addValue(status.name())
+                        .addValue(serializedOutcome))
+                .map(rows -> rows.rowCount() == 1);
     }
 
     StoredOperationComparison compare(OperationRequest request, StoredOperation stored) {
