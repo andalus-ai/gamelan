@@ -114,3 +114,15 @@ The cross-project capability inventory and consolidation register is maintained 
 - New protobuf identity fields must use unused field numbers and remain backward-compatible with strict per-executor JWT clients.
 - Registration must atomically claim ownership before publishing the executor to the registry. All other RPCs must verify an ACTIVE binding before touching registry, broker, or run state.
 - Ownership checks do not replace queue lease/fencing validation or workflow execution-token validation.
+
+
+## Documentation accuracy and current architecture
+
+- Treat current source, tests, Maven/Gradle module catalogs and active runtime configuration as the source of truth. Historical roadmap/audit snapshots must be labeled with their date and must not be repeated as current facts without rechecking.
+- Keep README, architecture, roadmap and contributor instructions synchronized. The root README is the public orientation; `docs/goal_architecture.md` is the architecture overview; `docs/ROADMAP.md` is the implementation/status authority; `docs/next-step.md` is only a pointer.
+- Do not claim the framework is fully Quarkus/CDI/MicroProfile-free or that plain-JVM embedded end-to-end execution is proven until dependency-boundary checks and real workflow integration tests establish it. Current Maven declarations still include CDI/MicroProfile/Mutiny APIs in framework modules; verify Gradle and resolved dependency graphs independently.
+- Java 25 is the selected compiler target and Quarkus 4.0.1 is the current centrally aligned platform version. Check both Maven and Gradle configuration when changing either.
+- Gamelan owns workflow semantics and durable orchestration. Andalus owns agent identity, reasoning, models, tools, memory and agent lifecycle. Wayang owns authoring and composition. Keep all three independently usable and avoid duplicate run managers, compilers, schedulers, graph models or recovery systems.
+- DAG, FLOW and STATE remain the workflow modes. Agentic is a workload qualification profile, not a fourth mode.
+- Keep executor ownership, tenant isolation, role/scope authorization, queue lease/fencing and workflow execution-token validation as separate security controls. Workload-scoped executor authorization remains disabled until every relevant RPC path in both service implementations enforces persisted ownership and integration tests pass.
+- Documentation status must distinguish source presence from test proof and production qualification. Never claim a build, test, crash-recovery guarantee or security control passed unless it was actually verified.
