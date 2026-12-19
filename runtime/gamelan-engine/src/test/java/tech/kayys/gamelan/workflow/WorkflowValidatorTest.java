@@ -146,6 +146,13 @@ class WorkflowValidatorTest {
         assertEquals("branch", info.transitions().get(0).toNodeId());
         assertEquals("approved", info.transitions().get(0).condition());
         assertEquals("CONDITION", info.transitions().get(0).transitionType());
+
+        var topology = info.dependencyTopology().orElseThrow();
+        assertEquals(List.of(), topology.predecessorsByNode().get("root"));
+        assertEquals(List.of("root"), topology.predecessorsByNode().get("child"));
+        assertEquals(List.of("child"), topology.successorsByNode().get("root"));
+        assertEquals(List.of("root", "branch"), topology.rootNodeIds());
+        assertEquals(List.of("root", "child", "branch"), topology.topologicalOrder());
     }
 
     @Test
