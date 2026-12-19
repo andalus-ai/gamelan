@@ -85,7 +85,7 @@ public class TestWorkflowResource {
         public Uni<String> triggerRemoteStreamWorkflow() {
                 String workflowId = "remote-stream-e2e-" + UUID.randomUUID();
                 NodeDefinition remoteTask = new NodeDefinition(
-                                new NodeId("remote-stream-task"),
+                                new NodeId("remote-stream-e2e"),
                                 "Execute in remote gRPC worker",
                                 NodeType.EXECUTOR,
                                 "remote-stream-e2e",
