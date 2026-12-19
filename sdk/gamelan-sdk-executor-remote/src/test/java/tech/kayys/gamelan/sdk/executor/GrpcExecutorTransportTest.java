@@ -3,6 +3,7 @@ package tech.kayys.gamelan.sdk.executor;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
@@ -120,6 +121,48 @@ class GrpcExecutorTransportTest {
             assertEquals(42L, acknowledgement.getQueueFencingToken());
             assertEquals("lease-123", result.getQueueLeaseId());
             assertEquals(42L, result.getQueueFencingToken());
+        } finally {
+            transport.cleanup();
+        }
+    }
+
+    @Test
+    void failedResultSubmissionRetainsQueueOwnershipForRetry() {
+        GrpcExecutorTransport transport = new GrpcExecutorTransport();
+        try {
+            transport.trackStreamedTask(
+                    "task-retry", "executor-1", Instant.now(), "lease-retry", 19L);
+
+            assertThrows(IllegalStateException.class, () -> transport
+                    .completeTaskOnSuccessfulResult(
+                            Uni.createFrom().failure(new IllegalStateException("temporary transport failure")),
+                            "task-retry")
+                    .await().indefinitely());
+
+            TaskResult retry = transport.applyQueueOwnership(
+                    "task-retry", TaskResult.newBuilder().setTaskId("task-retry")).build();
+            assertEquals("lease-retry", retry.getQueueLeaseId());
+            assertEquals(19L, retry.getQueueFencingToken());
+            assertTrue(transport.hasActiveStreamedTask("task-retry"));
+        } finally {
+            transport.cleanup();
+        }
+    }
+
+    @Test
+    void successfulResultSubmissionReleasesQueueOwnership() {
+        GrpcExecutorTransport transport = new GrpcExecutorTransport();
+        try {
+            transport.trackStreamedTask(
+                    "task-success", "executor-1", Instant.now(), "lease-success", 20L);
+
+            transport.completeTaskOnSuccessfulResult(Uni.createFrom().voidItem(), "task-success")
+                    .await().indefinitely();
+
+            assertFalse(transport.hasActiveStreamedTask("task-success"));
+            assertEquals("", transport.acknowledgement("task-success").getQueueLeaseId());
+            assertEquals(0L, transport.applyQueueOwnership(
+                    "task-success", TaskResult.newBuilder()).build().getQueueFencingToken());
         } finally {
             transport.cleanup();
         }

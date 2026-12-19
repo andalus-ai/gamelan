@@ -639,13 +639,17 @@ public class GrpcExecutorTransport implements RemoteExecutorTransport {
 
         TaskResult protoResult = applyQueueOwnership(taskId, builder).build();
 
-        return stub.reportResults(Multi.createFrom().item(protoResult))
+        Uni<Void> report = stub.reportResults(Multi.createFrom().item(protoResult))
                 .onItem().invoke(() -> LOG.debug("Result sent successfully for task: {}", result.getNodeId()))
                 .onFailure().retry().withBackOff(retryDelay, maxRetryBackOff(retryDelay)).atMost(maxRetries)
                 .onFailure().invoke(error -> LOG.error("Failed to send result for task {} after {} retries",
                         result.getNodeId(), maxRetries, error))
-                .onTermination().invoke(() -> completeStreamedTask(taskId))
                 .replaceWithVoid();
+        return completeTaskOnSuccessfulResult(report, taskId);
+    }
+
+    Uni<Void> completeTaskOnSuccessfulResult(Uni<Void> report, String taskId) {
+        return report.onItem().invoke(() -> completeStreamedTask(taskId));
     }
 
     private String tenantId(NodeExecutionResult result) {
