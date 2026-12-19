@@ -53,10 +53,16 @@ public interface WorkflowRunRepositoryContract {
 
     WorkflowRunRepository newWorkflowRunRepository(WorkflowDefinition definition);
 
+    /** Register a definition in backends that persist definitions separately from runs. */
+    default void prepareWorkflowDefinition(WorkflowDefinition definition) {
+        // In-memory and file-backed implementations may not need a separate definition store.
+    }
+
     @Test
     default void workflowRunRepositoryContract_persistsFindsSnapshotsQueriesAndCountsRuns() {
         WorkflowDefinition definition = workflowDefinition("contract-run-repository-main", CONTRACT_TENANT);
         WorkflowRunRepository repository = newWorkflowRunRepository(definition);
+        prepareWorkflowDefinition(definition);
 
         WorkflowRun running = WorkflowRun.create(CONTRACT_TENANT, definition, Map.of("input", "value"));
         running.start();
@@ -232,6 +238,9 @@ public interface WorkflowRunRepositoryContract {
         WorkflowDefinition otherDefinition = workflowDefinition("contract-due-waits-other", OTHER_TENANT);
         WorkflowDefinition thirdDefinition = workflowDefinition("contract-due-waits-third", thirdTenant);
         WorkflowRunRepository repository = newWorkflowRunRepository(tenantDefinition);
+        prepareWorkflowDefinition(tenantDefinition);
+        prepareWorkflowDefinition(otherDefinition);
+        prepareWorkflowDefinition(thirdDefinition);
 
         WorkflowRun tenantDue = waitingRun(CONTRACT_TENANT, tenantDefinition, dueDeadline);
         WorkflowRun otherTenantDue = waitingRun(OTHER_TENANT, otherDefinition, dueDeadline);
