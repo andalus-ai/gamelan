@@ -62,8 +62,10 @@ public class WorkflowValidator {
         List<String> errors = new ArrayList<>();
 
         int structuralErrors = 0;
+        boolean structuralValidationPassed = false;
         try {
             ValidationResult structural = WorkflowDefinitionValidator.validate(workflow);
+            structuralValidationPassed = structural.isValid();
             if (!structural.isValid()) {
                 if (structural.errors().isEmpty()) {
                     errors.add(defaultedMessage(
@@ -84,8 +86,13 @@ public class WorkflowValidator {
         metrics.recordErrors(ValidationMetrics.SOURCE_STRUCTURAL, structuralErrors);
 
         PluginValidationResult pluginResult = PluginValidationResult.empty();
-        // Run DAG validator plugins only when in DAG mode
-        if (workflow.mode() == WorkflowMode.DAG && dagPluginEnabled) {
+        // Optional policies operate only on structurally valid definitions. The
+        // canonical validator owns mandatory graph correctness (including DAG
+        // acyclicity); skipping plugins here avoids duplicate cycle diagnostics
+        // and prevents policy traversals from processing malformed graphs.
+        if (structuralValidationPassed
+                && workflow.mode() == WorkflowMode.DAG
+                && dagPluginEnabled) {
             pluginResult = runDagPlugins(workflow);
             errors.addAll(pluginResult.errors());
         }
