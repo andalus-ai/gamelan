@@ -79,10 +79,8 @@ class PostgresNodeFailureOperationLedger {
         Objects.requireNonNull(status, "status");
         Objects.requireNonNull(outcome, "outcome");
 
-        // The persisted contract requires a JSON object. Encode the map directly
-        // with Vert.x JSON instead of the application ObjectMapper, whose global
-        // polymorphic/default-typing configuration may wrap maps as JSON arrays.
-        String serializedOutcome = new JsonObject(outcome).encode();
+        // Bind a Vert.x JsonObject so the PostgreSQL client encodes the parameter
+        // as JSON rather than relying on an application-wide Jackson typing policy.
         return client.preparedQuery(INSERT_SQL)
                 .execute(Tuple.tuple()
                         .addValue(request.key().tenantId())
