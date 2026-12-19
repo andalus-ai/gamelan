@@ -29,6 +29,7 @@ import tech.kayys.gamelan.engine.workflow.WorkflowRunId;
 
 @QuarkusTest
 @QuarkusTestResource(PostgresNodeFailureTransitionTestResource.class)
+@Execution(ExecutionMode.SAME_THREAD)
 class PostgresNodeFailureTransitionIntegrationTest {
 
     private static final String TENANT_ID = "tenant-atomic";
