@@ -15,6 +15,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
@@ -157,36 +159,46 @@ class DefaultWorkflowRunManagerTest {
                 Map.of("approval.result", "yes"),
                 deadline);
         CountDownLatch start = new CountDownLatch(1);
+        ClassLoader testClassLoader = Thread.currentThread().getContextClassLoader();
+        ExecutorService raceExecutor = Executors.newFixedThreadPool(2, task -> {
+            Thread thread = new Thread(task, "workflow-run-race-test");
+            thread.setContextClassLoader(testClassLoader);
+            return thread;
+        });
 
-        java.util.concurrent.CompletableFuture<Boolean> timeout = java.util.concurrent.CompletableFuture
-                .supplyAsync(() -> {
-                    awaitRaceStart(start);
-                    return runManager.expireWaitingNode(dueWait, deadline).await().indefinitely();
-                });
-        java.util.concurrent.CompletableFuture<Void> signalCompletion = java.util.concurrent.CompletableFuture
-                .runAsync(() -> {
-                    awaitRaceStart(start);
-                    runManager.signal(run.getId(), TENANT, signal).await().indefinitely();
-                });
+        try {
+            java.util.concurrent.CompletableFuture<Boolean> timeout = java.util.concurrent.CompletableFuture
+                    .supplyAsync(() -> {
+                        awaitRaceStart(start);
+                        return runManager.expireWaitingNode(dueWait, deadline).await().indefinitely();
+                    }, raceExecutor);
+            java.util.concurrent.CompletableFuture<Void> signalCompletion = java.util.concurrent.CompletableFuture
+                    .runAsync(() -> {
+                        awaitRaceStart(start);
+                        runManager.signal(run.getId(), TENANT, signal).await().indefinitely();
+                    }, raceExecutor);
 
-        start.countDown();
-        boolean expired = timeout.get(5, TimeUnit.SECONDS);
-        signalCompletion.get(5, TimeUnit.SECONDS);
+            start.countDown();
+            boolean expired = timeout.get(5, TimeUnit.SECONDS);
+            signalCompletion.get(5, TimeUnit.SECONDS);
 
-        NodeExecutionStatus finalStatus = run.getNodeExecution(nodeId).getStatus();
-        assertEquals(expired ? NodeExecutionStatus.FAILED : NodeExecutionStatus.COMPLETED, finalStatus);
-        assertEquals(1, runRepository.updateCount.get(),
-                "the run lock must allow only the winning transition to persist");
-        long committedNodeOutcomes = historyRepository.eventBatches.stream()
-                .flatMap(batch -> batch.events().stream())
-                .filter(event -> event instanceof NodeCompletedEvent || event instanceof NodeFailedEvent)
-                .count()
-                + historyRepository.appends.stream()
-                        .filter(append -> ExecutionEventTypes.NODE_COMPLETED.equals(append.type())
-                                || ExecutionEventTypes.NODE_FAILED.equals(append.type()))
-                        .count();
-        assertEquals(1, committedNodeOutcomes,
-                "signal completion and timeout failure must never both be committed");
+            NodeExecutionStatus finalStatus = run.getNodeExecution(nodeId).getStatus();
+            assertEquals(expired ? NodeExecutionStatus.FAILED : NodeExecutionStatus.COMPLETED, finalStatus);
+            assertEquals(1, runRepository.updateCount.get(),
+                    "the run lock must allow only the winning transition to persist");
+            long committedNodeOutcomes = historyRepository.eventBatches.stream()
+                    .flatMap(batch -> batch.events().stream())
+                    .filter(event -> event instanceof NodeCompletedEvent || event instanceof NodeFailedEvent)
+                    .count()
+                    + historyRepository.appends.stream()
+                            .filter(append -> ExecutionEventTypes.NODE_COMPLETED.equals(append.type())
+                                    || ExecutionEventTypes.NODE_FAILED.equals(append.type()))
+                            .count();
+            assertEquals(1, committedNodeOutcomes,
+                    "signal completion and timeout failure must never both be committed");
+        } finally {
+            raceExecutor.shutdownNow();
+        }
     }
 
     private static void awaitRaceStart(CountDownLatch start) {
