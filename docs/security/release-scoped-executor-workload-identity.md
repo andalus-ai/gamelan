@@ -293,7 +293,29 @@ credential may own multiple executor IDs; the server must not guess which
 executor sent an ACK or result. Existing strict per-executor clients remain
 compatible when these fields are omitted.
 
-**Important:** these authorization methods are not yet connected to both
-executor gRPC service implementations. The distributed runtime explicitly
-remains in strict mode. Workload mode must not be enabled until every RPC is
-wired and verified by integration tests.
+### Executor RPC enforcement — Phase 3B
+
+Both executor gRPC service implementations now capture the authenticated
+caller once at RPC entry and use the asynchronous ownership policy before
+accessing registry, broker, or workflow state:
+
+- Registration claims the executor ID before publishing the executor to the
+  registry. The claim is atomic in the configured ownership repository.
+- Unregister, heartbeat, and task streaming verify the ACTIVE persisted
+  binding before operating on the selected executor.
+- Unary ACKs and client-streamed results authorize each message's explicit
+  `executor_id` when present. Workload mode requires it; legacy strict tokens
+  may omit it because their JWT identifies exactly one executor.
+- Bidirectional streams retain the immutable caller captured at entry and
+  authorize every heartbeat, ACK, and result message independently.
+- Broker task ownership, lease/fencing validation, and workflow execution-token
+  processing remain separate checks and have not been replaced.
+
+Focused service tests now cover strict-mode compatibility and rejection of
+cross-executor selectors/message identities in both implementations.
+
+**Status:** service wiring and focused unit-test updates are committed on the
+Phase 3B branch. Maven/Gradle builds, gRPC integration tests, and PostgreSQL
+concurrency tests have not yet been run. Distributed configuration remains
+`gamelan.executor-ownership.mode=strict`; workload mode must remain disabled
+until both runtime profiles pass the complete security and integration suite.
