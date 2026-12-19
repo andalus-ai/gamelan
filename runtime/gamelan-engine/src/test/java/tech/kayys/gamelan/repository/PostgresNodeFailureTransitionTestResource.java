@@ -126,22 +126,7 @@ public class PostgresNodeFailureTransitionTestResource implements QuarkusTestRes
                         CONSTRAINT ck_workflow_node_failure_operation_attempt_nonnegative
                             CHECK (attempt >= 0),
                         CONSTRAINT ck_workflow_node_failure_operation_fingerprint_sha256
-                            CHECK (request_fingerprint ~ '^[0-9a-f]{64}
-                    )
-                    """);
-        } catch (Exception error) {
-            throw new IllegalStateException("Unable to initialize PostgreSQL node-failure test schema", error);
-        }
-    }
-
-    @Override
-    public void stop() {
-        if (postgres != null) {
-            postgres.stop();
-        }
-    }
-}
-),
+                            CHECK (request_fingerprint ~ '^[0-9a-f]{64}$'),
                         CONSTRAINT ck_workflow_node_failure_operation_outcome_status
                             CHECK (outcome_status IN ('APPLIED', 'STALE')),
                         CONSTRAINT ck_workflow_node_failure_operation_outcome_object

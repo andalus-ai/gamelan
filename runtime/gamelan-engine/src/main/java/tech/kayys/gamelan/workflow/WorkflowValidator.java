@@ -25,7 +25,9 @@ import tech.kayys.gamelan.engine.plugin.PluginService;
 import tech.kayys.gamelan.plugin.validator.WorkflowValidatorPlugin;
 
 /**
- * Workflow validator - Uses dependency-based structure (dependsOn)
+ * Runtime validation facade. Mandatory structural and DAG correctness checks
+ * are delegated to {@link WorkflowDefinition#validate()}; optional validator
+ * plugins may add policy diagnostics but cannot replace or disable those checks.
  */
 @ApplicationScoped
 public class WorkflowValidator {
