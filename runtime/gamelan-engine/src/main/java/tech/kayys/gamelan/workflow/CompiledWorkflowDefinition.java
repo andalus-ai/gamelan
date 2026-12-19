@@ -85,7 +85,7 @@ public record CompiledWorkflowDefinition(
                 nodesById,
                 dependenciesByNode,
                 dependentsByNode,
-                startNodeIds(nodes));
+                startNodeIds(dependenciesByNode));
     }
 
     public Optional<NodeDefinition> node(NodeId nodeId) {
@@ -185,10 +185,10 @@ public record CompiledWorkflowDefinition(
                 .toList();
     }
 
-    private static List<NodeId> startNodeIds(List<NodeDefinition> nodes) {
-        return nodes.stream()
-                .filter(node -> node != null && dependenciesOf(node).isEmpty())
-                .map(NodeDefinition::id)
+    private static List<NodeId> startNodeIds(Map<NodeId, List<NodeId>> dependenciesByNode) {
+        return dependenciesByNode.entrySet().stream()
+                .filter(entry -> entry.getValue().isEmpty())
+                .map(Map.Entry::getKey)
                 .toList();
     }
 
