@@ -105,3 +105,12 @@ The cross-project capability inventory and consolidation register is maintained 
 - Revocation is owner-checked and leaves a permanent tombstone. Do not delete or recycle ownership rows as part of ordinary executor unregister/cleanup.
 - Persist successful claim/revocation audit events in the same transaction as the ownership transition. Never persist bearer tokens or mutable endpoint metadata in the ownership record.
 - Keep this adapter in the distributed runtime; do not pull PostgreSQL/Quarkus dependencies into framework SPI or plain embedded mode.
+
+## Workload-scoped executor RPC identity
+
+- Workload-scoped mode must remain explicitly opt-in until every executor RPC in both runtime service implementations enforces persisted ownership.
+- Capture verified JWT claims once at RPC entry and retain that immutable caller identity for the lifetime of streaming callbacks.
+- ACK and result protocol messages must carry the executor ID in workload-scoped mode; never infer which of several workload-owned executors sent a message.
+- New protobuf identity fields must use unused field numbers and remain backward-compatible with strict per-executor JWT clients.
+- Registration must atomically claim ownership before publishing the executor to the registry. All other RPCs must verify an ACTIVE binding before touching registry, broker, or run state.
+- Ownership checks do not replace queue lease/fencing validation or workflow execution-token validation.
