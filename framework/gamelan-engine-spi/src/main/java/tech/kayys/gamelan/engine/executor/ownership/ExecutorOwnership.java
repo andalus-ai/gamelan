@@ -73,6 +73,9 @@ public record ExecutorOwnership(
 
     public ExecutorOwnership revoke(Instant now) {
         Objects.requireNonNull(now, "now cannot be null");
+        if (status == Status.REVOKED) {
+            return this;
+        }
         if (now.isBefore(updatedAt)) {
             throw new IllegalArgumentException("revocation time cannot be before updatedAt");
         }
