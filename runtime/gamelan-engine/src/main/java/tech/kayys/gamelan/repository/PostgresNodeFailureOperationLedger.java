@@ -90,7 +90,7 @@ class PostgresNodeFailureOperationLedger {
                         .addValue(request.attempt())
                         .addValue(request.requestFingerprint())
                         .addValue(status.name())
-                        .addValue(new JsonObject(outcome)))
+                        .addValue(JsonObject.mapFrom(outcome)))
                 .map(rows -> rows.rowCount() == 1);
     }
 
