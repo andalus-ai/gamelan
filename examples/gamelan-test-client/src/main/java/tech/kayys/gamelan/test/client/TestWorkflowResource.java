@@ -4,11 +4,13 @@ import io.smallrye.mutiny.Uni;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 import tech.kayys.gamelan.engine.node.NodeDefinition;
 import tech.kayys.gamelan.engine.node.NodeId;
 import tech.kayys.gamelan.engine.node.NodeType;
+import tech.kayys.gamelan.engine.run.RunResponse;
 import tech.kayys.gamelan.engine.run.Transition;
 import tech.kayys.gamelan.sdk.client.GamelanClient;
 
@@ -103,5 +105,17 @@ public class TestWorkflowResource {
                                                 .input("source", "Remote gRPC E2E")
                                                 .executeAndStart())
                                 .map(run -> run.getRunId());
+        }
+
+        /**
+         * Returns the authoritative run state through the same remote client used
+         * to create the test workflow, allowing the process-level harness to poll
+         * for completion and inspect the deterministic executor output.
+         */
+        @GET
+        @Path("/remote-stream/runs/{runId}")
+        @Produces(MediaType.APPLICATION_JSON)
+        public Uni<RunResponse> getRemoteStreamRun(@PathParam("runId") String runId) {
+                return gamelanClient.runs().get(runId);
         }
 }
