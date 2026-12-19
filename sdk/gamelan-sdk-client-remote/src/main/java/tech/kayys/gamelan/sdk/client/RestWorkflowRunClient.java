@@ -10,6 +10,7 @@ import io.vertx.mutiny.ext.web.client.WebClient;
 import tech.kayys.gamelan.engine.execution.ExecutionHistory;
 import tech.kayys.gamelan.engine.run.CreateRunRequest;
 import tech.kayys.gamelan.engine.run.RunResponse;
+import tech.kayys.gamelan.engine.repository.WorkflowRunQueryLimits;
 
 import java.util.List;
 import java.util.Map;
@@ -243,6 +244,7 @@ public class RestWorkflowRunClient implements WorkflowRunClient {
     @Override
     public Uni<WorkflowRunPage> queryRunsCursor(String workflowId, String status, String cursor, int size) {
         checkClosed();
+        WorkflowRunQueryLimits.validateSize(size);
         StringBuilder path = new StringBuilder("/api/v1/workflow-runs/cursor?size=").append(size);
         appendQueryParameter(path, "definitionId", workflowId);
         appendQueryParameter(path, "status", status);
