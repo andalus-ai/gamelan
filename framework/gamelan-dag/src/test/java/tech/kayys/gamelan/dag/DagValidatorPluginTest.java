@@ -101,6 +101,86 @@ class DagValidatorPluginTest {
         assertFalse(errors.stream().anyMatch(error -> "dag.unreachable".equals(error.rule())));
     }
 
+    @Test
+    void prefersCanonicalCompiledTopologyAndSkipsDuplicateCycleTraversal() {
+        DagValidatorPlugin plugin = new DagValidatorPlugin();
+        WorkflowValidatorPlugin.WorkflowDefinitionInfo definition = new TestDefinition(
+                List.of(
+                        new TestNode("A", "task"),
+                        new TestNode("B", "task"),
+                        new TestNode("C", "task")),
+                List.of(
+                        new TestTransition("A", "B"),
+                        new TestTransition("B", "A"))) {
+            @Override
+            public java.util.Optional<WorkflowValidatorPlugin.DependencyTopology> dependencyTopology() {
+                return java.util.Optional.of(new WorkflowValidatorPlugin.DependencyTopology(
+                        Map.of(
+                                "A", List.of(),
+                                "B", List.of("A"),
+                                "C", List.of("B")),
+                        Map.of(
+                                "A", List.of("B"),
+                                "B", List.of("C"),
+                                "C", List.of()),
+                        List.of("A"),
+                        List.of("A", "B", "C")));
+            }
+        };
+
+        List<WorkflowValidatorPlugin.ValidationError> errors = plugin.validate(definition);
+
+        assertFalse(errors.stream().anyMatch(error -> "dag.cycle".equals(error.rule())));
+        assertFalse(errors.stream().anyMatch(error -> "dag.unreachable".equals(error.rule())));
+    }
+
+    @Test
+    void canonicalTopologyProducesSamePolicyMetricsAsLegacyAdjacency() throws Exception {
+        DagValidatorPlugin plugin = new DagValidatorPlugin();
+        plugin.initialize(new TestPluginContext(
+                new TestServiceRegistry(),
+                Map.of(
+                        "gamelan.dag.validator.maxDepth", "2",
+                        "gamelan.dag.validator.maxWidth", "1")));
+        List<WorkflowValidatorPlugin.NodeDefinitionInfo> nodes = List.of(
+                new TestNode("A", "task"),
+                new TestNode("B", "task"),
+                new TestNode("C", "task"),
+                new TestNode("D", "task"));
+        List<WorkflowValidatorPlugin.TransitionInfo> edges = List.of(
+                new TestTransition("A", "B"),
+                new TestTransition("A", "C"),
+                new TestTransition("B", "D"),
+                new TestTransition("C", "D"));
+        WorkflowValidatorPlugin.WorkflowDefinitionInfo legacy = new TestDefinition(nodes, edges);
+        WorkflowValidatorPlugin.WorkflowDefinitionInfo compiled = new TestDefinition(nodes, edges) {
+            @Override
+            public java.util.Optional<WorkflowValidatorPlugin.DependencyTopology> dependencyTopology() {
+                return java.util.Optional.of(new WorkflowValidatorPlugin.DependencyTopology(
+                        Map.of(
+                                "A", List.of(),
+                                "B", List.of("A"),
+                                "C", List.of("A"),
+                                "D", List.of("B", "C")),
+                        Map.of(
+                                "A", List.of("B", "C"),
+                                "B", List.of("D"),
+                                "C", List.of("D"),
+                                "D", List.of()),
+                        List.of("A"),
+                        List.of("A", "B", "C", "D")));
+            }
+        };
+
+        List<String> legacyRules = plugin.validate(legacy).stream()
+                .map(WorkflowValidatorPlugin.ValidationError::rule).sorted().toList();
+        List<String> compiledRules = plugin.validate(compiled).stream()
+                .map(WorkflowValidatorPlugin.ValidationError::rule).sorted().toList();
+
+        assertEquals(legacyRules, compiledRules);
+        plugin.stop();
+    }
+
     private static WorkflowValidatorPlugin.DependencyInfo dependency(String from, String to) {
         return new WorkflowValidatorPlugin.DependencyInfo() {
             @Override
