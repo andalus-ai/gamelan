@@ -26,6 +26,19 @@ class OwnershipClaimResultTest {
     }
 
     @Test
+    void doesNotExposeConflictingOwnerDetails() {
+        var owner = new ExecutorWorkloadIdentity(
+                "issuer", "subject", "tenant", "release", "workload", Set.of("http"), true);
+        var ownership = ExecutorOwnership.active(
+                "executor-1", "http", owner, Instant.parse("2026-12-19T00:00:00Z"));
+
+        assertThrows(IllegalArgumentException.class, () ->
+                new OwnershipClaimResult(
+                        OwnershipClaimResult.Status.OWNED_BY_ANOTHER,
+                        java.util.Optional.of(ownership)));
+    }
+
+    @Test
     void requiresOwnershipForSuccessfulOutcomes() {
         assertThrows(IllegalArgumentException.class,
                 () -> new OwnershipClaimResult(OwnershipClaimResult.Status.CLAIMED, null));
