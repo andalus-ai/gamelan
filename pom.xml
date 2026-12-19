@@ -38,7 +38,6 @@
         <asm.version>9.9</asm.version>
         <grpc.version>1.60.0</grpc.version>
         <protobuf.version>3.25.5</protobuf.version>
-        <testcontainers.version>1.19.3</testcontainers.version>
     </properties>
 
     <modules>
