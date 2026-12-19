@@ -290,6 +290,8 @@ message TaskResult {
   // Must echo the ownership metadata from the delivered ExecutionTask.
   string queue_lease_id = 11;
   int64 queue_fencing_token = 12;
+  // Required in workload-scoped mode; omitted remains compatible with strict executor_id JWTs.
+  string executor_id = 13;
 }
 
 // Bidirectional streaming messages
@@ -315,6 +317,8 @@ message TaskAcknowledgement {
   // Must echo the ownership metadata from the delivered ExecutionTask.
   string queue_lease_id = 3;
   int64 queue_fencing_token = 4;
+  // Required in workload-scoped mode; omitted remains compatible with strict executor_id JWTs.
+  string executor_id = 5;
 }
 
 message TaskCancellation {
