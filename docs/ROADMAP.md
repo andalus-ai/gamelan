@@ -495,8 +495,13 @@ The next security slice prepares the authenticated caller and wire contract:
 - Distributed configuration explicitly keeps
   `gamelan.executor-ownership.mode=strict`.
 
-**Status:** caller resolver, protocol fields, and focused resolver tests added.
-The two gRPC service implementations are not yet wired to these asynchronous
-authorization methods. Do not switch mode to `workload` until registration,
-heartbeat, stream, ACK, result, unregister, and bidirectional RPCs all enforce
-ownership in both implementations and integration tests pass.
+**Status:** caller resolver, protocol fields, and focused resolver tests are
+merged. Phase 3B now wires both the embedded/engine and distributed gRPC
+service implementations to the same asynchronous authorization policy.
+Registration claims ownership before registry publication; unregister verifies
+and revokes the persisted binding (retaining its tombstone); heartbeat, task
+streaming, ACK, result reporting, and every bidirectional message authorize
+against the captured caller. New service tests cover
+cross-executor spoofing and strict-token compatibility. Build, gRPC integration,
+and PostgreSQL concurrency verification remain outstanding. Keep workload
+mode disabled until those checks pass.

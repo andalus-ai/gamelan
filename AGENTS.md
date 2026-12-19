@@ -102,14 +102,15 @@ The cross-project capability inventory and consolidation register is maintained 
 - In distributed mode, PostgreSQL is the sole authority for workload-to-executor ownership. Redis executor discovery/cache data must never be used to authorize ownership.
 - Claims use a unique executor ID and an insert-first transaction; never implement check-then-insert with an application lock or upsert that rewrites the owner.
 - A conflict is idempotent only for the same issuer, subject, tenant, release, workload, and normalized executor type while the binding is ACTIVE.
-- Revocation is owner-checked and leaves a permanent tombstone. Do not delete or recycle ownership rows as part of ordinary executor unregister/cleanup.
+- Revocation is owner-checked and leaves a permanent tombstone. Workload-mode unregister revokes the binding; do not delete or recycle ownership rows as part of ordinary executor unregister/cleanup.
 - Persist successful claim/revocation audit events in the same transaction as the ownership transition. Never persist bearer tokens or mutable endpoint metadata in the ownership record.
 - Keep this adapter in the distributed runtime; do not pull PostgreSQL/Quarkus dependencies into framework SPI or plain embedded mode.
 
 ## Workload-scoped executor RPC identity
 
-- Workload-scoped mode must remain explicitly opt-in until every executor RPC in both runtime service implementations enforces persisted ownership.
-- Capture verified JWT claims once at RPC entry and retain that immutable caller identity for the lifetime of streaming callbacks.
+- Workload-scoped mode must remain explicitly opt-in until every executor RPC in both runtime service implementations enforces persisted ownership and the complete integration suite passes.
+- Both engine and distributed executor service implementations must call the shared asynchronous authorization policy before registry, broker, or run-state access. Registration claims ownership before registry publication.
+- Capture verified JWT claims once at RPC entry and retain that immutable caller identity for the lifetime of streaming callbacks; authorize every heartbeat, ACK, and result message in client/bidirectional streams.
 - ACK and result protocol messages must carry the executor ID in workload-scoped mode; never infer which of several workload-owned executors sent a message.
 - New protobuf identity fields must use unused field numbers and remain backward-compatible with strict per-executor JWT clients.
 - Registration must atomically claim ownership before publishing the executor to the registry. All other RPCs must verify an ACTIVE binding before touching registry, broker, or run state.

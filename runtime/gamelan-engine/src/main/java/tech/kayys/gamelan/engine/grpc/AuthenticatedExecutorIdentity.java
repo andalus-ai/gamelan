@@ -89,6 +89,53 @@ public class AuthenticatedExecutorIdentity {
         });
     }
 
+    /**
+     * Revokes a workload-owned executor binding before unregistering the runtime
+     * registration. Strict executor-scoped credentials retain their legacy behavior.
+     */
+    public Uni<String> revokeExecutor(Caller caller, String requestedExecutorId) {
+        if (caller == null) {
+            return Uni.createFrom().failure(new AuthenticationFailedException("Executor caller is required"));
+        }
+        if (!caller.workloadScoped()) {
+            try {
+                return Uni.createFrom().item(requireOwns(caller.executorId(), requestedExecutorId));
+            } catch (RuntimeException failure) {
+                return Uni.createFrom().failure(failure);
+            }
+        }
+        if (requestedExecutorId == null || requestedExecutorId.isBlank()) {
+            return Uni.createFrom().failure(new ForbiddenException("An executor ID is required"));
+        }
+        ExecutorWorkloadIdentity owner = caller.workloadIdentity();
+        String executorId = requestedExecutorId.trim();
+        return repository().chain(repo -> repo.findByExecutorId(executorId)
+                .chain(found -> {
+                    ExecutorOwnership binding = found.orElseThrow(
+                            () -> new ForbiddenException("The executor is not owned by this workload"));
+                    if (!binding.isOwnedBy(owner) || !owner.allowsExecutorType(binding.executorType())) {
+                        return Uni.createFrom().failure(
+                                new ForbiddenException("The executor is not owned by this workload"));
+                    }
+                    if (binding.status() == ExecutorOwnership.Status.REVOKED) {
+                        // Allow unregister retries to finish registry cleanup without reactivating the ID.
+                        return Uni.createFrom().item(binding.executorId());
+                    }
+                    return repo.revoke(executorId, owner, Instant.now())
+                            .onItem().transformToUni(revoked -> {
+                                if (revoked) return Uni.createFrom().item(executorId);
+                                // A concurrent same-owner unregister may have won the revoke race.
+                                return repo.findByExecutorId(executorId).onItem().transform(latest -> {
+                                    ExecutorOwnership current = latest.orElseThrow(
+                                            () -> new ForbiddenException("The executor ownership could not be revoked"));
+                                    if (current.status() == ExecutorOwnership.Status.REVOKED
+                                            && current.isOwnedBy(owner)) return current.executorId();
+                                    throw new ForbiddenException("The executor ownership could not be revoked");
+                                });
+                            });
+                }));
+    }
+
     /** Legacy strict tokens can omit this new field because their JWT identifies one executor. */
     public Uni<String> authorizeExecutorMessage(Caller caller, String messageExecutorId) {
         if (caller != null && !caller.workloadScoped()
