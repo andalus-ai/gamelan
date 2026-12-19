@@ -71,4 +71,37 @@ public class TestWorkflowResource {
                                 .map(run -> "Simulation started! Run ID: " + run.getRunId()
                                                 + "\nCheck Gamelan Engine logs for execution details.");
         }
+
+        /**
+         * Creates one deterministic node for the separate-process gRPC worker E2E.
+         * The executor type and node type intentionally match the dedicated
+         * RemoteStreamE2EExecutor fixture in gamelan-test-executor.
+         */
+        @GET
+        @Path("/remote-stream/trigger")
+        @Produces(MediaType.TEXT_PLAIN)
+        public Uni<String> triggerRemoteStreamWorkflow() {
+                String workflowId = "remote-stream-e2e-" + UUID.randomUUID();
+                NodeDefinition remoteTask = new NodeDefinition(
+                                new NodeId("remote-stream-task"),
+                                "Execute in remote gRPC worker",
+                                NodeType.EXECUTOR,
+                                "remote-stream-e2e",
+                                Map.of("payload", "remote-stream-acceptance"),
+                                List.of(),
+                                List.of(),
+                                null,
+                                java.time.Duration.ofSeconds(30),
+                                true);
+
+                return gamelanClient.workflows().create(workflowId)
+                                .version("1.0.0")
+                                .addNode(remoteTask)
+                                .execute()
+                                .chain(def -> gamelanClient.runs().create(def.id().value())
+                                                .version(def.version())
+                                                .input("source", "Remote gRPC E2E")
+                                                .executeAndStart())
+                                .map(run -> run.getRunId());
+        }
 }
