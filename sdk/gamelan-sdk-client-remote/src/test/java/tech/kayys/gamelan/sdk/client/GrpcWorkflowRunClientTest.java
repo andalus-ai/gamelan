@@ -82,6 +82,19 @@ class GrpcWorkflowRunClientTest {
     }
 
     @Test
+    void cursorQueryMapsFiltersAndContinuationWithoutTenantInRequest() {
+        var page = client.queryRunsCursor("wf-1", "RUNNING", "opaque-token", 25).await().indefinitely();
+
+        assertEquals(1, page.runs().size());
+        assertEquals("next-token", page.nextCursor());
+        assertEquals(true, page.hasMore());
+        assertEquals("wf-1", gateway.cursorRequest.getWorkflowDefinitionId());
+        assertEquals("RUNNING", gateway.cursorRequest.getStatus());
+        assertEquals("opaque-token", gateway.cursorRequest.getCursor());
+        assertEquals(25, gateway.cursorRequest.getSize());
+    }
+
+    @Test
     void closeStateRejectsCallsSynchronously() {
         client.close();
         assertThrows(IllegalStateException.class, () -> client.getRun("any"));
@@ -91,6 +104,7 @@ class GrpcWorkflowRunClientTest {
         private tech.kayys.gamelan.grpc.v1.CreateRunRequest createRunRequest;
         private tech.kayys.gamelan.grpc.v1.SignalRequest signalRequest;
         private tech.kayys.gamelan.grpc.v1.QueryRunsRequest queryRunsRequest;
+        private tech.kayys.gamelan.grpc.v1.QueryRunsCursorRequest cursorRequest;
         private tech.kayys.gamelan.grpc.v1.GetActiveRunsCountRequest countRequest;
 
         @Override
@@ -148,6 +162,17 @@ class GrpcWorkflowRunClientTest {
             this.queryRunsRequest = request;
             return Uni.createFrom().item(QueryRunsResponse.newBuilder()
                     .addRuns(protoRun("run-1", request.getWorkflowDefinitionId()))
+                    .build());
+        }
+
+        @Override
+        public Uni<tech.kayys.gamelan.grpc.v1.QueryRunsCursorResponse> queryRunsCursor(
+                tech.kayys.gamelan.grpc.v1.QueryRunsCursorRequest request) {
+            this.cursorRequest = request;
+            return Uni.createFrom().item(tech.kayys.gamelan.grpc.v1.QueryRunsCursorResponse.newBuilder()
+                    .addRuns(protoRun("run-1", request.getWorkflowDefinitionId()))
+                    .setNextCursor("next-token")
+                    .setHasMore(true)
                     .build());
         }
 

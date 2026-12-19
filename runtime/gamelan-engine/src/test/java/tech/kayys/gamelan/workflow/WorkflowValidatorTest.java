@@ -61,6 +61,34 @@ class WorkflowValidatorTest {
     }
 
     @Test
+    void validate_rejectsCyclicDagWhenOptionalDagPluginIsDisabled() {
+        validator.dagPluginEnabled = false;
+        WorkflowDefinition definition = workflow("wf-cyclic-dag", WorkflowMode.DAG, List.of(
+                node("root"),
+                nodeWithDependencies("a", List.of("b")),
+                nodeWithDependencies("b", List.of("a"))));
+
+        ValidationResult result = validator.validate(definition).await().indefinitely();
+
+        assertFalse(result.isValid());
+        assertTrue(result.errors().contains("DAG workflow contains circular dependencies"));
+    }
+
+    @Test
+    void validate_rejectsCyclicDagWhenNoValidatorPluginServiceIsAvailable() {
+        validator.pluginService = null;
+        WorkflowDefinition definition = workflow("wf-cyclic-dag-no-plugin", WorkflowMode.DAG, List.of(
+                node("root"),
+                nodeWithDependencies("a", List.of("b")),
+                nodeWithDependencies("b", List.of("a"))));
+
+        ValidationResult result = validator.validate(definition).await().indefinitely();
+
+        assertFalse(result.isValid());
+        assertTrue(result.errors().contains("DAG workflow contains circular dependencies"));
+    }
+
+    @Test
     void validate_includesOnlyPluginErrorSeverityMessages() {
         WorkflowValidatorPlugin plugin = new TestValidatorPlugin(
                 "dag-validator",
@@ -214,6 +242,20 @@ class WorkflowValidatorTest {
                 "local",
                 Map.of(),
                 List.of(),
+                List.of(),
+                RetryPolicy.none(),
+                Duration.ZERO,
+                false);
+    }
+
+    private static NodeDefinition nodeWithDependencies(String id, List<String> dependencies) {
+        return new NodeDefinition(
+                NodeId.of(id),
+                id,
+                NodeType.TASK,
+                "local",
+                Map.of(),
+                dependencies.stream().map(NodeId::of).toList(),
                 List.of(),
                 RetryPolicy.none(),
                 Duration.ZERO,
