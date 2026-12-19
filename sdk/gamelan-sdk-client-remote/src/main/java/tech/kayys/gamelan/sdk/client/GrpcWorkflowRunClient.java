@@ -14,6 +14,7 @@ import tech.kayys.gamelan.engine.run.CreateRunRequest;
 import tech.kayys.gamelan.engine.run.RunResponse;
 import tech.kayys.gamelan.engine.workflow.WorkflowId;
 import tech.kayys.gamelan.engine.workflow.WorkflowRunId;
+import tech.kayys.gamelan.engine.repository.WorkflowRunQueryLimits;
 import tech.kayys.gamelan.grpc.v1.MutinyWorkflowServiceGrpc;
 import tech.kayys.gamelan.grpc.v1.RunStatus;
 
@@ -210,6 +211,7 @@ public class GrpcWorkflowRunClient implements WorkflowRunClient {
     @Override
     public Uni<WorkflowRunPage> queryRunsCursor(String workflowId, String status, String cursor, int size) {
         checkClosed();
+        WorkflowRunQueryLimits.validateSize(size);
         tech.kayys.gamelan.grpc.v1.QueryRunsCursorRequest.Builder builder =
                 tech.kayys.gamelan.grpc.v1.QueryRunsCursorRequest.newBuilder()
                         .setSize(size);
