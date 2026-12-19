@@ -89,6 +89,32 @@ public class AuthenticatedExecutorIdentity {
         });
     }
 
+    /**
+     * Revokes a workload-owned executor binding before unregistering the runtime
+     * registration. Strict executor-scoped credentials retain their legacy behavior.
+     */
+    public Uni<String> revokeExecutor(Caller caller, String requestedExecutorId) {
+        if (caller == null) {
+            return Uni.createFrom().failure(new AuthenticationFailedException("Executor caller is required"));
+        }
+        if (!caller.workloadScoped()) {
+            try {
+                return Uni.createFrom().item(requireOwns(caller.executorId(), requestedExecutorId));
+            } catch (RuntimeException failure) {
+                return Uni.createFrom().failure(failure);
+            }
+        }
+        return authorizeExecutor(caller, requestedExecutorId)
+                .chain(executorId -> repository().chain(repo ->
+                        repo.revoke(executorId, caller.workloadIdentity(), Instant.now())
+                                .onItem().transform(revoked -> {
+                                    if (!revoked) {
+                                        throw new ForbiddenException("The executor ownership could not be revoked");
+                                    }
+                                    return executorId;
+                                })));
+    }
+
     /** Legacy strict tokens can omit this new field because their JWT identifies one executor. */
     public Uni<String> authorizeExecutorMessage(Caller caller, String messageExecutorId) {
         if (caller != null && !caller.workloadScoped()
