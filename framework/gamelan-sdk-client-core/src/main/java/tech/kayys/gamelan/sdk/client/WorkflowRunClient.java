@@ -121,6 +121,18 @@ public interface WorkflowRunClient extends AutoCloseable {
     Uni<List<RunResponse>> queryRuns(String workflowId, String status, int page, int size);
 
     /**
+     * Queries workflow runs using an opaque keyset cursor.
+     *
+     * <p>Implementations that do not support cursor pagination fail explicitly.
+     * Tenant scope is always supplied by the configured client context.</p>
+     */
+    default Uni<WorkflowRunPage> queryRunsCursor(
+            String workflowId, String status, String cursor, int size) {
+        return Uni.createFrom().failure(new UnsupportedOperationException(
+                "Cursor-based workflow-run queries are not supported by this client"));
+    }
+
+    /**
      * Returns the count of currently active runs.
      *
      * @return a Uni containing the count
