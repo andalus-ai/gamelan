@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -13,12 +14,19 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
+import tech.kayys.gamelan.engine.node.NodeDefinition;
+import tech.kayys.gamelan.engine.node.NodeId;
+import tech.kayys.gamelan.engine.node.NodeType;
 import tech.kayys.gamelan.engine.repository.WorkflowRunQueryCursor;
 import tech.kayys.gamelan.engine.repository.WorkflowRunQueryPage;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRepository;
+import tech.kayys.gamelan.engine.run.RetryPolicy;
 import tech.kayys.gamelan.engine.run.RunStatus;
+import tech.kayys.gamelan.engine.saga.CompensationPolicy;
 import tech.kayys.gamelan.engine.tenant.TenantId;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinition;
+import tech.kayys.gamelan.engine.workflow.WorkflowDefinitionId;
+import tech.kayys.gamelan.engine.workflow.WorkflowMode;
 import tech.kayys.gamelan.engine.workflow.WorkflowRun;
 
 /** Shared conformance tests for tenant-scoped, keyset-based workflow-run queries. */
@@ -29,11 +37,18 @@ public interface WorkflowRunCursorQueryContract {
 
     WorkflowRunRepository newWorkflowRunRepository(WorkflowDefinition definition);
 
-    WorkflowDefinition workflowDefinitionForCursorQuery();
+    static WorkflowDefinition cursorQueryDefinition() {
+        NodeId nodeId = NodeId.of("cursor-contract-node");
+        NodeDefinition node = new NodeDefinition(nodeId, "cursor contract node", NodeType.TASK, "local",
+                Map.of(), List.of(), List.of(), RetryPolicy.none(), Duration.ZERO, false);
+        return new WorkflowDefinition(WorkflowDefinitionId.of("cursor-contract-definition"),
+                CURSOR_QUERY_TENANT, "cursor-contract-definition", "1.0.0", null, WorkflowMode.FLOW,
+                List.of(node), Map.of(), Map.of(), null, RetryPolicy.none(), CompensationPolicy.disabled());
+    }
 
     @Test
     default void workflowRunCursorQueryContract_traversesFilteredTenantRunsInStableOrder() {
-        WorkflowDefinition definition = workflowDefinitionForCursorQuery();
+        WorkflowDefinition definition = cursorQueryDefinition();
         WorkflowRunRepository repository = newWorkflowRunRepository(definition);
 
         WorkflowRun first = runningRun(definition, CURSOR_QUERY_TENANT);
