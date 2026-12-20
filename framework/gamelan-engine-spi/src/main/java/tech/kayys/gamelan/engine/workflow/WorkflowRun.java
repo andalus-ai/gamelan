@@ -100,7 +100,8 @@ public class WorkflowRun {
 
     // ==================== EVENT SOURCING ====================
     private final List<ExecutionEvent> uncommittedEvents;
-    private long version; // Optimistic locking version
+    private long version; // Committed event sequence watermark; historic accessor retained
+    private long persistenceRevision; // Materialized snapshot optimistic-lock revision
 
     // ==================== CONSTRUCTOR ====================
 
@@ -131,6 +132,7 @@ public class WorkflowRun {
         this.pendingSignals = new HashMap<>();
         this.uncommittedEvents = new ArrayList<>();
         this.version = 0;
+        this.persistenceRevision = 0;
 
     }
 
@@ -200,6 +202,7 @@ public class WorkflowRun {
         this.compensationState = snapshot.compensationState();
         this.uncommittedEvents = new ArrayList<>();
         this.version = Math.max(0, snapshot.version());
+        this.persistenceRevision = Math.max(0, snapshot.persistenceRevision());
     }
 
     // ==================== FACTORY METHODS ====================
@@ -1465,8 +1468,27 @@ public class WorkflowRun {
         return lastUpdatedAt;
     }
 
+    /**
+     * Returns the committed event sequence watermark. Kept as getVersion() for
+     * source compatibility; persistence adapters must use getPersistenceRevision().
+     */
     public long getVersion() {
         return version;
+    }
+
+    public long getPersistenceRevision() {
+        return persistenceRevision;
+    }
+
+    /**
+     * Records the optimistic-lock revision returned by the persistence adapter after
+     * a successful snapshot write. It does not alter the event sequence watermark.
+     */
+    public void markSnapshotPersisted(long revision) {
+        if (revision < persistenceRevision) {
+            throw new IllegalArgumentException("Persistence revision cannot move backwards");
+        }
+        this.persistenceRevision = revision;
     }
 
     public List<NodeId> getPendingNodes() {
@@ -1513,6 +1535,7 @@ public class WorkflowRun {
                 createdAt,
                 startedAt,
                 completedAt,
-                version);
+                version,
+                persistenceRevision);
     }
 }
