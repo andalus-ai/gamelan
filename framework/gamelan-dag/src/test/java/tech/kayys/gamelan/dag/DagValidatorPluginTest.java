@@ -355,6 +355,56 @@ class DagValidatorPluginTest {
     }
 
     @Test
+    void repeatedInitializeRetainsOwnershipUntilStop() throws Exception {
+        DagValidatorPlugin plugin = new DagValidatorPlugin();
+        TestServiceRegistry registry = new TestServiceRegistry();
+        PluginContext context = new TestPluginContext(registry);
+
+        plugin.initialize(context);
+        DagSchedulerService installed = registry.getService(DagSchedulerService.class).orElseThrow();
+        plugin.initialize(context);
+
+        assertSame(installed, registry.getService(DagSchedulerService.class).orElseThrow());
+
+        plugin.stop();
+
+        assertTrue(registry.getService(DagSchedulerService.class).isEmpty());
+    }
+
+    @Test
+    void reinitializeOnDifferentRegistryReleasesOnlyPreviousOwnedService() throws Exception {
+        DagValidatorPlugin plugin = new DagValidatorPlugin();
+        TestServiceRegistry firstRegistry = new TestServiceRegistry();
+        TestServiceRegistry secondRegistry = new TestServiceRegistry();
+
+        plugin.initialize(new TestPluginContext(firstRegistry));
+        DagSchedulerService firstOwned = firstRegistry.getService(DagSchedulerService.class).orElseThrow();
+
+        plugin.initialize(new TestPluginContext(secondRegistry));
+
+        assertTrue(firstRegistry.getService(DagSchedulerService.class).isEmpty());
+        assertNotSame(firstOwned, secondRegistry.getService(DagSchedulerService.class).orElseThrow());
+
+        plugin.stop();
+
+        assertTrue(secondRegistry.getService(DagSchedulerService.class).isEmpty());
+    }
+
+    @Test
+    void reinitializeAfterHostReplacementDoesNotClaimOrRemoveHostService() throws Exception {
+        DagValidatorPlugin plugin = new DagValidatorPlugin();
+        TestServiceRegistry registry = new TestServiceRegistry();
+
+        plugin.initialize(new TestPluginContext(registry));
+        DagSchedulerService hostReplacement = new DefaultDagSchedulerService();
+        registry.registerService(DagSchedulerService.class, hostReplacement);
+        plugin.initialize(new TestPluginContext(registry));
+        plugin.stop();
+
+        assertSame(hostReplacement, registry.getService(DagSchedulerService.class).orElseThrow());
+    }
+
+    @Test
     void stopPreservesSchedulerServiceOwnedByTheHost() throws Exception {
         DagValidatorPlugin plugin = new DagValidatorPlugin();
         TestServiceRegistry registry = new TestServiceRegistry();
