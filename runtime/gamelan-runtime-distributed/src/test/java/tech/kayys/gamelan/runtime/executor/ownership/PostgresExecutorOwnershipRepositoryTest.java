@@ -12,6 +12,8 @@ import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import io.quarkus.test.common.QuarkusTestResource;
+import io.quarkus.test.junit.QuarkusTest;
 import io.smallrye.mutiny.Uni;
 import tech.kayys.gamelan.engine.executor.ownership.ExecutorOwnership;
 import tech.kayys.gamelan.engine.executor.ownership.ExecutorWorkloadIdentity;
@@ -147,7 +149,8 @@ class PostgresExecutorOwnershipRepositoryTest {
                 .asTuple()
                 .await().indefinitely();
 
-        assertEquals(1L, List.of(pair.getItem1(), pair.getItem2()).stream().filter(Boolean::booleanValue).count());
+        assertEquals(1L, List.of(pair.getItem1(), pair.getItem2()).stream()
+                .filter(Boolean::booleanValue).count());
         assertEquals(1L, count("SELECT COUNT(*) FROM executor_ownership_events WHERE event_type = 'REVOKED'"));
         assertEquals(ExecutorOwnership.Status.REVOKED,
                 repository.findByExecutorId(EXECUTOR_ID).await().indefinitely().orElseThrow().status());
