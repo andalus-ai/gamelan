@@ -40,7 +40,7 @@ import tech.kayys.gamelan.engine.workflow.WorkflowRunId;
 class PostgresNodeFailureTransitionCoordinator {
 
     private static final String LOCK_RUN_SQL = """
-            SELECT version
+            SELECT version, event_sequence
             FROM workflow_runs
             WHERE run_id = $1
               AND tenant_id = $2
@@ -117,8 +117,8 @@ class PostgresNodeFailureTransitionCoordinator {
             long currentVersion) {
         Map<String, Object> outcome = Map.of(
                 "status", TransitionStatus.STALE.name(),
-                "expectedVersion", expectedVersion,
-                "currentVersion", currentVersion);
+                "expectedPersistenceRevision", expectedVersion,
+                "currentPersistenceRevision", currentVersion);
         return operationLedger.insertCompleted(
                         client, request, PostgresNodeFailureOperationLedger.OutcomeStatus.STALE, outcome)
                 .flatMap(inserted -> {
@@ -144,8 +144,9 @@ class PostgresNodeFailureTransitionCoordinator {
             TenantId tenantId) {
         Map<String, Object> outcome = Map.of(
                 "status", TransitionStatus.APPLIED.name(),
-                "expectedVersion", command.expectedVersion(),
-                "nextVersion", command.expectedVersion() + 1,
+                "expectedPersistenceRevision", command.expectedVersion(),
+                "nextPersistenceRevision", command.expectedVersion() + 1,
+                "eventSequence", command.snapshot().getEventSequence(),
                 "wakeupReason", command.wakeupEvent().reason());
 
         return operationLedger.insertCompleted(
@@ -188,7 +189,7 @@ class PostgresNodeFailureTransitionCoordinator {
         Objects.requireNonNull(command.events(), "events");
         Objects.requireNonNull(command.wakeupEvent(), "wakeupEvent");
         if (command.expectedVersion() < 0) {
-            throw new IllegalArgumentException("expectedVersion must not be negative");
+            throw new IllegalArgumentException("expectedPersistenceRevision must not be negative");
         }
         var key = command.operationRequest().key();
         if (!key.runId().equals(command.snapshot().getRunId())
@@ -201,7 +202,7 @@ class PostgresNodeFailureTransitionCoordinator {
         }
         if (command.snapshot().getVersion() == null
                 || command.snapshot().getVersion() != command.expectedVersion()) {
-            throw new IllegalArgumentException("Snapshot version must equal expectedVersion");
+            throw new IllegalArgumentException("Snapshot persistence revision must equal expectedPersistenceRevision");
         }
         if (command.events().stream().anyMatch(event -> !key.runId().equals(event.runId().value()))) {
             throw new IllegalArgumentException("All execution events must belong to the operation run");
