@@ -28,6 +28,9 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
 
     private ServiceRegistry serviceRegistry;
 
+    /** Exact scheduler instance installed by this plugin, if any. */
+    private DagSchedulerService ownedSchedulerService;
+
     private static final PluginMetadata METADATA = PluginMetadataBuilder.builder()
             .id("gamelan-dag")
             .name("Gamelan DAG Validator")
@@ -43,8 +46,10 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
         }
         config = DagValidatorConfig.from(context);
         serviceRegistry = context.getServiceRegistry();
+        ownedSchedulerService = null;
         if (serviceRegistry != null && !serviceRegistry.hasService(DagSchedulerService.class)) {
-            serviceRegistry.registerService(DagSchedulerService.class, new DefaultDagSchedulerService());
+            ownedSchedulerService = new DefaultDagSchedulerService();
+            serviceRegistry.registerService(DagSchedulerService.class, ownedSchedulerService);
         }
     }
 
@@ -55,8 +60,15 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
 
     @Override
     public void stop() throws PluginException {
-        if (serviceRegistry != null && serviceRegistry.hasService(DagSchedulerService.class)) {
-            serviceRegistry.unregisterService(DagSchedulerService.class);
+        if (ownedSchedulerService != null && serviceRegistry != null) {
+            // The host may have replaced our registration since initialization.
+            // Never remove a service instance that this plugin did not install.
+            if (serviceRegistry.getService(DagSchedulerService.class)
+                    .filter(current -> current == ownedSchedulerService)
+                    .isPresent()) {
+                serviceRegistry.unregisterService(DagSchedulerService.class);
+            }
+            ownedSchedulerService = null;
         }
     }
 

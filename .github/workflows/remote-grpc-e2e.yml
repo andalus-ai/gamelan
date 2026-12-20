@@ -1,0 +1,52 @@
+name: Remote gRPC executor E2E
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/remote-grpc-e2e.yml"
+      - "examples/scripts/e2e-remote-grpc-stream.sh"
+      - "examples/gamelan-test-client/**"
+      - "examples/gamelan-test-executor/**"
+      - "runtime/gamelan-engine/**"
+      - "runtime/gamelan-runtime-standalone/**"
+      - "sdk/gamelan-sdk-executor-remote/**"
+      - "framework/gamelan-sdk-executor-core/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: remote-grpc-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  remote-grpc-stream:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+
+      - name: Build engine, remote worker, and test client
+        run: >
+          mvn -B -ntp
+          -Pexamples,remote-grpc
+          -DskipTests
+          package
+
+      - name: Verify cross-process gRPC task execution
+        env:
+          KEEP_GAMELAN_E2E_LOGS: "true"
+        run: |
+          bash examples/scripts/e2e-remote-grpc-stream.sh \
+            runtime/gamelan-runtime-standalone/target/quarkus-app \
+            examples/gamelan-test-executor/target/quarkus-app \
+            examples/gamelan-test-client/target/quarkus-app

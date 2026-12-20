@@ -39,7 +39,7 @@
             <artifactId>slf4j-api</artifactId>
         </dependency>
 
-        <!-- Test dependencies -->
+        <!-- Test dependencies for QueryRunsCursorBuilderTest and client-core tests. -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
