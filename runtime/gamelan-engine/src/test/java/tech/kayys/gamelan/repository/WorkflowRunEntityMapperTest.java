@@ -73,7 +73,7 @@ class WorkflowRunEntityMapperTest {
 
         assertEquals(1L, restored.getEventSequence());
         assertEquals(0L, restored.getPersistenceRevision());
-        assertEquals(run.getUncommittedEvents().size(), restored.getUncommittedEvents().size());
+        assertTrue(restored.getUncommittedEvents().isEmpty());
     }
 
     @Test
@@ -110,7 +110,7 @@ class WorkflowRunEntityMapperTest {
         assertEquals(run.getVersion(), entity.getEventSequence());
         assertEquals(run.getPersistenceRevision(), entity.getPersistenceRevision());
 
-        entity.setVersion(7L);
+        entity.setPersistenceRevision(7L);
         entity.setEventSequence(3L);
         WorkflowRun restored = WorkflowRunEntityMapper.toDomain(entity, definition);
 
