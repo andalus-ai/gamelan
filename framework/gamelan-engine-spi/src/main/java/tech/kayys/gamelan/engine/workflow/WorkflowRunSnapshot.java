@@ -83,6 +83,11 @@ public record WorkflowRunSnapshot(
                 createdAt, startedAt, completedAt, version, 0L);
     }
 
+    /** Explicitly named event-watermark accessor; {@link #version()} is retained for compatibility. */
+    public long eventSequence() {
+        return version;
+    }
+
     public WorkflowRunSnapshot {
         definitionVersion = definitionVersion == null || definitionVersion.isBlank() ? "unknown" : definitionVersion;
         if (version < 0) {
