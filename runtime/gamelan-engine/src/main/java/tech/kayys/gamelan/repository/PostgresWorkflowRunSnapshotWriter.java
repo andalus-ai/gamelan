@@ -48,7 +48,7 @@ class PostgresWorkflowRunSnapshotWriter {
 
     /**
      * Applies the snapshot only when the row belongs to the supplied tenant and its
-     * current version equals {@code expectedVersion}. The database trigger owns both
+     * current version equals {@code expectedPersistenceRevision}. The database trigger owns both
      * {@code version} increment and {@code last_updated_at}.
      *
      * @return UPDATED when one row was changed; STALE_OR_MISSING when no row matched
