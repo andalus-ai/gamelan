@@ -91,7 +91,7 @@ class WorkflowRunEntityMapperTest {
 
         WorkflowRunEntity entity = WorkflowRunEntityMapper.toEntity(run);
         assertEquals(run.getVersion(), entity.getEventSequence());
-        assertEquals(run.getPersistenceRevision(), entity.getVersion());
+        assertEquals(run.getPersistenceRevision(), entity.getPersistenceRevision());
 
         entity.setVersion(7L);
         entity.setEventSequence(3L);
