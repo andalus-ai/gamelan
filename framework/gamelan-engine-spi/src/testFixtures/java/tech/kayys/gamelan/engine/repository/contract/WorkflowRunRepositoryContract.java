@@ -53,10 +53,16 @@ public interface WorkflowRunRepositoryContract {
 
     WorkflowRunRepository newWorkflowRunRepository(WorkflowDefinition definition);
 
+    /** Register a definition in backends that persist definitions separately from runs. */
+    default void prepareWorkflowDefinition(WorkflowDefinition definition) {
+        // In-memory and file-backed implementations may not need a separate definition store.
+    }
+
     @Test
     default void workflowRunRepositoryContract_persistsFindsSnapshotsQueriesAndCountsRuns() {
         WorkflowDefinition definition = workflowDefinition("contract-run-repository-main", CONTRACT_TENANT);
         WorkflowRunRepository repository = newWorkflowRunRepository(definition);
+        prepareWorkflowDefinition(definition);
 
         WorkflowRun running = WorkflowRun.create(CONTRACT_TENANT, definition, Map.of("input", "value"));
         running.start();
@@ -92,6 +98,7 @@ public interface WorkflowRunRepositoryContract {
     default void workflowRunRepositoryContract_appliesSurgicalContextAndNodeUpdates() {
         WorkflowDefinition definition = workflowDefinition("contract-run-repository-surgical", CONTRACT_TENANT);
         WorkflowRunRepository repository = newWorkflowRunRepository(definition);
+        prepareWorkflowDefinition(definition);
         WorkflowRun run = WorkflowRun.create(CONTRACT_TENANT, definition, Map.of("initial", "value"));
         run.start();
         repository.persist(run).await().indefinitely();
@@ -123,6 +130,7 @@ public interface WorkflowRunRepositoryContract {
     default void workflowRunRepositoryContract_validatesExecutionTokensWithExpiryAndTenantScope() {
         WorkflowDefinition definition = workflowDefinition("contract-run-repository-tokens", CONTRACT_TENANT);
         WorkflowRunRepository repository = newWorkflowRunRepository(definition);
+        prepareWorkflowDefinition(definition);
         WorkflowRunId runId = WorkflowRunId.of("contract-token-run");
 
         ExecutionToken expiredToken = new ExecutionToken("contract-expired-token", runId, CONTRACT_NODE, 1,
@@ -174,6 +182,7 @@ public interface WorkflowRunRepositoryContract {
     default void workflowRunRepositoryContract_validatesCallbacksWithExpiryRunAndTenantScope() {
         WorkflowDefinition definition = workflowDefinition("contract-run-repository-callbacks", CONTRACT_TENANT);
         WorkflowRunRepository repository = newWorkflowRunRepository(definition);
+        prepareWorkflowDefinition(definition);
         WorkflowRunId runId = WorkflowRunId.of("contract-callback-run");
 
         CallbackRegistration expiredCallback = callback("contract-expired-callback", runId, -1);
@@ -214,6 +223,7 @@ public interface WorkflowRunRepositoryContract {
     default void workflowRunRepositoryContract_withLockRejectsMissingRuns() {
         WorkflowDefinition definition = workflowDefinition("contract-run-repository-lock", CONTRACT_TENANT);
         WorkflowRunRepository repository = newWorkflowRunRepository(definition);
+        prepareWorkflowDefinition(definition);
 
         assertThrows(NoSuchElementException.class, () -> repository
                 .withLock(WorkflowRunId.of("contract-missing-run"), run -> Uni.createFrom().item(run))
@@ -232,6 +242,9 @@ public interface WorkflowRunRepositoryContract {
         WorkflowDefinition otherDefinition = workflowDefinition("contract-due-waits-other", OTHER_TENANT);
         WorkflowDefinition thirdDefinition = workflowDefinition("contract-due-waits-third", thirdTenant);
         WorkflowRunRepository repository = newWorkflowRunRepository(tenantDefinition);
+        prepareWorkflowDefinition(tenantDefinition);
+        prepareWorkflowDefinition(otherDefinition);
+        prepareWorkflowDefinition(thirdDefinition);
 
         WorkflowRun tenantDue = waitingRun(CONTRACT_TENANT, tenantDefinition, dueDeadline);
         WorkflowRun otherTenantDue = waitingRun(OTHER_TENANT, otherDefinition, dueDeadline);
