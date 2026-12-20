@@ -1,6 +1,6 @@
 # Gamelan roadmap
 
-> Status: implementation roadmap, reconciled 2026-12-19 against the current `main` source/build files and recent merged changes. Historical phase notes retain their original evidence labels and dates; re-verify them before treating them as current. A source-level implementation note is not a passing test or production qualification.
+> Status: implementation roadmap, reconciled 2026-12-20 against the current `main` source/build files and in-progress pull requests. Historical phase notes retain their original evidence labels and dates; re-verify them before treating them as current. A source-level implementation note is not a passing test or production qualification.
 
 This roadmap says what Gamelan should provide so the same engine and workflow semantics serve three
 kinds of consumer, as [runtime-modes.md](architecture/runtime-modes.md) already requires:
@@ -28,6 +28,12 @@ This snapshot reconciles the older phase notes with the implementation visible o
 - **Recent RPC correctness:** task-result reporting retains task ownership after failed result reports; cursor page-size validation has been added across SDK/transports. The open PR #380 adds cursor-query repository conformance tests; it is not merged and must not be described as part of `main`.
 - **Standalone/distributed:** both runtime modules and optional protocol/infrastructure integrations exist. Their compile status does not prove operational readiness, crash consistency or production qualification.
 
+## Workflow persistence correctness — active work
+
+- **In progress:** separate the committed event watermark from the workflow snapshot optimistic-lock revision. The staged branch `feat/workflow-event-sequence-persistence-revision` preserves `WorkflowRun.getVersion()` as the event-count compatibility accessor, adds a separate aggregate persistence revision, maps `workflow_runs.version` to JPA `@Version`, and adds `workflow_runs.event_sequence` through V15 in both distributed and standalone migration trees.
+- The normal repository update flushes the merged entity before recording the returned persistence revision. The raw-SQL node-failure coordinator compares the persistence revision and updates the event watermark in the same transaction as events, operation ledger, and wake-up intent.
+- A PostgreSQL multi-event integration test is staged to assert that two committed events advance `event_sequence` by two while one snapshot row update advances `version` by one.
+- **Not yet proven:** full CI, migration upgrade/backfill on populated databases, partial-commit persistence round trip, multi-connection rollback/replay under the separated counters, and lost-wakeup retry recovery. Keep the public idempotent failure API internal until these gates pass.
 ## Where Gamelan stands today
 
 - **[read]** The model is right: `framework/` (plain Java by intent), `runtime/` (Quarkus hosting and
