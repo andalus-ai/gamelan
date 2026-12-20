@@ -11,8 +11,12 @@ import org.slf4j.LoggerFactory;
 
 import io.smallrye.mutiny.Uni;
 import tech.kayys.gamelan.core.engine.WorkflowEngine;
+import tech.kayys.gamelan.core.binding.DefaultWorkflowBindingResolver;
 import tech.kayys.gamelan.core.node.DefaultNodeExecutionContext;
 import tech.kayys.gamelan.engine.context.EngineContext;
+import tech.kayys.gamelan.engine.binding.WorkflowBinding;
+import tech.kayys.gamelan.engine.binding.WorkflowBindingContext;
+import tech.kayys.gamelan.engine.binding.WorkflowBindingResolver;
 import tech.kayys.gamelan.engine.context.RequestContextSnapshot;
 import tech.kayys.gamelan.engine.context.WorkflowContext;
 import tech.kayys.gamelan.engine.error.ErrorCode;
@@ -29,6 +33,8 @@ import tech.kayys.gamelan.engine.node.NodeResult;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRepository;
 import tech.kayys.gamelan.engine.run.RunStatus;
 import tech.kayys.gamelan.engine.tenant.TenantId;
+import tech.kayys.gamelan.engine.workflow.DataBinding;
+import tech.kayys.gamelan.engine.workflow.WorkflowDefinition;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinitionId;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinitionService;
 import tech.kayys.gamelan.engine.workflow.WorkflowRun;
@@ -56,6 +62,7 @@ public class WorkflowOrchestrator {
         private final WorkflowDefinitionService definitionService;
         private final WorkflowRunManager runManager;
         private final CompensationService compensationService;
+        private final WorkflowBindingResolver bindingResolver;
 
         /**
          * Creates a portable orchestration driver from explicit runtime ports.
@@ -69,12 +76,29 @@ public class WorkflowOrchestrator {
                         WorkflowDefinitionService definitionService,
                         WorkflowRunManager runManager,
                         CompensationService compensationService) {
+                this(workflowEngine, engineContext, runRepository, definitionService, runManager,
+                                compensationService, new DefaultWorkflowBindingResolver());
+        }
+
+        /**
+         * Creates an orchestrator with an explicitly supplied binding strategy.
+         * The six-argument constructor remains the portable compatibility path.
+         */
+        public WorkflowOrchestrator(
+                        WorkflowEngine workflowEngine,
+                        EngineContext engineContext,
+                        WorkflowRunRepository runRepository,
+                        WorkflowDefinitionService definitionService,
+                        WorkflowRunManager runManager,
+                        CompensationService compensationService,
+                        WorkflowBindingResolver bindingResolver) {
                 this.workflowEngine = Objects.requireNonNull(workflowEngine, "workflowEngine");
                 this.engineContext = Objects.requireNonNull(engineContext, "engineContext");
                 this.runRepository = Objects.requireNonNull(runRepository, "runRepository");
                 this.definitionService = Objects.requireNonNull(definitionService, "definitionService");
                 this.runManager = Objects.requireNonNull(runManager, "runManager");
                 this.compensationService = Objects.requireNonNull(compensationService, "compensationService");
+                this.bindingResolver = Objects.requireNonNull(bindingResolver, "bindingResolver");
         }
 
         /**
@@ -173,6 +197,7 @@ public class WorkflowOrchestrator {
                                                                                 .transformToUniAndMerge(
                                                                                                 item -> executeNodeForRun(
                                                                                                                 run,
+                                                                                                                definition,
                                                                                                                 item.def))
                                                                                 .collect().asList()
                                                                                 .replaceWithVoid();
@@ -219,7 +244,10 @@ public class WorkflowOrchestrator {
         /**
          * Execute a single node for a workflow run
          */
-        private Uni<Void> executeNodeForRun(WorkflowRun run, NodeDefinition nodeDef) {
+        private Uni<Void> executeNodeForRun(
+                        WorkflowRun run,
+                        WorkflowDefinition definition,
+                        NodeDefinition nodeDef) {
                 if (nodeDef == null) {
                         return Uni.createFrom().voidItem();
                 }
@@ -253,7 +281,7 @@ public class WorkflowOrchestrator {
                                         NodeExecution activeExec = activeRun.getNodeExecution(nodeId);
 
                                         // Prepare node inputs from workflow context
-                                        Map<String, Object> nodeInputs = prepareNodeInputs(activeRun, nodeDef);
+                                        Map<String, Object> nodeInputs = prepareNodeInputs(activeRun, definition, nodeDef);
 
                                         // Create NodeContext
                                         NodeContext nodeContext = new NodeContext(
@@ -293,26 +321,58 @@ public class WorkflowOrchestrator {
         /**
          * Prepare node inputs from workflow context
          */
-        private Map<String, Object> prepareNodeInputs(WorkflowRun run, NodeDefinition nodeDef) {
-                Map<String, Object> inputs = new java.util.HashMap<>();
+        private Map<String, Object> prepareNodeInputs(
+                        WorkflowRun run,
+                        WorkflowDefinition definition,
+                        NodeDefinition nodeDef) {
+                Map<String, Object> inputs = new java.util.LinkedHashMap<>();
 
-                // Get inputs from workflow context based on node dependencies
+                // Seed declared defaults before applying runtime values.
+                nodeDef.inputs().forEach(input -> {
+                        if (input.defaultValue() != null) {
+                                inputs.put(input.name(), input.defaultValue());
+                        }
+                });
+
+                // Preserve legacy dependency-prefixed variables for existing definitions.
                 nodeDef.dependsOn().forEach(depId -> {
                         String prefix = depId.value() + ".";
                         run.getContext().getVariables().forEach((key, value) -> {
                                 if (key.startsWith(prefix)) {
-                                        String inputKey = key.substring(prefix.length());
-                                        inputs.put(inputKey, value);
+                                        inputs.put(key.substring(prefix.length()), value);
                                 }
                         });
                 });
 
-                // Add workflow-level inputs
+                // Preserve legacy flat workflow-variable input behavior.
                 run.getContext().getVariables().forEach((key, value) -> {
                         if (!key.contains(".")) {
                                 inputs.put(key, value);
                         }
                 });
+
+                Map<String, Map<String, Object>> nodeOutputs = new java.util.LinkedHashMap<>();
+                run.getAllNodeExecutions().forEach((sourceNodeId, execution) ->
+                                nodeOutputs.put(sourceNodeId.value(), execution.getOutput()));
+
+                Map<String, Object> variables = run.getContext().getVariables();
+                WorkflowBindingContext bindingContext = new WorkflowBindingContext(
+                                variables,
+                                variables,
+                                nodeOutputs,
+                                run.getContext().getMetadata());
+
+                // Explicit typed port bindings take precedence over legacy name-based inputs.
+                for (DataBinding binding : definition.bindings()) {
+                        if (!binding.targetNodeId().equals(nodeDef.id())) {
+                                continue;
+                        }
+                        Object value = bindingResolver.resolve(
+                                        WorkflowBinding.nodeOutput(
+                                                        binding.sourceNodeId().value() + "." + binding.sourcePort()),
+                                        bindingContext);
+                        inputs.put(binding.targetPort(), value);
+                }
 
                 return inputs;
         }
