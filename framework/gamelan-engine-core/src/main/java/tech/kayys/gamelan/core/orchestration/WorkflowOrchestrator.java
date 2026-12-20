@@ -321,7 +321,7 @@ public class WorkflowOrchestrator {
         /**
          * Prepare node inputs from workflow context
          */
-        private Map<String, Object> prepareNodeInputs(
+        Map<String, Object> prepareNodeInputs(
                         WorkflowRun run,
                         WorkflowDefinition definition,
                         NodeDefinition nodeDef) {
