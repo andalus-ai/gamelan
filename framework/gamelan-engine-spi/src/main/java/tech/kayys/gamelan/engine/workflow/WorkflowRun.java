@@ -100,7 +100,7 @@ public class WorkflowRun {
 
     // ==================== EVENT SOURCING ====================
     private final List<ExecutionEvent> uncommittedEvents;
-    private long version; // Committed event sequence watermark; historic accessor retained
+    private long eventSequence; // Committed event sequence watermark
     private long persistenceRevision; // Materialized snapshot optimistic-lock revision
 
     // ==================== CONSTRUCTOR ====================
@@ -131,7 +131,7 @@ public class WorkflowRun {
 
         this.pendingSignals = new HashMap<>();
         this.uncommittedEvents = new ArrayList<>();
-        this.version = 0;
+        this.eventSequence = 0;
         this.persistenceRevision = 0;
 
     }
@@ -201,7 +201,7 @@ public class WorkflowRun {
                 snapshot.pendingSignals() != null ? snapshot.pendingSignals() : Map.of());
         this.compensationState = snapshot.compensationState();
         this.uncommittedEvents = new ArrayList<>();
-        this.version = Math.max(0, snapshot.version());
+        this.eventSequence = Math.max(0, snapshot.version());
         this.persistenceRevision = Math.max(0, snapshot.persistenceRevision());
     }
 
@@ -278,7 +278,7 @@ public class WorkflowRun {
         WorkflowRun run = new WorkflowRun(id, tenantId, definition, creationEvent.inputs());
 
         safeEvents.forEach(run::apply);
-        run.version = safeEvents.size();
+        run.eventSequence = safeEvents.size();
 
         return run;
     }
@@ -1412,7 +1412,7 @@ public class WorkflowRun {
     }
 
     public void markEventsAsCommitted() {
-        version += uncommittedEvents.size();
+        eventSequence += uncommittedEvents.size();
         uncommittedEvents.clear();
     }
 
@@ -1427,7 +1427,7 @@ public class WorkflowRun {
                 committed++;
             }
         }
-        version += committed;
+        eventSequence += committed;
     }
 
     // ==================== GETTERS ====================
@@ -1473,7 +1473,11 @@ public class WorkflowRun {
      * source compatibility; persistence adapters must use getPersistenceRevision().
      */
     public long getVersion() {
-        return version;
+        return eventSequence;
+    }
+
+    public long getEventSequence() {
+        return eventSequence;
     }
 
     public long getPersistenceRevision() {
@@ -1535,7 +1539,7 @@ public class WorkflowRun {
                 createdAt,
                 startedAt,
                 completedAt,
-                version,
+                eventSequence,
                 persistenceRevision);
     }
 }
