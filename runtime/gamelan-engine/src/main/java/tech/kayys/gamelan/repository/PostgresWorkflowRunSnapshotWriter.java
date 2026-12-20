@@ -56,7 +56,7 @@ class PostgresWorkflowRunSnapshotWriter {
     Uni<SnapshotWriteResult> update(
             SqlClient client,
             WorkflowRunEntity snapshot,
-            long expectedVersion) {
+            long expectedPersistenceRevision) {
         Objects.requireNonNull(client, "client");
         Objects.requireNonNull(snapshot, "snapshot");
         if (snapshot.getRunId() == null || snapshot.getRunId().isBlank()
@@ -67,7 +67,7 @@ class PostgresWorkflowRunSnapshotWriter {
         if (snapshot.getStatus() == null) {
             return Uni.createFrom().failure(new IllegalArgumentException("Workflow run status is required"));
         }
-        if (expectedVersion < 0) {
+        if (expectedPersistenceRevision < 0) {
             return Uni.createFrom().failure(new IllegalArgumentException("Expected version must not be negative"));
         }
 
@@ -75,7 +75,7 @@ class PostgresWorkflowRunSnapshotWriter {
             Tuple parameters = Tuple.tuple()
                     .addValue(snapshot.getRunId())
                     .addValue(snapshot.getTenantId())
-                    .addValue(expectedVersion)
+                    .addValue(expectedPersistenceRevision)
                     .addValue(snapshot.getStatus().name())
                     .addValue(writeJson(snapshot.getContextVariables()))
                     .addValue(writeJson(snapshot.getNodeExecutions()))
