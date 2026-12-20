@@ -157,6 +157,16 @@ public class WorkflowRunEntity {
         this.version = version;
     }
 
+    /** Explicit alias for the database optimistic-lock revision. */
+    public Long getPersistenceRevision() {
+        return version;
+    }
+
+    /** Explicit alias for the database optimistic-lock revision. */
+    public void setPersistenceRevision(Long persistenceRevision) {
+        this.version = persistenceRevision;
+    }
+
     public long getEventSequence() {
         return eventSequence;
     }
