@@ -221,12 +221,14 @@ The first implementation slice adds the portable types in
 
 The portable SPI is now wired through `AuthenticatedExecutorIdentity` and both engine and distributed `ExecutorServiceImpl` implementations. Workload mode is selected with `gamelan.executor-ownership.mode=workload`; the default remains `strict`. The distributed runtime provides `PostgresExecutorOwnershipRepository`, selected with `gamelan.executor-ownership.store=postgres`, and Flyway migration V14 creates the ownership and event tables.
 
-The shared resolver is called for registration, unregister, heartbeat, task streaming, ACK, result reporting and bidirectional stream messages. The service tests found cover strict executor-scoped behavior; workload-mode service conformance tests for both implementations and dedicated PostgreSQL repository concurrency/transaction tests remain outstanding. Do not enable workload mode broadly until those tests pass.
+The shared resolver is called for registration, unregister, heartbeat, task streaming, ACK, result reporting and bidirectional stream messages. Phase 3B added focused cross-executor rejection tests to both service implementations. Phase 3C adds a Testcontainers-backed PostgreSQL repository suite for concurrent same-owner and competing-owner claims, owner/type conflict privacy, revocation, concurrent revocation, audit counts and permanent tombstones.
+
+**Verification status:** the Phase 3C integration tests are committed but have not yet been executed. They do not prove process restart recovery, registry-failure recovery, real gRPC authentication/interceptor behavior, or multi-process/multi-replica behavior. Keep workload mode disabled until CI and the remaining RPC/failure-injection matrix pass.
 
 ## Rollout
 
-1. Add PostgreSQL repository integration tests for competing claims, idempotent retries, revocation, event transaction rollback and fail-closed storage errors.
-2. Add workload-mode RPC conformance tests for both engine and distributed service implementations, covering every RPC and streaming path.
+1. **[implemented, CI pending]** Add PostgreSQL repository integration tests for competing claims, idempotent retries, revocation, concurrent transitions and audit event counts. Add transaction rollback and fail-closed storage tests in the next persistence slice.
+2. Add workload-mode RPC conformance tests for both engine and distributed service implementations, covering every RPC and streaming path with authenticated principals and the real ownership repository.
 3. Add failure-injection tests for a successful ownership claim followed by executor-registry failure, then verify same-owner retry and cleanup behavior.
 4. Update Wayang to obtain one short-lived release workload token and register dynamic executor IDs under that identity.
 5. Update the remote-release E2E to exercise positive and negative workload-identity cases.
@@ -306,11 +308,12 @@ accessing registry, broker, or workflow state:
 Focused service tests now cover strict-mode compatibility and rejection of
 cross-executor selectors/message identities in both implementations.
 
-**Status:** service wiring and focused unit-test updates are committed on the
-Phase 3B branch. Maven/Gradle builds, gRPC integration tests, and PostgreSQL
-concurrency tests have not yet been run. Distributed configuration remains
-`gamelan.executor-ownership.mode=strict`; workload mode must remain disabled
-until both runtime profiles pass the complete security and integration suite.
+**Status:** Phase 3B is merged. Phase 3C's dedicated PostgreSQL Testcontainers
+suite is now added in PR #396; its CI run is queued, not yet passed. Maven/Gradle
+builds and real gRPC workload-mode integration tests remain unverified.
+Distributed configuration remains `gamelan.executor-ownership.mode=strict`;
+workload mode must remain disabled until the complete security and integration
+suite passes.
 
 
 ## Source conformance note
