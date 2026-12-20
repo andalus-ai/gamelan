@@ -154,7 +154,7 @@ public class PluginManager implements PluginHost {
                 loadedPlugin.setState(PluginRegistry.PluginState.INITIALIZED);
                 registry.register(loadedPlugin);
 
-                return null;
+                return (Void) null;
             } catch (PluginException e) {
                 LOG.error("Failed to initialize registered plugin", e);
                 throw new RuntimeException("Failed to initialize registered plugin: " + e.getMessage(), e);
@@ -181,7 +181,7 @@ public class PluginManager implements PluginHost {
                 loaded.getPlugin().start();
                 loaded.setState(PluginRegistry.PluginState.STARTED);
                 LOG.info("Plugin started: {}", pluginId);
-                return null;
+                return (Void) null;
             } catch (PluginException e) {
                 LOG.error("Failed to start plugin: {}", pluginId, e);
                 throw new RuntimeException("Failed to start plugin: " + e.getMessage(), e);
@@ -205,7 +205,7 @@ public class PluginManager implements PluginHost {
                 loaded.getPlugin().stop();
                 loaded.setState(PluginRegistry.PluginState.STOPPED);
                 LOG.info("Plugin stopped: {}", pluginId);
-                return null;
+                return (Void) null;
             } catch (PluginException e) {
                 LOG.error("Failed to stop plugin: {}", pluginId, e);
                 throw new RuntimeException("Failed to stop plugin: " + e.getMessage(), e);
@@ -224,7 +224,7 @@ public class PluginManager implements PluginHost {
                     PluginClassLoader classLoader = classLoaders.remove(pluginId);
                     closeClassLoader(classLoader, "plugin " + pluginId);
                     LOG.info("Plugin unloaded: {}", pluginId);
-                    return null;
+                    return (Void) null;
                 }).runSubscriptionOn(Infrastructure.getDefaultWorkerPool()));
     }
 
