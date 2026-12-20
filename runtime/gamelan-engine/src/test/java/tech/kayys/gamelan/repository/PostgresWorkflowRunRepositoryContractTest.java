@@ -2,6 +2,10 @@ package tech.kayys.gamelan.repository;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+
 import jakarta.inject.Inject;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -15,6 +19,12 @@ import tech.kayys.gamelan.engine.repository.WorkflowRunRepository;
 import tech.kayys.gamelan.engine.repository.contract.WorkflowRunRepositoryContract;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinition;
 import tech.kayys.gamelan.engine.workflow.WorkflowRun;
+import tech.kayys.gamelan.engine.node.NodeDefinition;
+import tech.kayys.gamelan.engine.node.NodeType;
+import tech.kayys.gamelan.engine.run.RetryPolicy;
+import tech.kayys.gamelan.engine.saga.CompensationPolicy;
+import tech.kayys.gamelan.engine.workflow.WorkflowDefinitionId;
+import tech.kayys.gamelan.engine.workflow.WorkflowMode;
 
 @QuarkusTest
 @QuarkusTestResource(PostgresWorkflowRunRepositoryTestResource.class)
@@ -42,8 +52,7 @@ class PostgresWorkflowRunRepositoryContractTest implements WorkflowRunRepository
 
     @Test
     void updateAdvancesPersistenceRevisionOnceWithoutOverwritingEventSequence() {
-        WorkflowDefinition definition = WorkflowRunRepositoryContract.workflowDefinition(
-                "contract-run-version-separation", WorkflowRunRepositoryContract.CONTRACT_TENANT);
+        WorkflowDefinition definition = versionSeparationDefinition();
         prepareWorkflowDefinition(definition);
         WorkflowRun run = WorkflowRun.create(
                 WorkflowRunRepositoryContract.CONTRACT_TENANT, definition, java.util.Map.of());
@@ -65,6 +74,33 @@ class PostgresWorkflowRunRepositoryContractTest implements WorkflowRunRepository
                 WorkflowRunRepositoryContract.CONTRACT_TENANT).await().indefinitely();
         assertEquals(committedEventSequence, restored.getEventSequence());
         assertEquals(initialPersistenceRevision + 1, restored.getPersistenceRevision());
+    }
+
+    private WorkflowDefinition versionSeparationDefinition() {
+        NodeDefinition node = new NodeDefinition(
+                WorkflowRunRepositoryContract.CONTRACT_NODE,
+                "contract node",
+                NodeType.TASK,
+                "local",
+                Map.of(),
+                List.of(),
+                List.of(),
+                RetryPolicy.none(),
+                Duration.ZERO,
+                false);
+        return new WorkflowDefinition(
+                WorkflowDefinitionId.of("contract-run-version-separation"),
+                WorkflowRunRepositoryContract.CONTRACT_TENANT,
+                "contract-run-version-separation",
+                "1.0.0",
+                null,
+                WorkflowMode.FLOW,
+                List.of(node),
+                Map.of(),
+                Map.of(),
+                null,
+                RetryPolicy.none(),
+                CompensationPolicy.disabled());
     }
 
     @Override
