@@ -47,7 +47,7 @@ final class WorkflowRunEntityMapper {
         entity.setCompletedAt(snapshot.completedAt());
         entity.setLastUpdatedAt(Instant.now());
         entity.setVersion(snapshot.persistenceRevision());
-        entity.setEventSequence(snapshot.version());
+        entity.setEventSequence(snapshot.eventSequence());
         return entity;
     }
 
