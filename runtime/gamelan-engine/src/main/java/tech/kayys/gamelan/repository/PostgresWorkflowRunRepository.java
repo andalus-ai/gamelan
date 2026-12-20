@@ -85,7 +85,7 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
                 // Panache persist acts as persist.
                 // For update, we usually fetch and update or use merge.
                 return Panache.withTransaction(() -> getSession().flatMap(session -> session.merge(entity)
-                                .call(session::flush)
+                                .call(merged -> session.flush())
                                 .invoke(merged -> {
                                         if (merged.getPersistenceRevision() == null) {
                                                 throw new IllegalStateException(
