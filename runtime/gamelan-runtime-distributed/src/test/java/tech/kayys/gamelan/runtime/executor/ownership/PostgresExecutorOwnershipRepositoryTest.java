@@ -4,22 +4,20 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Set;
 
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 
+import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.common.QuarkusTestResource;
+import io.vertx.mutiny.sqlclient.Pool;
+import jakarta.inject.Inject;
 import io.smallrye.mutiny.Uni;
-import io.vertx.mutiny.core.Vertx;
-import io.vertx.mutiny.pgclient.PgConnectOptions;
-import io.vertx.mutiny.pgclient.PgPool;
-import io.vertx.mutiny.sqlclient.PoolOptions;
 import tech.kayys.gamelan.engine.executor.ownership.ExecutorOwnership;
 import tech.kayys.gamelan.engine.executor.ownership.ExecutorWorkloadIdentity;
 import tech.kayys.gamelan.engine.executor.ownership.OwnershipClaimResult;
@@ -154,7 +152,8 @@ class PostgresExecutorOwnershipRepositoryTest {
                 .asTuple()
                 .await().indefinitely();
 
-        assertEquals(1L, List.of(pair.getItem1(), pair.getItem2()).stream().filter(Boolean::booleanValue).count());
+        assertEquals(1L, List.of(pair.getItem1(), pair.getItem2()).stream()
+                .filter(Boolean::booleanValue).count());
         assertEquals(1L, count("SELECT COUNT(*) FROM executor_ownership_events WHERE event_type = 'REVOKED'"));
         assertEquals(ExecutorOwnership.Status.REVOKED,
                 repository.findByExecutorId(EXECUTOR_ID).await().indefinitely().orElseThrow().status());
