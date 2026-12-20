@@ -522,19 +522,14 @@ mode disabled until those checks pass.
 - Keep `gamelan.executor-ownership.mode=strict`; workload mode remains disabled pending CI, runtime RPC conformance, and failure-injection verification.
 ## AB2.16b — Failure-transition version semantics gate
 
-The source audit in [workflow-run-version-semantics-audit.md](architecture/workflow-run-version-semantics-audit.md)
-found that the current `WorkflowRun.version` represents committed event count, while
-`workflow_runs.version` is also used as the JPA/PostgreSQL optimistic-lock revision.
-The domain tests explicitly preserve event-count advancement; the PostgreSQL trigger
-advances the row revision once per snapshot update. These values diverge for multi-event
-commits, and the current mapper/coordinator conflate them.
+**Implementation in progress on PR #412** (`feat/workflow-event-sequence-persistence-revision`):
 
-**Status:** audit finding documented; no source/schema/API change in this checkpoint.
-Do not expose the public idempotent node-failure API yet.
+- The aggregate retains event-count semantics through the compatibility `getVersion()` accessor and exposes an explicit event-sequence watermark.
+- Persistence revision is carried separately and remains the JPA `@Version` / PostgreSQL compare-and-set value.
+- V15 adds and backfills `workflow_runs.event_sequence` in both standalone and distributed migration trees.
+- The standard repository path, snapshot writer, and internal failure coordinator now map and persist the two counters separately.
+- The coordinator records both values in the terminal idempotency outcome.
 
-**Next implementation:** introduce separate event-sequence and persistence-revision
-values across the aggregate, JPA entity/mapper, standard repository update path, raw-SQL
-snapshot writer, and failure coordinator. Backfill the event watermark from event history
-in both standalone and distributed migrations. Add multi-event, partial-commit, stale
-writer, rollback, duplicate, concurrency, tenant-isolation, and retry-recovery tests.
-See [workflow-run-version-semantics-audit.md](architecture/workflow-run-version-semantics-audit.md).
+**Not yet proven:** full CI, clean-install and populated-database migration behavior, partial-commit persistence round trips, rollback/replay/concurrency under the separated counters, and retry recovery after wake-up acknowledgement or loss.
+
+Keep the public idempotent failure API internal until these gates pass. See [workflow-run-version-semantics-audit.md](architecture/workflow-run-version-semantics-audit.md) for the detailed contract and remaining acceptance criteria.
