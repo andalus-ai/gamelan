@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.time.Instant;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
@@ -28,6 +29,8 @@ import tech.kayys.gamelan.engine.workflow.WorkflowDefinition;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinitionId;
 import tech.kayys.gamelan.engine.workflow.WorkflowMode;
 import tech.kayys.gamelan.engine.workflow.WorkflowRun;
+import tech.kayys.gamelan.engine.workflow.WorkflowRunId;
+import tech.kayys.gamelan.engine.workflow.WorkflowRunSnapshot;
 
 /** Shared conformance tests for tenant-scoped, keyset-based workflow-run queries. */
 public interface WorkflowRunCursorQueryContract {
@@ -51,21 +54,19 @@ public interface WorkflowRunCursorQueryContract {
         WorkflowDefinition definition = cursorQueryDefinition();
         WorkflowRunRepository repository = newWorkflowRunRepository(definition);
 
-        WorkflowRun first = runningRun(definition, CURSOR_QUERY_TENANT);
-        WorkflowRun second = runningRun(definition, CURSOR_QUERY_TENANT);
-        WorkflowRun third = runningRun(definition, CURSOR_QUERY_TENANT);
+        Instant sharedCreatedAt = Instant.parse("2026-01-02T03:04:05.123456Z");
+        WorkflowRun first = runningRun(definition, CURSOR_QUERY_TENANT, "cursor-run-a", sharedCreatedAt);
+        WorkflowRun second = runningRun(definition, CURSOR_QUERY_TENANT, "cursor-run-b", sharedCreatedAt);
+        WorkflowRun third = runningRun(definition, CURSOR_QUERY_TENANT, "cursor-run-c", sharedCreatedAt);
         WorkflowRun notRunning = WorkflowRun.create(CURSOR_QUERY_TENANT, definition, Map.of());
-        WorkflowRun foreignTenant = runningRun(definition, CURSOR_QUERY_OTHER_TENANT);
 
         repository.persist(first).await().indefinitely();
         repository.persist(second).await().indefinitely();
         repository.persist(third).await().indefinitely();
         repository.persist(notRunning).await().indefinitely();
-        repository.persist(foreignTenant).await().indefinitely();
 
         List<WorkflowRun> expected = List.of(first, second, third).stream()
-                .sorted(Comparator.comparing(WorkflowRun::getCreatedAt).reversed()
-                        .thenComparing(run -> run.getId().value(), Comparator.reverseOrder()))
+                .sorted(Comparator.comparing(run -> run.getId().value(), Comparator.reverseOrder()))
                 .toList();
 
         List<WorkflowRun> actual = new ArrayList<>();
@@ -96,12 +97,35 @@ public interface WorkflowRunCursorQueryContract {
                 "cursor traversal must remain tenant-scoped");
         assertTrue(actual.stream().allMatch(run -> RunStatus.RUNNING == run.getStatus()),
                 "status filtering must be applied on every page");
-        assertEquals(3, actual.size(), "runs outside the tenant or status filter must be excluded");
+        assertEquals(3, actual.size(), "runs outside the status filter must be excluded");
+
+        WorkflowRunQueryPage otherTenantPage = repository.query(
+                CURSOR_QUERY_OTHER_TENANT, definition.id(), RunStatus.RUNNING, null, 1)
+                .await().indefinitely();
+        assertTrue(otherTenantPage.runs().isEmpty(), "a different tenant must not see this tenant's runs");
     }
 
-    private static WorkflowRun runningRun(WorkflowDefinition definition, TenantId tenantId) {
-        WorkflowRun run = WorkflowRun.create(tenantId, definition, Map.of());
-        run.start();
-        return run;
+    private static WorkflowRun runningRun(
+            WorkflowDefinition definition,
+            TenantId tenantId,
+            String runId,
+            Instant createdAt) {
+        WorkflowRunSnapshot snapshot = new WorkflowRunSnapshot(
+                WorkflowRunId.of(runId),
+                tenantId,
+                definition.id(),
+                definition.version(),
+                RunStatus.RUNNING,
+                Map.of(),
+                Map.of(),
+                List.of(),
+                null,
+                Map.of(),
+                null,
+                createdAt,
+                createdAt,
+                null,
+                0);
+        return WorkflowRun.restore(snapshot, definition);
     }
 }

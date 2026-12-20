@@ -71,7 +71,7 @@ public record CompiledWorkflowDefinition(
 
         List<NodeDefinition> nodes = definition.nodes() != null ? definition.nodes() : List.of();
         Map<NodeId, NodeDefinition> nodesById = indexNodes(nodes);
-        Map<NodeId, List<NodeId>> dependenciesByNode = dependenciesByNode(nodes);
+        Map<NodeId, List<NodeId>> dependenciesByNode = dependenciesByNode(nodes, definition.bindings());
         Map<NodeId, List<NodeId>> dependentsByNode = dependentsByNode(nodesById, dependenciesByNode);
         List<NodeDefinition> orderedNodes = definition.mode() == WorkflowMode.DAG
                 ? dagOrderOrOriginal(nodes, dependenciesByNode, dependentsByNode)
@@ -85,7 +85,7 @@ public record CompiledWorkflowDefinition(
                 nodesById,
                 dependenciesByNode,
                 dependentsByNode,
-                startNodeIds(nodes));
+                startNodeIds(dependenciesByNode));
     }
 
     public Optional<NodeDefinition> node(NodeId nodeId) {
@@ -110,14 +110,24 @@ public record CompiledWorkflowDefinition(
         return index;
     }
 
-    private static Map<NodeId, List<NodeId>> dependenciesByNode(List<NodeDefinition> nodes) {
+    private static Map<NodeId, List<NodeId>> dependenciesByNode(
+            List<NodeDefinition> nodes,
+            List<tech.kayys.gamelan.engine.workflow.DataBinding> bindings) {
         Map<NodeId, List<NodeId>> dependencies = new LinkedHashMap<>();
         for (NodeDefinition node : nodes) {
             if (node != null && node.id() != null) {
-                dependencies.putIfAbsent(node.id(), dependenciesOf(node));
+                dependencies.putIfAbsent(node.id(), new ArrayList<>(dependenciesOf(node)));
             }
         }
-        return dependencies;
+        for (var binding : bindings) {
+            List<NodeId> prerequisites = dependencies.get(binding.targetNodeId());
+            if (prerequisites != null && !prerequisites.contains(binding.sourceNodeId())) {
+                prerequisites.add(binding.sourceNodeId());
+            }
+        }
+        Map<NodeId, List<NodeId>> immutable = new LinkedHashMap<>();
+        dependencies.forEach((nodeId, prerequisites) -> immutable.put(nodeId, List.copyOf(prerequisites)));
+        return immutable;
     }
 
     private static Map<NodeId, List<NodeId>> dependentsByNode(
@@ -175,10 +185,10 @@ public record CompiledWorkflowDefinition(
                 .toList();
     }
 
-    private static List<NodeId> startNodeIds(List<NodeDefinition> nodes) {
-        return nodes.stream()
-                .filter(node -> node != null && dependenciesOf(node).isEmpty())
-                .map(NodeDefinition::id)
+    private static List<NodeId> startNodeIds(Map<NodeId, List<NodeId>> dependenciesByNode) {
+        return dependenciesByNode.entrySet().stream()
+                .filter(entry -> entry.getValue().isEmpty())
+                .map(Map.Entry::getKey)
                 .toList();
     }
 

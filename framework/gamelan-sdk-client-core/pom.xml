@@ -39,7 +39,7 @@
             <artifactId>slf4j-api</artifactId>
         </dependency>
 
-        <!-- Test infrastructure is module-local and never leaks into the published SDK API. -->
+        <!-- Keep test tooling local to this module; it is not part of the published SDK API. -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
