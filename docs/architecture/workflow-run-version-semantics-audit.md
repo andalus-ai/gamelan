@@ -1,0 +1,86 @@
+# Workflow-run event sequence and persistence revision audit
+
+**Status:** source-level correctness finding; implementation intentionally deferred until the version contract is separated.
+
+## Executive finding
+
+Gamelan currently uses one value, `WorkflowRun.version`, for two different concepts:
+
+1. **Committed event sequence:** the domain aggregate advances its version by the number of committed events.
+2. **Snapshot persistence revision:** PostgreSQL uses `workflow_runs.version` as an optimistic-lock revision and increments it once for each row update.
+
+Those counters are not interchangeable. A commit containing multiple events advances the domain version by more than one, while the database trigger advances the row revision by exactly one. The current mapper also copies the domain version into the JPA `@Version` field. The new raw-SQL failure coordinator assumes the next persisted version is always `expectedVersion + 1`.
+
+This is a correctness boundary, not a cosmetic naming issue. Do not expose the idempotent node-failure manager API until the two version concepts have explicit representations and the standard repository path and raw-SQL coordinator agree on them.
+
+## Evidence in the current source
+
+- `WorkflowRun.markEventsAsCommitted()` increments `version` by `uncommittedEvents.size()`.
+- `WorkflowRun.markEventsAsCommitted(List<ExecutionEvent>)` increments by the number of events actually removed from the uncommitted set.
+- `WorkflowRunTest.markEventsAsCommitted_advancesVersionByCommittedEventCount` and `markEventsAsCommitted_withEventSubsetCommitsOnlyPersistedEvents` explicitly assert event-count semantics, including partial commits.
+- `WorkflowRunEntityMapper.toEntity` writes the domain snapshot version into `WorkflowRunEntity.version`.
+- `WorkflowRunEntityMapper.toDomain` restores the domain version from `WorkflowRunEntity.version`.
+- `WorkflowRunEntity.version` is annotated with JPA `@Version`.
+- The initial PostgreSQL migration's `update_workflow_run_snapshot()` trigger sets `NEW.version = OLD.version + 1` on every update, independent of how many events were appended.
+- `PostgresWorkflowRunSnapshotWriter` uses `workflow_runs.version` as a compare-and-set revision. Its trigger increments that value once for the snapshot update.
+- `PostgresNodeFailureTransitionCoordinator.persistApplied` records `nextVersion = expectedVersion + 1`, irrespective of the number of committed events in the transition.
+- `WorkflowRunCommitService` commits an event batch, advances the domain version by the committed event count, then updates the JPA snapshot.
+
+## Concrete divergence
+
+For a transition that commits three events from a persisted value of 12:
+
+| Concept | Current behavior |
+|---|---:|
+| Domain version after event commit | 15 |
+| PostgreSQL row version after one snapshot update | 13 |
+| Coordinator's recorded next version | 13 |
+
+After reloading, the mapper restores 13 as the domain version, losing the event-count watermark. Conversely, when a detached entity carries a domain version advanced by multiple events into a JPA `@Version` field, merge/optimistic-lock behavior must be proven; it cannot be assumed to represent the row's pre-update revision.
+
+Single-event tests can conceal this because both counters happen to advance by one.
+
+## Required model
+
+Keep the two concepts separate and name them explicitly:
+
+- **Event sequence / event watermark:** number (or final sequence number) of committed events represented by the aggregate snapshot. It advances by the count of events committed in the transaction. The event log remains authoritative; the snapshot field is a projection watermark.
+- **Persistence revision:** monotonically increasing row revision used only for compare-and-set and JPA optimistic locking. It advances once per successful snapshot-row update, regardless of event count.
+
+Recommended mapping:
+
+- Keep `workflow_runs.version` as the persistence revision for compatibility with the existing JPA `@Version` and SQL CAS behavior.
+- Add a distinct `workflow_runs.event_sequence` column, with matching entity field and snapshot mapping.
+- Backfill `event_sequence` from the maximum `workflow_events.sequence_number` for each tenant/run; use zero for runs with no events.
+- Preserve the domain's documented event-count behavior, but rename or wrap it as an event-sequence concept in a compatibility-safe way. Do not silently change the existing event-count contract to make the database fit.
+- Ensure the aggregate carries both the event sequence and the persistence revision when loaded and updated. A repository update must compare the loaded persistence revision, then persist the next revision; it must never infer the row revision from the event sequence.
+- The failure coordinator must compare the expected persistence revision, append events in the same transaction, update the event-sequence watermark by the committed event count, and persist both values with the operation ledger and wake-up intent.
+- Store both values in the terminal operation outcome so exact duplicate responses remain stable and observable.
+
+The precise public naming and compatibility bridge should be decided before implementation. Do not add a second loosely defined `version` field or reuse event count as a database row revision.
+
+## Retry and wake-up intent
+
+The failure coordinator's snapshot includes the node-execution JSON, including its retry state and `retryAt`. That is the durable retry schedule candidate. The wake-up outbox is a coalescing delivery mechanism, not the schedule's source of truth. The implementation must prove that:
+
+1. retry status and due time are included in the snapshot written in the transaction;
+2. the wake-up is enqueued in that same transaction;
+3. after a lost/acknowledged wake-up, a recovery scan can still discover the due retry from persisted state; and
+4. duplicate operation replay does not create a new schedule or wake-up.
+
+Do not add a second retry table until the recovery/query path is shown to be insufficient. First prove the existing snapshot-plus-recovery model end to end.
+
+## Implementation gates
+
+1. Add domain and persistence tests demonstrating that event sequence and persistence revision evolve independently for zero-, one-, and multi-event commits, including partial event commits.
+2. Add a migration to both distributed and standalone migration trees; verify clean install and upgrade/backfill from populated event history.
+3. Update entity and mapper round trips to preserve both counters.
+4. Make standard JPA repository updates use the actual loaded persistence revision and avoid detached-version fabrication.
+5. Update the raw-SQL snapshot writer and failure coordinator to use explicit persistence-revision and event-sequence fields.
+6. Add PostgreSQL integration tests for multi-event commits, stale writers, rollback, exact duplicate replay, concurrent first use, and cross-tenant isolation.
+7. Prove a retry remains discoverable after the outbox delivery record is acknowledged or lost.
+8. Only then expose a public idempotent failure API and update the compatibility/migration documentation.
+
+## Scope and non-claims
+
+This audit changes no runtime source, schema, or public API. It does not claim that the current coordinator is production-safe, that retries are fully recoverable, or that CI is green. The current transaction work remains an internal persistence implementation until the gates above pass.

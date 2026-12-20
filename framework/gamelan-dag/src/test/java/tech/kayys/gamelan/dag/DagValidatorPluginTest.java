@@ -3,6 +3,7 @@ package tech.kayys.gamelan.dag;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
@@ -351,6 +352,33 @@ class DagValidatorPluginTest {
 
         plugin.stop();
         assertTrue(registry.getService(DagSchedulerService.class).isEmpty());
+    }
+
+    @Test
+    void stopPreservesSchedulerServiceOwnedByTheHost() throws Exception {
+        DagValidatorPlugin plugin = new DagValidatorPlugin();
+        TestServiceRegistry registry = new TestServiceRegistry();
+        DagSchedulerService hostScheduler = new DefaultDagSchedulerService();
+        registry.registerService(DagSchedulerService.class, hostScheduler);
+
+        plugin.initialize(new TestPluginContext(registry));
+        plugin.stop();
+
+        assertSame(hostScheduler, registry.getService(DagSchedulerService.class).orElseThrow());
+    }
+
+    @Test
+    void stopPreservesHostReplacementOfPluginOwnedScheduler() throws Exception {
+        DagValidatorPlugin plugin = new DagValidatorPlugin();
+        TestServiceRegistry registry = new TestServiceRegistry();
+
+        plugin.initialize(new TestPluginContext(registry));
+        DagSchedulerService hostReplacement = new DefaultDagSchedulerService();
+        registry.registerService(DagSchedulerService.class, hostReplacement);
+
+        plugin.stop();
+
+        assertSame(hostReplacement, registry.getService(DagSchedulerService.class).orElseThrow());
     }
 
     private static class TestDefinition implements WorkflowValidatorPlugin.WorkflowDefinitionInfo {

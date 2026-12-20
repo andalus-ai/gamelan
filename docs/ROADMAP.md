@@ -24,7 +24,7 @@ This snapshot reconciles the older phase notes with the implementation visible o
 - **Canonical topology:** `WorkflowDefinitionValidator` owns mandatory structural/DAG validation; `CompiledWorkflowDefinition` is the immutable topology used by runtime planning and passed to optional policy plugins. Keep policy extension behavior without duplicating mandatory cycle detection.
 - **Worker lifecycle:** queue contracts and lease-renewal/dispatch-timeout coordination have been extracted incrementally. Executor selection, dead-letter decisions and a complete portable worker lifecycle remain follow-up work.
 - **Plugin hosting:** `PluginHost` and registry state have been separated from concrete classloader ownership; concrete plugin manager/classloader and CDI service composition live in runtime modules. Remaining async/Mutiny and plugin-host extraction work is not complete.
-- **Executor ownership:** portable workload identity/ownership contracts, PostgreSQL persistence work, caller resolution and additive executor identity fields in ACK/result messages exist. Runtime enforcement across both gRPC service implementations and concurrency/integration tests remain open. Strict per-executor JWT mode remains the default; do not enable workload mode yet.
+- **Executor ownership:** workload identity resolution is wired into both engine and distributed gRPC executor services; the distributed runtime contains a PostgreSQL ownership adapter and Flyway V14 migration. Strict per-executor JWT remains the default. Workload-mode RPC conformance tests for both services, PostgreSQL concurrency/transaction tests, and claim-success/registry-failure recovery tests remain open. See [current implementation conformance](architecture/current-implementation-conformance.md).
 - **Recent RPC correctness:** task-result reporting retains task ownership after failed result reports; cursor page-size validation has been added across SDK/transports. The open PR #380 adds cursor-query repository conformance tests; it is not merged and must not be described as part of `main`.
 - **Standalone/distributed:** both runtime modules and optional protocol/infrastructure integrations exist. Their compile status does not prove operational readiness, crash consistency or production qualification.
 
@@ -505,3 +505,23 @@ against the captured caller. New service tests cover
 cross-executor spoofing and strict-token compatibility. Build, gRPC integration,
 and PostgreSQL concurrency verification remain outstanding. Keep workload
 mode disabled until those checks pass.
+
+
+## AB2.16b — Failure-transition version semantics gate
+
+The source audit in [workflow-run-version-semantics-audit.md](architecture/workflow-run-version-semantics-audit.md)
+found that the current `WorkflowRun.version` represents committed event count, while
+`workflow_runs.version` is also used as the JPA/PostgreSQL optimistic-lock revision.
+The domain tests explicitly preserve event-count advancement; the PostgreSQL trigger
+advances the row revision once per snapshot update. These values diverge for multi-event
+commits, and the current mapper/coordinator conflate them.
+
+**Status:** audit finding documented; no source/schema/API change in this checkpoint.
+Do not expose the public idempotent node-failure API yet.
+
+**Next implementation:** introduce separate event-sequence and persistence-revision
+values across the aggregate, JPA entity/mapper, standard repository update path, raw-SQL
+snapshot writer, and failure coordinator. Backfill the event watermark from event history
+in both standalone and distributed migrations. Add multi-event, partial-commit, stale
+writer, rollback, duplicate, concurrency, tenant-isolation, and retry-recovery tests.
+See [workflow-run-version-semantics-audit.md](architecture/workflow-run-version-semantics-audit.md).
