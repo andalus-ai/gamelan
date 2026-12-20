@@ -44,12 +44,24 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
         if (context == null) {
             return;
         }
+        ServiceRegistry nextRegistry = context.getServiceRegistry();
+        if (serviceRegistry != nextRegistry) {
+            unregisterOwnedSchedulerService();
+            serviceRegistry = nextRegistry;
+        }
         config = DagValidatorConfig.from(context);
-        serviceRegistry = context.getServiceRegistry();
-        ownedSchedulerService = null;
-        if (serviceRegistry != null && !serviceRegistry.hasService(DagSchedulerService.class)) {
-            ownedSchedulerService = new DefaultDagSchedulerService();
-            serviceRegistry.registerService(DagSchedulerService.class, ownedSchedulerService);
+        if (serviceRegistry != null) {
+            Optional<DagSchedulerService> current = serviceRegistry.getService(DagSchedulerService.class);
+            if (current.isPresent()) {
+                // Reinitialization must retain ownership only while our exact
+                // registration is still installed; host replacements are external.
+                if (current.get() != ownedSchedulerService) {
+                    ownedSchedulerService = null;
+                }
+            } else {
+                ownedSchedulerService = new DefaultDagSchedulerService();
+                serviceRegistry.registerService(DagSchedulerService.class, ownedSchedulerService);
+            }
         }
     }
 
@@ -60,6 +72,10 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
 
     @Override
     public void stop() throws PluginException {
+        unregisterOwnedSchedulerService();
+    }
+
+    private void unregisterOwnedSchedulerService() {
         if (ownedSchedulerService != null && serviceRegistry != null) {
             // The host may have replaced our registration since initialization.
             // Never remove a service instance that this plugin did not install.
@@ -68,8 +84,8 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
                     .isPresent()) {
                 serviceRegistry.unregisterService(DagSchedulerService.class);
             }
-            ownedSchedulerService = null;
         }
+        ownedSchedulerService = null;
     }
 
     @Override
