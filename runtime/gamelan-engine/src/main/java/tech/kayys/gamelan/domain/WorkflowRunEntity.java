@@ -87,9 +87,14 @@ public class WorkflowRunEntity {
     @Column(name = "last_updated_at", nullable = false)
     private Instant lastUpdatedAt;
 
+    /** Database-owned optimistic-lock revision for the materialized snapshot. */
     @Version
     @Column(name = "version")
     private Long version;
+
+    /** Highest committed workflow event sequence represented by this snapshot. */
+    @Column(name = "event_sequence", nullable = false)
+    private long eventSequence;
 
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "metadata", columnDefinition = "jsonb")
@@ -150,6 +155,17 @@ public class WorkflowRunEntity {
 
     public void setVersion(Long version) {
         this.version = version;
+    }
+
+    public long getEventSequence() {
+        return eventSequence;
+    }
+
+    public void setEventSequence(long eventSequence) {
+        if (eventSequence < 0) {
+            throw new IllegalArgumentException("eventSequence must not be negative");
+        }
+        this.eventSequence = eventSequence;
     }
 
     public List<String> getExecutionPath() {
