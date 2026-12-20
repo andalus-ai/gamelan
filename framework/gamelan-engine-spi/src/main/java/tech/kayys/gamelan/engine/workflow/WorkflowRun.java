@@ -201,7 +201,7 @@ public class WorkflowRun {
                 snapshot.pendingSignals() != null ? snapshot.pendingSignals() : Map.of());
         this.compensationState = snapshot.compensationState();
         this.uncommittedEvents = new ArrayList<>();
-        this.eventSequence = Math.max(0, snapshot.version());
+        this.eventSequence = Math.max(0, snapshot.eventSequence());
         this.persistenceRevision = Math.max(0, snapshot.persistenceRevision());
     }
 
