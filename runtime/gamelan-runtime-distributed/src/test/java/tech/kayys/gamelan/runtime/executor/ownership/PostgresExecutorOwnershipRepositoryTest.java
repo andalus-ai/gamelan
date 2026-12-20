@@ -153,7 +153,8 @@ class PostgresExecutorOwnershipRepositoryTest {
                 .asTuple()
                 .await().indefinitely();
 
-        assertEquals(1L, List.of(pair.getItem1(), pair.getItem2()).stream().filter(Boolean::booleanValue).count());
+        assertEquals(1L, List.of(pair.getItem1(), pair.getItem2()).stream()
+                .filter(Boolean::booleanValue).count());
         assertEquals(1L, count("SELECT COUNT(*) FROM executor_ownership_events WHERE event_type = 'REVOKED'"));
         assertEquals(ExecutorOwnership.Status.REVOKED,
                 repository.findByExecutorId(EXECUTOR_ID).await().indefinitely().orElseThrow().status());
