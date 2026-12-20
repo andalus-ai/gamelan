@@ -24,6 +24,7 @@ import tech.kayys.gamelan.engine.workflow.WorkflowDefinition;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinitionId;
 import tech.kayys.gamelan.engine.workflow.WorkflowMetadata;
 import tech.kayys.gamelan.engine.workflow.WorkflowMode;
+import tech.kayys.gamelan.engine.workflow.WorkflowMetadata;
 
 class WorkflowDefinitionCompilerTest {
 
