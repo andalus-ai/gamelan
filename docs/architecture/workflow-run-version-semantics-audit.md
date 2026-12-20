@@ -1,6 +1,6 @@
 # Workflow-run event sequence and persistence revision audit
 
-**Status:** source-level correctness finding; implementation intentionally deferred until the version contract is separated.
+**Status:** implementation in progress on `feat/workflow-event-sequence-persistence-revision`; source and test changes are staged, CI is still required before this contract is considered verified.
 
 ## Executive finding
 
@@ -59,9 +59,24 @@ Recommended mapping:
 
 The precise public naming and compatibility bridge should be decided before implementation. Do not add a second loosely defined `version` field or reuse event count as a database row revision.
 
+## Implementation slice now staged
+
+The current implementation branch applies the separation without changing the historic domain event-count behavior:
+
+- `WorkflowRun.getVersion()` remains the compatibility accessor for the committed event sequence watermark. `markEventsAsCommitted(...)` still advances it by the number of events actually committed, including partial batches.
+- `WorkflowRun.persistenceRevision` is a separate aggregate value. `markSnapshotPersisted(...)` advances only this value after a successful repository flush.
+- `WorkflowRunSnapshot` carries both `version` (event sequence, retained for compatibility) and `persistenceRevision`.
+- `WorkflowRunEntity.version` remains JPA `@Version` and maps to persistence revision. A new `event_sequence` entity column maps to the event watermark.
+- `V15__workflow_run_event_sequence.sql` is added to both distributed and standalone migration trees. Existing rows are backfilled from `MAX(workflow_events.sequence_number)`, defaulting to zero.
+- The normal Hibernate Reactive repository flushes the merged row before copying the resulting optimistic revision back into the aggregate.
+- The raw-SQL snapshot writer persists `event_sequence` while the database trigger advances `version` once. The node-failure coordinator validates the event watermark against the locked watermark plus the number of events in the command.
+- Mapping tests and PostgreSQL integration coverage now include distinct counters and a multi-event transition.
+
+This is a staged implementation, not a completed verification claim. The PR must pass the full CI and PostgreSQL integration suite before it is treated as authoritative behavior.
+
 ## Retry and wake-up intent
 
-The failure coordinator's snapshot includes the node-execution JSON, including its retry state and `retryAt`. That is the durable retry schedule candidate. The wake-up outbox is a coalescing delivery mechanism, not the schedule's source of truth. The implementation must prove that:
+The failure coordinator's snapshot includes the node-execution JSON, including its retry state and `retryAt`. The source path also shows that `WorkflowRecoveryService` scans active runs, `WorkflowRecoveryAnalyzer` identifies due retry nodes from their persisted retry timestamps, and the recovery service recreates retry wake-ups through `RetryManager`. This is the intended recovery path after a wake-up is lost or acknowledged. The wake-up outbox is a coalescing delivery mechanism, not the schedule's source of truth. A dedicated PostgreSQL test that removes or acknowledges the wake-up and proves recovery from the persisted snapshot is still required. The implementation must prove that:
 
 1. retry status and due time are included in the snapshot written in the transaction;
 2. the wake-up is enqueued in that same transaction;
@@ -83,4 +98,4 @@ Do not add a second retry table until the recovery/query path is shown to be ins
 
 ## Scope and non-claims
 
-This audit changes no runtime source, schema, or public API. It does not claim that the current coordinator is production-safe, that retries are fully recoverable, or that CI is green. The current transaction work remains an internal persistence implementation until the gates above pass.
+The implementation branch changes runtime source and schema but does not expose a new public failure API. It does not claim that the coordinator is production-safe, that retry recovery is end-to-end proven, or that CI is green. The current transaction work remains an internal persistence implementation until the gates above pass.
