@@ -290,6 +290,7 @@ public class PluginManager implements PluginHost {
 
         for (Supplier<GamelanPlugin> pluginFactory : classpathPluginFactories) {
             sequence = sequence.chain(() -> Uni.createFrom().item(pluginFactory::get)
+                    .runSubscriptionOn(Infrastructure.getDefaultWorkerPool())
                     .chain(plugin -> registerAndStartClasspathPlugin(plugin, loadedPlugins))
                     .onFailure().invoke(failure -> LOG.error(
                             "Failed to instantiate classpath plugin provider: {}", pluginFactory, failure))
@@ -306,6 +307,7 @@ public class PluginManager implements PluginHost {
             GamelanPlugin plugin,
             List<GamelanPlugin> loadedPlugins) {
         return Uni.createFrom().item(plugin::getMetadata)
+                .runSubscriptionOn(Infrastructure.getDefaultWorkerPool())
                 .chain(metadata -> {
                     if (registry.isRegistered(metadata.id())) {
                         return Uni.createFrom().voidItem();
