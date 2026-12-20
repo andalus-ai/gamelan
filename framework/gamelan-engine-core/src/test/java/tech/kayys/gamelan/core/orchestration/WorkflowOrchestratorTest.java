@@ -139,6 +139,11 @@ class WorkflowOrchestratorTest {
         assertEquals("default-value", resolved.get("fallback"));
         assertEquals("legacy-value", resolved.get("legacy"));
         assertEquals("input-value", resolved.get("workflowInput"));
+
+        WorkflowRun restored = WorkflowRun.restore(run.createSnapshot(), definition);
+        Map<String, Object> restoredInputs = orchestrator.prepareNodeInputs(restored, definition, target);
+        assertEquals("bound-value", restoredInputs.get("payload"),
+                "completed source outputs must remain available after snapshot restoration");
     }
 
     private static WorkflowOrchestrator newOrchestrator(WorkflowRunRepository repository) {
