@@ -16,11 +16,7 @@ import tech.kayys.gamelan.engine.run.Transition;
 import tech.kayys.gamelan.engine.run.Transition.TransitionType;
 
 /**
- * Node Definition - Individual step in workflow
- */
-/**
- * Node Definition - Individual step in workflow
- * Immutable, validated, future-proof
+ * Immutable definition of an individual workflow step.
  */
 public record NodeDefinition(
         NodeId id,
@@ -32,26 +28,46 @@ public record NodeDefinition(
         List<Transition> transitions,
         RetryPolicy retryPolicy,
         Duration timeout,
-        boolean critical) {
+        boolean critical,
+        List<InputDefinition> inputs,
+        List<OutputDefinition> outputs) {
+
+    /**
+     * Compatibility constructor for definitions created before node-level ports.
+     */
+    public NodeDefinition(
+            NodeId id,
+            String name,
+            NodeType type,
+            String executorType,
+            Map<String, Object> configuration,
+            List<NodeId> dependsOn,
+            List<Transition> transitions,
+            RetryPolicy retryPolicy,
+            Duration timeout,
+            boolean critical) {
+        this(id, name, type, executorType, configuration, dependsOn, transitions,
+                retryPolicy, timeout, critical, List.of(), List.of());
+    }
+
     public NodeDefinition {
         Objects.requireNonNull(id, "Node ID cannot be null");
         Objects.requireNonNull(type, "Node type cannot be null");
         Objects.requireNonNull(executorType, "Executor type cannot be null");
 
         name = (name != null && !name.isBlank()) ? name : id.value();
-
         dependsOn = dependsOn != null ? List.copyOf(dependsOn) : List.of();
         transitions = transitions != null ? List.copyOf(transitions) : List.of();
         configuration = ExecutionPayloads.immutableMap(configuration);
-
         retryPolicy = retryPolicy != null ? retryPolicy : RetryPolicy.none();
         timeout = timeout != null ? timeout : Duration.ZERO;
+        inputs = inputs != null ? List.copyOf(inputs) : List.of();
+        outputs = outputs != null ? List.copyOf(outputs) : List.of();
 
         validateTransitions(transitions, id);
         validateConfiguration(type, configuration, id);
+        validatePorts(inputs, outputs, id);
     }
-
-    // ==================== ROLE ====================
 
     @JsonIgnore
     public boolean isStartNode() {
@@ -67,26 +83,19 @@ public record NodeDefinition(
         return critical;
     }
 
-    // ==================== TRANSITIONS ====================
-
     public List<Transition> transitionsFor(TransitionType type) {
-        return transitions.stream()
-                .filter(t -> t.type() == type)
-                .toList();
+        return transitions.stream().filter(t -> t.type() == type).toList();
     }
 
     public Optional<Transition> defaultTransition() {
-        return transitions.stream()
-                .filter(Transition::isDefault)
-                .findFirst();
+        return transitions.stream().filter(Transition::isDefault).findFirst();
     }
-
-    // ==================== CONFIG ====================
 
     public <T> Optional<T> config(String key, Class<T> type) {
         Object value = configuration.get(key);
-        if (value == null)
+        if (value == null) {
             return Optional.empty();
+        }
         if (!type.isInstance(value)) {
             throw new GamelanException(
                     ErrorCode.CONFIG_INVALID,
@@ -99,13 +108,8 @@ public record NodeDefinition(
         return configuration.containsKey(key);
     }
 
-    // ==================== VALIDATION ====================
-
-    private void validateTransitions(List<Transition> transitions, NodeId id) {
-        long defaultCount = transitions.stream()
-                .filter(Transition::isDefault)
-                .count();
-
+    private static void validateTransitions(List<Transition> transitions, NodeId id) {
+        long defaultCount = transitions.stream().filter(Transition::isDefault).count();
         if (defaultCount > 1) {
             throw new GamelanException(
                     ErrorCode.WORKFLOW_INVALID_DEFINITION,
@@ -113,7 +117,7 @@ public record NodeDefinition(
         }
     }
 
-    private void validateConfiguration(NodeType type, Map<String, Object> configuration, NodeId id) {
+    private static void validateConfiguration(NodeType type, Map<String, Object> configuration, NodeId id) {
         if (type == NodeType.EXECUTOR && configuration.isEmpty()) {
             throw new GamelanException(
                     ErrorCode.CONFIG_MISSING,
@@ -121,7 +125,29 @@ public record NodeDefinition(
         }
     }
 
-    // ==================== INTROSPECTION ====================
+    private static void validatePorts(
+            List<InputDefinition> inputs,
+            List<OutputDefinition> outputs,
+            NodeId id) {
+        java.util.Set<String> inputNames = new java.util.HashSet<>();
+        for (InputDefinition input : inputs) {
+            if (input == null || input.name() == null || input.name().isBlank()
+                    || input.type() == null || input.type().isBlank() || !inputNames.add(input.name())) {
+                throw new GamelanException(
+                        ErrorCode.WORKFLOW_INVALID_DEFINITION,
+                        "Node " + id.value() + " has an invalid or duplicate input port");
+            }
+        }
+        java.util.Set<String> outputNames = new java.util.HashSet<>();
+        for (OutputDefinition output : outputs) {
+            if (output == null || output.name() == null || output.name().isBlank()
+                    || output.type() == null || output.type().isBlank() || !outputNames.add(output.name())) {
+                throw new GamelanException(
+                        ErrorCode.WORKFLOW_INVALID_DEFINITION,
+                        "Node " + id.value() + " has an invalid or duplicate output port");
+            }
+        }
+    }
 
     @JsonIgnore
     public boolean hasRetry() {
@@ -148,94 +174,45 @@ public record NodeDefinition(
         private RetryPolicy retryPolicy;
         private Duration timeout;
         private boolean critical;
+        private List<InputDefinition> inputs = new java.util.ArrayList<>();
+        private List<OutputDefinition> outputs = new java.util.ArrayList<>();
 
-        public Builder id(NodeId id) {
-            this.id = id;
-            return this;
-        }
-
-        public Builder name(String name) {
-            this.name = name;
-            return this;
-        }
-
-        public Builder type(NodeType type) {
-            this.type = type;
-            return this;
-        }
-
-        public Builder type(String type) {
-            this.executorType = type;
-            return this;
-        }
-
-        public Builder executorType(String executorType) {
-            this.executorType = executorType;
-            return this;
-        }
-
+        public Builder id(NodeId id) { this.id = id; return this; }
+        public Builder name(String name) { this.name = name; return this; }
+        public Builder type(NodeType type) { this.type = type; return this; }
+        public Builder type(String type) { this.executorType = type; return this; }
+        public Builder executorType(String executorType) { this.executorType = executorType; return this; }
         public Builder configuration(Map<String, Object> configuration) {
-            this.configuration = ExecutionPayloads.mutableMap(configuration);
-            return this;
+            this.configuration = ExecutionPayloads.mutableMap(configuration); return this;
         }
-
         public Builder addConfig(String key, Object value) {
-            this.configuration.put(key, ExecutionPayloads.immutableValue(value));
-            return this;
+            this.configuration.put(key, ExecutionPayloads.immutableValue(value)); return this;
         }
-
         public Builder dependsOn(List<NodeId> dependsOn) {
-            this.dependsOn = new java.util.ArrayList<>(dependsOn);
-            return this;
+            this.dependsOn = new java.util.ArrayList<>(dependsOn); return this;
         }
-
-        public Builder addDependency(NodeId nodeId) {
-            this.dependsOn.add(nodeId);
-            return this;
-        }
-
+        public Builder addDependency(NodeId nodeId) { this.dependsOn.add(nodeId); return this; }
         public Builder transitions(List<Transition> transitions) {
-            this.transitions = new java.util.ArrayList<>(transitions);
-            return this;
+            this.transitions = new java.util.ArrayList<>(transitions); return this;
         }
+        public Builder retryPolicy(RetryPolicy retryPolicy) { this.retryPolicy = retryPolicy; return this; }
+        public Builder timeout(Duration timeout) { this.timeout = timeout; return this; }
+        public Builder critical(boolean critical) { this.critical = critical; return this; }
+        public Builder inputs(List<InputDefinition> inputs) {
+            this.inputs = new java.util.ArrayList<>(inputs); return this;
+        }
+        public Builder addInput(InputDefinition input) { this.inputs.add(input); return this; }
+        public Builder outputs(List<OutputDefinition> outputs) {
+            this.outputs = new java.util.ArrayList<>(outputs); return this;
+        }
+        public Builder addOutput(OutputDefinition output) { this.outputs.add(output); return this; }
 
-        public Builder retryPolicy(RetryPolicy retryPolicy) {
-            this.retryPolicy = retryPolicy;
-            return this;
-        }
-
-        public Builder timeout(Duration timeout) {
-            this.timeout = timeout;
-            return this;
-        }
-
-        public Builder critical(boolean critical) {
-            this.critical = critical;
-            return this;
-        }
-
-        public Builder isStartNode(boolean start) {
-            // No-op for now as it's determined by dependsOn
-            return this;
-        }
-
-        public Builder isEndNode(boolean end) {
-            // No-op for now as it's determined by transitions
-            return this;
-        }
+        public Builder isStartNode(boolean start) { return this; }
+        public Builder isEndNode(boolean end) { return this; }
 
         public NodeDefinition build() {
-            return new NodeDefinition(
-                    id,
-                    name,
-                    type,
-                    executorType,
-                    configuration,
-                    dependsOn,
-                    transitions,
-                    retryPolicy,
-                    timeout,
-                    critical);
+            return new NodeDefinition(id, name, type, executorType, configuration, dependsOn,
+                    transitions, retryPolicy, timeout, critical, inputs, outputs);
         }
     }
 }

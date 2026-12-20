@@ -514,3 +514,21 @@ mode disabled until those checks pass.
 - Added Testcontainers JUnit/PostgreSQL test dependencies to the distributed runtime module.
 - **[not yet proven]** These tests have not been executed in this environment. They do not yet prove process restart recovery, registry-failure recovery, gRPC end-to-end enforcement, or multi-process/multi-replica behavior.
 - Keep `gamelan.executor-ownership.mode=strict`; workload mode remains disabled pending CI, runtime RPC conformance, and failure-injection verification.
+## AB2.16b — Failure-transition version semantics gate
+
+The source audit in [workflow-run-version-semantics-audit.md](architecture/workflow-run-version-semantics-audit.md)
+found that the current `WorkflowRun.version` represents committed event count, while
+`workflow_runs.version` is also used as the JPA/PostgreSQL optimistic-lock revision.
+The domain tests explicitly preserve event-count advancement; the PostgreSQL trigger
+advances the row revision once per snapshot update. These values diverge for multi-event
+commits, and the current mapper/coordinator conflate them.
+
+**Status:** audit finding documented; no source/schema/API change in this checkpoint.
+Do not expose the public idempotent node-failure API yet.
+
+**Next implementation:** introduce separate event-sequence and persistence-revision
+values across the aggregate, JPA entity/mapper, standard repository update path, raw-SQL
+snapshot writer, and failure coordinator. Backfill the event watermark from event history
+in both standalone and distributed migrations. Add multi-event, partial-commit, stale
+writer, rollback, duplicate, concurrency, tenant-isolation, and retry-recovery tests.
+See [workflow-run-version-semantics-audit.md](architecture/workflow-run-version-semantics-audit.md).

@@ -1,0 +1,211 @@
+#!/usr/bin/env bash
+# Cross-process acceptance test for Gamelan's gRPC executor task stream.
+#
+# Arguments:
+#   1. gamelan-runtime-standalone/target/quarkus-app
+#   2. gamelan-test-executor/target/quarkus-app
+#   3. gamelan-test-client/target/quarkus-app
+#
+# The engine, worker and client are three independent JVM processes. The test
+# passes only when a workflow node is consumed by the remote worker and the
+# completed run exposes the worker's deterministic output marker.
+set -euo pipefail
+
+ENGINE_APP="$(cd "${1:?Gamelan runtime quarkus-app}" && pwd)"
+WORKER_APP="$(cd "${2:?remote worker quarkus-app}" && pwd)"
+CLIENT_APP="$(cd "${3:?test client quarkus-app}" && pwd)"
+
+ENGINE_PORT="${GAMELAN_E2E_ENGINE_PORT:-3100}"
+WORKER_PORT="${GAMELAN_E2E_WORKER_PORT:-8084}"
+CLIENT_PORT="${GAMELAN_E2E_CLIENT_PORT:-8083}"
+WORK="$(mktemp -d)"
+STORE="$WORK/gamelan"
+mkdir -p "$STORE"
+ENGINE_PID=""
+WORKER_PID=""
+CLIENT_PID=""
+
+cleanup() {
+  for pid in "$CLIENT_PID" "$WORKER_PID" "$ENGINE_PID"; do
+    if [ -n "$pid" ]; then
+      kill "$pid" 2>/dev/null || true
+      wait "$pid" 2>/dev/null || true
+    fi
+  done
+  if [ "${KEEP_GAMELAN_E2E_LOGS:-false}" = "true" ]; then
+    echo "E2E logs retained at $WORK"
+  else
+    rm -rf "$WORK"
+  fi
+}
+trap cleanup EXIT
+
+fail() {
+  echo "FAIL: $*" >&2
+  for name in engine worker client; do
+    file="$WORK/$name.log"
+    if [ -f "$file" ]; then
+      echo "--- $name log (last 100 lines)" >&2
+      tail -100 "$file" >&2
+    fi
+  done
+  exit 1
+}
+
+wait_http() {
+  local url="$1"
+  local pid="$2"
+  local name="$3"
+  for _ in $(seq 1 120); do
+    if curl --silent --fail "$url" >/dev/null 2>&1; then
+      return 0
+    fi
+    kill -0 "$pid" 2>/dev/null || fail "$name process exited before readiness"
+    sleep 1
+  done
+  fail "$name did not become ready at $url"
+}
+
+wait_tcp() {
+  local port="$1"
+  local pid="$2"
+  local name="$3"
+  for _ in $(seq 1 120); do
+    if (echo >/dev/tcp/127.0.0.1/"$port") >/dev/null 2>&1; then
+      return 0
+    fi
+    kill -0 "$pid" 2>/dev/null || fail "$name process exited before opening port $port"
+    sleep 1
+  done
+  fail "$name did not open port $port"
+}
+
+start_engine() {
+  (
+    cd "$WORK"
+    exec env \
+      GAMELAN_WORKFLOW_STORE_DIR="$STORE/workflow" \
+      GAMELAN_AGENT_CONTEXT_DIR="$STORE/agent-context" \
+      QUARKUS_GRPC_SERVER_ENABLE=true \
+      QUARKUS_GRPC_SERVER_HOST=127.0.0.1 \
+      QUARKUS_GRPC_SERVER_PORT="$ENGINE_PORT" \
+      GAMELAN_GRPC_TASK_STREAM_DEFAULT_ENABLED=true \
+      java -Dquarkus.http.host=127.0.0.1 \
+        -Dquarkus.http.port="$ENGINE_PORT" \
+        -jar "$ENGINE_APP/quarkus-run.jar"
+  ) >"$WORK/engine.log" 2>&1 &
+  ENGINE_PID=$!
+  wait_http "http://127.0.0.1:$ENGINE_PORT/api/v1/workflow-definitions" "$ENGINE_PID" engine
+}
+
+start_worker() {
+  (
+    cd "$WORK"
+    exec env \
+      GAMELAN_ENGINE_GRPC_HOST=127.0.0.1 \
+      GAMELAN_ENGINE_GRPC_PORT="$ENGINE_PORT" \
+      java -Dquarkus.profile=remote-e2e \
+        -Dquarkus.http.host=127.0.0.1 \
+        -Dquarkus.http.port="$WORKER_PORT" \
+        -jar "$WORKER_APP/quarkus-run.jar"
+  ) >"$WORK/worker.log" 2>&1 &
+  WORKER_PID=$!
+  wait_tcp "$WORKER_PORT" "$WORKER_PID" worker
+}
+
+start_client() {
+  (
+    cd "$WORK"
+    exec env \
+      GAMELAN_ENGINE_GRPC_HOST=127.0.0.1 \
+      GAMELAN_ENGINE_GRPC_PORT="$ENGINE_PORT" \
+      GAMELAN_ENGINE_HTTP_HOST=127.0.0.1 \
+      GAMELAN_ENGINE_HTTP_PORT="$ENGINE_PORT" \
+      java -Dquarkus.profile=remote-e2e \
+        -Dquarkus.http.host=127.0.0.1 \
+        -Dquarkus.http.port="$CLIENT_PORT" \
+        -jar "$CLIENT_APP/quarkus-run.jar"
+  ) >"$WORK/client.log" 2>&1 &
+  CLIENT_PID=$!
+  wait_tcp "$CLIENT_PORT" "$CLIENT_PID" client
+}
+
+wait_for_executor_registration() {
+  local registry
+  for _ in $(seq 1 90); do
+    registry="$(curl --silent "http://127.0.0.1:$ENGINE_PORT/api/v1/executors?communicationType=GRPC" || true)"
+    if printf '%s' "$registry" | python3 -c '
+import json, sys
+try:
+    entries = json.load(sys.stdin)
+except (json.JSONDecodeError, TypeError):
+    sys.exit(1)
+if not isinstance(entries, list):
+    sys.exit(1)
+for entry in entries:
+    if not isinstance(entry, dict):
+        continue
+    metadata = entry.get("metadata") or {}
+    if (entry.get("executorType") == "remote-stream-e2e"
+            and str(entry.get("communicationType", "")).upper() == "GRPC"
+            and metadata.get("gamelan.grpc.delivery") == "stream"
+            and metadata.get("gamelan.task.delivery") == "stream"):
+        sys.exit(0)
+sys.exit(1)
+' >/dev/null 2>&1; then
+      echo "OBSERVED: remote-stream-e2e registered with gRPC stream delivery"
+      return 0
+    fi
+    sleep 1
+  done
+  echo "Executor registry: $registry" >&2
+  return 1
+}
+
+echo "== 1. Start standalone Gamelan engine"
+start_engine
+
+echo "== 2. Start the independent remote gRPC worker"
+start_worker
+wait_for_executor_registration || fail "remote gRPC worker did not register"
+
+echo "== 3. Start the independent workflow client"
+start_client
+
+echo "== 4. Trigger a workflow routed to the remote worker"
+RUN_ID="$(curl --silent --show-error --fail \
+  "http://127.0.0.1:$CLIENT_PORT/test-workflow/remote-stream/trigger")"
+[ -n "$RUN_ID" ] || fail "workflow trigger returned an empty run ID"
+echo "OBSERVED: run id $RUN_ID"
+
+echo "== 5. Wait for the remote task result and workflow completion"
+RUN_JSON=""
+for _ in $(seq 1 90); do
+  RUN_JSON="$(curl --silent --show-error \
+    "http://127.0.0.1:$CLIENT_PORT/test-workflow/remote-stream/runs/$RUN_ID" || true)"
+  if printf '%s' "$RUN_JSON" | python3 -c '
+import json, sys
+try:
+    run = json.load(sys.stdin)
+except (json.JSONDecodeError, TypeError):
+    sys.exit(1)
+sys.exit(0 if str(run.get("status", "")).upper() == "COMPLETED" else 1)
+' >/dev/null 2>&1; then
+    break
+  fi
+  sleep 1
+done
+
+printf '%s' "$RUN_JSON" | python3 -c '
+import json, sys
+run = json.load(sys.stdin)
+if str(run.get("status", "")).upper() != "COMPLETED":
+    raise SystemExit("workflow did not complete: " + str(run.get("status")))
+serialized = json.dumps(run.get("outputs") or {})
+if "remote-task-executed" not in serialized or "remote-worker" not in serialized:
+    raise SystemExit("completed run is missing the deterministic remote-worker output: " + serialized)
+print("PASS: workflow completed with deterministic remote-worker output")
+print(serialized)
+' || fail "workflow did not prove remote task execution"
+
+echo "RESULT: remote gRPC task delivery, execution, result reporting, and workflow completion verified"
