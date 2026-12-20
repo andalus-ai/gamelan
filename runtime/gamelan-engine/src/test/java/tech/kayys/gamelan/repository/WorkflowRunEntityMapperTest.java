@@ -60,6 +60,23 @@ class WorkflowRunEntityMapperTest {
     }
 
     @Test
+    void roundTripPreservesPartialCommitEventWatermark() {
+        WorkflowDefinition definition = workflow();
+        WorkflowRun run = WorkflowRun.create(TENANT, definition, Map.of());
+        run.start();
+
+        var firstCommittedEvent = run.getUncommittedEvents().getFirst();
+        run.markEventsAsCommitted(List.of(firstCommittedEvent));
+
+        WorkflowRunEntity entity = WorkflowRunEntityMapper.toEntity(run);
+        WorkflowRun restored = WorkflowRunEntityMapper.toDomain(entity, definition);
+
+        assertEquals(1L, restored.getEventSequence());
+        assertEquals(0L, restored.getPersistenceRevision());
+        assertTrue(restored.getUncommittedEvents().isEmpty());
+    }
+
+    @Test
     void roundTrip_preservesFailedNodeErrorSnapshot() {
         WorkflowDefinition definition = workflow();
         WorkflowRun run = WorkflowRun.create(TENANT, definition, Map.of());
@@ -78,6 +95,30 @@ class WorkflowRunEntityMapperTest {
         assertEquals("node failed", restored.getNodeExecution(NODE_ID).getLastError().message());
         assertEquals(true, restored.getNodeExecution(NODE_ID).getLastError().context().get("retryable"));
         assertEquals(3, restored.getNodeExecution(NODE_ID).getLastError().context().get("attemptLimit"));
+    }
+
+    @Test
+    void roundTripKeepsEventSequenceSeparateFromPersistenceRevision() {
+        WorkflowDefinition definition = workflow();
+        WorkflowRun run = WorkflowRun.create(TENANT, definition, Map.of());
+        run.start();
+        run.startNode(NODE_ID, 1);
+        run.completeNode(NODE_ID, 1, Map.of());
+        run.markEventsAsCommitted();
+
+        WorkflowRunEntity entity = WorkflowRunEntityMapper.toEntity(run);
+        assertEquals(run.getVersion(), entity.getEventSequence());
+        assertEquals(run.getPersistenceRevision(), entity.getPersistenceRevision());
+
+        entity.setPersistenceRevision(7L);
+        entity.setEventSequence(3L);
+        WorkflowRun restored = WorkflowRunEntityMapper.toDomain(entity, definition);
+
+        assertEquals(3L, restored.getVersion(), "event watermark comes from event_sequence");
+        assertEquals(7L, restored.getPersistenceRevision(), "optimistic revision comes from version");
+        restored.markSnapshotPersisted(8L);
+        assertEquals(3L, restored.getVersion(), "snapshot writes must not change event sequence");
+        assertEquals(8L, restored.getPersistenceRevision());
     }
 
     @Test

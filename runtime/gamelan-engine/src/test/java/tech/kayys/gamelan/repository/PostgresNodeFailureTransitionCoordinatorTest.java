@@ -66,7 +66,7 @@ class PostgresNodeFailureTransitionCoordinatorTest {
         WorkflowRunEntity snapshot = new WorkflowRunEntity();
         snapshot.setTenantId(snapshotTenant);
         snapshot.setRunId(snapshotRun);
-        snapshot.setVersion(snapshotVersion);
+        snapshot.setPersistenceRevision(snapshotVersion);
         snapshot.setStatus(tech.kayys.gamelan.engine.run.RunStatus.RUNNING);
         snapshot.setNodeExecutions(java.util.Map.of(
                 "node-1", new NodeExecutionSnapshot("node-1", "FAILED", 1,

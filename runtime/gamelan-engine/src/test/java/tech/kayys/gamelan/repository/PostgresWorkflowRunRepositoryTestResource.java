@@ -71,6 +71,7 @@ public class PostgresWorkflowRunRepositoryTestResource implements QuarkusTestRes
                         completed_at TIMESTAMPTZ,
                         last_updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                         version BIGINT NOT NULL DEFAULT 0,
+                        event_sequence BIGINT NOT NULL DEFAULT 0,
                         metadata JSONB
                     )
                     """);

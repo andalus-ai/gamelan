@@ -56,7 +56,8 @@ public class PostgresWorkflowRunCursorQueryTestResource implements QuarkusTestRe
                         started_at TIMESTAMPTZ,
                         completed_at TIMESTAMPTZ,
                         last_updated_at TIMESTAMPTZ NOT NULL,
-                        version BIGINT NOT NULL DEFAULT 0
+                        version BIGINT NOT NULL DEFAULT 0,
+                        event_sequence BIGINT NOT NULL DEFAULT 0
                     )
                     """);
             statement.execute("""

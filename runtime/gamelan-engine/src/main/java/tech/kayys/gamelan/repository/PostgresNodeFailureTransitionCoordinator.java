@@ -40,7 +40,7 @@ import tech.kayys.gamelan.engine.workflow.WorkflowRunId;
 class PostgresNodeFailureTransitionCoordinator {
 
     private static final String LOCK_RUN_SQL = """
-            SELECT version
+            SELECT version, event_sequence
             FROM workflow_runs
             WHERE run_id = $1
               AND tenant_id = $2
@@ -77,20 +77,32 @@ class PostgresNodeFailureTransitionCoordinator {
                 .flatMap(rows -> {
                     Row runRow = first(rows).orElseThrow(() ->
                             new IllegalStateException("Workflow run does not exist for supplied tenant"));
-                    Long version = runRow.getLong("version");
-                    if (version == null) {
+                    Long persistenceRevision = runRow.getLong("version");
+                    if (persistenceRevision == null) {
                         return Uni.createFrom().failure(new IllegalStateException(
                                 "Persisted workflow run has no optimistic version"));
                     }
-                    long currentVersion = version;
+                    long currentPersistenceRevision = persistenceRevision;
+                    Long eventSequence = runRow.getLong("event_sequence");
+                    if (eventSequence == null || eventSequence < 0) {
+                        return Uni.createFrom().failure(new IllegalStateException(
+                                "Persisted workflow run has no valid event sequence"));
+                    }
+                    long currentEventSequence = eventSequence;
 
                     return operationLedger.find(connection, key)
                             .flatMap(existing -> {
                                 if (existing.isPresent()) {
                                     return duplicateOrConflict(request, existing.get());
                                 }
-                                if (currentVersion != command.expectedVersion()) {
-                                    return persistStale(connection, request, command.expectedVersion(), currentVersion);
+                                if (currentPersistenceRevision != command.expectedPersistenceRevision()) {
+                                    return persistStale(connection, request, command.expectedPersistenceRevision(), currentPersistenceRevision);
+                                }
+                                long expectedNextEventSequence = Math.addExact(
+                                        currentEventSequence, command.events().size());
+                                if (command.snapshot().getEventSequence() != expectedNextEventSequence) {
+                                    return Uni.createFrom().failure(new IllegalArgumentException(
+                                            "Snapshot event sequence must equal the persisted watermark plus the committed event count"));
                                 }
                                 return persistApplied(
                                         connection, command, request, runId, tenantId);
@@ -113,12 +125,12 @@ class PostgresNodeFailureTransitionCoordinator {
     private Uni<FailureTransitionResult> persistStale(
             SqlClient client,
             PostgresNodeFailureOperationLedger.OperationRequest request,
-            long expectedVersion,
-            long currentVersion) {
+            long expectedPersistenceRevision,
+            long currentPersistenceRevision) {
         Map<String, Object> outcome = Map.of(
                 "status", TransitionStatus.STALE.name(),
-                "expectedVersion", expectedVersion,
-                "currentVersion", currentVersion);
+                "expectedPersistenceRevision", expectedPersistenceRevision,
+                "currentPersistenceRevision", currentPersistenceRevision);
         return operationLedger.insertCompleted(
                         client, request, PostgresNodeFailureOperationLedger.OutcomeStatus.STALE, outcome)
                 .flatMap(inserted -> {
@@ -144,8 +156,9 @@ class PostgresNodeFailureTransitionCoordinator {
             TenantId tenantId) {
         Map<String, Object> outcome = Map.of(
                 "status", TransitionStatus.APPLIED.name(),
-                "expectedVersion", command.expectedVersion(),
-                "nextVersion", command.expectedVersion() + 1,
+                "expectedPersistenceRevision", command.expectedPersistenceRevision(),
+                "nextPersistenceRevision", command.expectedPersistenceRevision() + 1,
+                "eventSequence", command.snapshot().getEventSequence(),
                 "wakeupReason", command.wakeupEvent().reason());
 
         return operationLedger.insertCompleted(
@@ -159,7 +172,7 @@ class PostgresNodeFailureTransitionCoordinator {
                                                 new IllegalStateException("Operation ledger insert conflicted without a visible row"))));
                     }
 
-                    return snapshotWriter.update(client, command.snapshot(), command.expectedVersion())
+                    return snapshotWriter.update(client, command.snapshot(), command.expectedPersistenceRevision())
                             .flatMap(writeResult -> {
                                 if (writeResult != PostgresWorkflowRunSnapshotWriter.SnapshotWriteResult.UPDATED) {
                                     return Uni.createFrom().failure(new IllegalStateException(
@@ -187,8 +200,8 @@ class PostgresNodeFailureTransitionCoordinator {
         Objects.requireNonNull(command.snapshot(), "snapshot");
         Objects.requireNonNull(command.events(), "events");
         Objects.requireNonNull(command.wakeupEvent(), "wakeupEvent");
-        if (command.expectedVersion() < 0) {
-            throw new IllegalArgumentException("expectedVersion must not be negative");
+        if (command.expectedPersistenceRevision() < 0) {
+            throw new IllegalArgumentException("expectedPersistenceRevision must not be negative");
         }
         var key = command.operationRequest().key();
         if (!key.runId().equals(command.snapshot().getRunId())
@@ -199,9 +212,9 @@ class PostgresNodeFailureTransitionCoordinator {
                 || !key.tenantId().equals(command.wakeupEvent().tenantId())) {
             throw new IllegalArgumentException("Operation identity and wake-up tenant/run must match");
         }
-        if (command.snapshot().getVersion() == null
-                || command.snapshot().getVersion() != command.expectedVersion()) {
-            throw new IllegalArgumentException("Snapshot version must equal expectedVersion");
+        if (command.snapshot().getPersistenceRevision() == null
+                || command.snapshot().getPersistenceRevision() != command.expectedPersistenceRevision()) {
+            throw new IllegalArgumentException("Snapshot persistence revision must equal expectedPersistenceRevision");
         }
         if (command.events().stream().anyMatch(event -> !key.runId().equals(event.runId().value()))) {
             throw new IllegalArgumentException("All execution events must belong to the operation run");
@@ -218,7 +231,7 @@ class PostgresNodeFailureTransitionCoordinator {
     record FailureTransition(
             PostgresNodeFailureOperationLedger.OperationRequest operationRequest,
             WorkflowRunEntity snapshot,
-            long expectedVersion,
+            long expectedPersistenceRevision,
             List<ExecutionEvent> events,
             WorkflowRunUpdateEvent wakeupEvent) {
         FailureTransition {

@@ -100,7 +100,8 @@ public class WorkflowRun {
 
     // ==================== EVENT SOURCING ====================
     private final List<ExecutionEvent> uncommittedEvents;
-    private long version; // Optimistic locking version
+    private long eventSequence; // Committed event sequence watermark
+    private long persistenceRevision; // Materialized snapshot optimistic-lock revision
 
     // ==================== CONSTRUCTOR ====================
 
@@ -130,7 +131,8 @@ public class WorkflowRun {
 
         this.pendingSignals = new HashMap<>();
         this.uncommittedEvents = new ArrayList<>();
-        this.version = 0;
+        this.eventSequence = 0;
+        this.persistenceRevision = 0;
 
     }
 
@@ -199,7 +201,8 @@ public class WorkflowRun {
                 snapshot.pendingSignals() != null ? snapshot.pendingSignals() : Map.of());
         this.compensationState = snapshot.compensationState();
         this.uncommittedEvents = new ArrayList<>();
-        this.version = Math.max(0, snapshot.version());
+        this.eventSequence = Math.max(0, snapshot.eventSequence());
+        this.persistenceRevision = Math.max(0, snapshot.persistenceRevision());
     }
 
     // ==================== FACTORY METHODS ====================
@@ -275,7 +278,7 @@ public class WorkflowRun {
         WorkflowRun run = new WorkflowRun(id, tenantId, definition, creationEvent.inputs());
 
         safeEvents.forEach(run::apply);
-        run.version = safeEvents.size();
+        run.eventSequence = safeEvents.size();
 
         return run;
     }
@@ -1409,7 +1412,7 @@ public class WorkflowRun {
     }
 
     public void markEventsAsCommitted() {
-        version += uncommittedEvents.size();
+        eventSequence += uncommittedEvents.size();
         uncommittedEvents.clear();
     }
 
@@ -1424,7 +1427,7 @@ public class WorkflowRun {
                 committed++;
             }
         }
-        version += committed;
+        eventSequence += committed;
     }
 
     // ==================== GETTERS ====================
@@ -1465,8 +1468,31 @@ public class WorkflowRun {
         return lastUpdatedAt;
     }
 
+    /**
+     * Returns the committed event sequence watermark. Kept as getVersion() for
+     * source compatibility; persistence adapters must use getPersistenceRevision().
+     */
     public long getVersion() {
-        return version;
+        return eventSequence;
+    }
+
+    public long getEventSequence() {
+        return eventSequence;
+    }
+
+    public long getPersistenceRevision() {
+        return persistenceRevision;
+    }
+
+    /**
+     * Records the optimistic-lock revision returned by the persistence adapter after
+     * a successful snapshot write. It does not alter the event sequence watermark.
+     */
+    public void markSnapshotPersisted(long revision) {
+        if (revision < persistenceRevision) {
+            throw new IllegalArgumentException("Persistence revision cannot move backwards");
+        }
+        this.persistenceRevision = revision;
     }
 
     public List<NodeId> getPendingNodes() {
@@ -1513,6 +1539,7 @@ public class WorkflowRun {
                 createdAt,
                 startedAt,
                 completedAt,
-                version);
+                eventSequence,
+                persistenceRevision);
     }
 }
