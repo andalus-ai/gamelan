@@ -35,7 +35,8 @@ class PostgresWorkflowRunSnapshotWriter {
                 pending_signals = $9::jsonb,
                 compensation_state = $10::jsonb,
                 started_at = $11,
-                completed_at = $12
+                completed_at = $12,
+                event_sequence = $13
             WHERE run_id = $1
               AND tenant_id = $2
               AND version = $3
@@ -83,7 +84,8 @@ class PostgresWorkflowRunSnapshotWriter {
                     .addValue(writeJson(snapshot.getPendingSignals()))
                     .addValue(writeJson(snapshot.getCompensationState()))
                     .addValue(snapshot.getStartedAt())
-                    .addValue(snapshot.getCompletedAt());
+                    .addValue(snapshot.getCompletedAt())
+                    .addValue(snapshot.getEventSequence());
 
             return client.preparedQuery(UPDATE_SQL)
                     .execute(parameters)
