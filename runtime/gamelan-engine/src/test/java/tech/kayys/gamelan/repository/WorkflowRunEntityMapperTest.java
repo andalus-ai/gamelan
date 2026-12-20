@@ -81,6 +81,30 @@ class WorkflowRunEntityMapperTest {
     }
 
     @Test
+    void roundTripKeepsEventSequenceSeparateFromPersistenceRevision() {
+        WorkflowDefinition definition = workflow();
+        WorkflowRun run = WorkflowRun.create(TENANT, definition, Map.of());
+        run.start();
+        run.startNode(NODE_ID, 1);
+        run.completeNode(NODE_ID, 1, Map.of());
+        run.markEventsAsCommitted();
+
+        WorkflowRunEntity entity = WorkflowRunEntityMapper.toEntity(run);
+        assertEquals(run.getVersion(), entity.getEventSequence());
+        assertEquals(run.getPersistenceRevision(), entity.getVersion());
+
+        entity.setVersion(7L);
+        entity.setEventSequence(3L);
+        WorkflowRun restored = WorkflowRunEntityMapper.toDomain(entity, definition);
+
+        assertEquals(3L, restored.getVersion(), "event watermark comes from event_sequence");
+        assertEquals(7L, restored.getPersistenceRevision(), "optimistic revision comes from version");
+        restored.markSnapshotPersisted(8L);
+        assertEquals(3L, restored.getVersion(), "snapshot writes must not change event sequence");
+        assertEquals(8L, restored.getPersistenceRevision());
+    }
+
+    @Test
     void legacyErrorSnapshotConstructorDefaultsContextToEmpty() {
         assertEquals(Map.of(), new tech.kayys.gamelan.engine.error.ErrorSnapshot("BOOM", "failed", "stack").context());
     }
