@@ -67,6 +67,7 @@ class PostgresWorkflowRunSnapshotWriterTest {
         assertTrue(statement.contains("WHERE run_id = $1"));
         assertTrue(statement.contains("AND tenant_id = $2"));
         assertTrue(statement.contains("AND version = $3"));
+        assertTrue(statement.contains("event_sequence = $13"));
         assertTrue(statement.contains("RETURNING version"));
         assertTrue(statement.contains("context_variables = $5::jsonb"));
         assertTrue(statement.contains("node_executions = $6::jsonb"));
@@ -81,6 +82,7 @@ class PostgresWorkflowRunSnapshotWriterTest {
         assertEquals("RUNNING", tuple.getString(3));
         assertTrue(tuple.getString(4).contains("\"account\":\"demo\""));
         assertEquals("{}", tuple.getString(5));
+        assertEquals(0L, tuple.getLong(12));
     }
 
     @Test
@@ -106,6 +108,7 @@ class PostgresWorkflowRunSnapshotWriterTest {
         snapshot.setRunId("run-1");
         snapshot.setTenantId("tenant-1");
         snapshot.setStatus(RunStatus.RUNNING);
+        snapshot.setEventSequence(0L);
         snapshot.setContextVariables(Map.of("account", "demo"));
         snapshot.setNodeExecutions(Map.of());
         snapshot.setExecutionPath(java.util.List.of("start", "node-1"));
