@@ -15,7 +15,11 @@ import tech.kayys.gamelan.engine.signal.Signal;
 import tech.kayys.gamelan.engine.tenant.TenantId;
 
 /**
- * Workflow Run Snapshot - Point-in-time state
+ * Immutable point-in-time workflow state.
+ *
+ * @param version committed event sequence watermark; retained under its historic
+ *                accessor name for source compatibility
+ * @param persistenceRevision optimistic revision of the materialized run snapshot
  */
 public record WorkflowRunSnapshot(
                 WorkflowRunId id,
@@ -32,7 +36,33 @@ public record WorkflowRunSnapshot(
                 Instant createdAt,
                 Instant startedAt,
                 Instant completedAt,
-                long version) {
+                long version,
+                long persistenceRevision) {
+    /**
+     * Compatibility constructor for callers that predate the separate persistence
+     * revision. Such snapshots represent a new/unversioned persistence row.
+     */
+    public WorkflowRunSnapshot(
+            WorkflowRunId id,
+            TenantId tenantId,
+            WorkflowDefinitionId definitionId,
+            String definitionVersion,
+            RunStatus status,
+            Map<String, Object> variables,
+            Map<NodeId, NodeExecution> nodeExecutions,
+            List<String> executionPath,
+            SuspensionInfo suspensionInfo,
+            Map<String, Signal> pendingSignals,
+            CompensationState compensationState,
+            Instant createdAt,
+            Instant startedAt,
+            Instant completedAt,
+            long version) {
+        this(id, tenantId, definitionId, definitionVersion, status, variables, nodeExecutions,
+                executionPath, suspensionInfo, pendingSignals, compensationState,
+                createdAt, startedAt, completedAt, version, 0L);
+    }
+
     public WorkflowRunSnapshot(
             WorkflowRunId id,
             TenantId tenantId,
@@ -48,26 +78,19 @@ public record WorkflowRunSnapshot(
             Instant startedAt,
             Instant completedAt,
             long version) {
-        this(
-                id,
-                tenantId,
-                definitionId,
-                "unknown",
-                status,
-                variables,
-                nodeExecutions,
-                executionPath,
-                suspensionInfo,
-                pendingSignals,
-                compensationState,
-                createdAt,
-                startedAt,
-                completedAt,
-                version);
+        this(id, tenantId, definitionId, "unknown", status, variables, nodeExecutions,
+                executionPath, suspensionInfo, pendingSignals, compensationState,
+                createdAt, startedAt, completedAt, version, 0L);
     }
 
     public WorkflowRunSnapshot {
         definitionVersion = definitionVersion == null || definitionVersion.isBlank() ? "unknown" : definitionVersion;
+        if (version < 0) {
+            throw new IllegalArgumentException("event sequence must not be negative");
+        }
+        if (persistenceRevision < 0) {
+            throw new IllegalArgumentException("persistence revision must not be negative");
+        }
         variables = ExecutionPayloads.immutableMap(variables);
         nodeExecutions = copyNodeExecutions(nodeExecutions);
         executionPath = executionPath != null ? List.copyOf(executionPath) : List.of();
