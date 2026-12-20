@@ -228,7 +228,7 @@ class PostgresNodeFailureTransitionIntegrationTest {
         WorkflowRunEntity snapshot = new WorkflowRunEntity();
         snapshot.setTenantId(TENANT_ID);
         snapshot.setRunId(RUN_ID);
-        snapshot.setVersion(expectedVersion);
+        snapshot.setPersistenceRevision(expectedVersion);
         snapshot.setEventSequence(events.size());
         snapshot.setStatus(RunStatus.RUNNING);
         snapshot.setNodeExecutions(Map.of(
