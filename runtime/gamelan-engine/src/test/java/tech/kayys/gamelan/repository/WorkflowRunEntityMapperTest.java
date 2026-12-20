@@ -60,6 +60,23 @@ class WorkflowRunEntityMapperTest {
     }
 
     @Test
+    void roundTripPreservesPartialCommitEventWatermark() {
+        WorkflowDefinition definition = workflow();
+        WorkflowRun run = WorkflowRun.create(TENANT, definition, Map.of());
+        run.start();
+
+        var firstCommittedEvent = run.getUncommittedEvents().getFirst();
+        run.markEventsAsCommitted(List.of(firstCommittedEvent));
+
+        WorkflowRunEntity entity = WorkflowRunEntityMapper.toEntity(run);
+        WorkflowRun restored = WorkflowRunEntityMapper.toDomain(entity, definition);
+
+        assertEquals(1L, restored.getEventSequence());
+        assertEquals(0L, restored.getPersistenceRevision());
+        assertEquals(run.getUncommittedEvents().size(), restored.getUncommittedEvents().size());
+    }
+
+    @Test
     void roundTrip_preservesFailedNodeErrorSnapshot() {
         WorkflowDefinition definition = workflow();
         WorkflowRun run = WorkflowRun.create(TENANT, definition, Map.of());
