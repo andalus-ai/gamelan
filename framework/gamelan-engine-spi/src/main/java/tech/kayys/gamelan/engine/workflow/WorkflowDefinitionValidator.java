@@ -42,6 +42,7 @@ public final class WorkflowDefinitionValidator {
         validateDependencies(definition, errors);
         validateTransitions(definition, errors);
         validateIO(definition, errors);
+        validateBindings(definition, errors);
 
         if (definition.mode() == WorkflowMode.DAG && hasCircularDependencies(definition)) {
             errors.add("DAG workflow contains circular dependencies");
@@ -139,9 +140,17 @@ public final class WorkflowDefinitionValidator {
     private static Map<NodeId, List<NodeId>> buildDependencyGraph(WorkflowDefinition definition) {
         Map<NodeId, List<NodeId>> graph = new HashMap<>();
         for (NodeDefinition node : definition.nodes()) {
-            graph.put(node.id(), List.copyOf(node.dependsOn()));
+            graph.put(node.id(), new ArrayList<>(node.dependsOn()));
         }
-        return graph;
+        for (DataBinding binding : definition.bindings()) {
+            List<NodeId> dependencies = graph.get(binding.targetNodeId());
+            if (dependencies != null && !dependencies.contains(binding.sourceNodeId())) {
+                dependencies.add(binding.sourceNodeId());
+            }
+        }
+        Map<NodeId, List<NodeId>> immutable = new HashMap<>();
+        graph.forEach((nodeId, dependencies) -> immutable.put(nodeId, List.copyOf(dependencies)));
+        return immutable;
     }
 
     private static void validateDependencies(WorkflowDefinition definition, List<String> errors) {
@@ -188,4 +197,50 @@ public final class WorkflowDefinitionValidator {
                 .filter(key -> key == null || key.isBlank())
                 .forEach(key -> errors.add("Workflow output name cannot be blank"));
     }
+    private static void validateBindings(WorkflowDefinition definition, List<String> errors) {
+        Map<NodeId, NodeDefinition> nodes = definition.nodes().stream()
+                .collect(Collectors.toMap(NodeDefinition::id, node -> node, (left, right) -> left));
+        Set<String> boundInputs = new HashSet<>();
+        for (DataBinding binding : definition.bindings()) {
+            NodeDefinition source = nodes.get(binding.sourceNodeId());
+            NodeDefinition target = nodes.get(binding.targetNodeId());
+            if (source == null || target == null) {
+                errors.add("Data binding references unknown source or target node");
+                continue;
+            }
+            String targetKey = binding.targetNodeId().value() + ":" + binding.targetPort();
+            if (!boundInputs.add(targetKey)) {
+                errors.add("Node " + binding.targetNodeId().value()
+                        + " input port " + binding.targetPort() + " has multiple bindings");
+            }
+            var sourcePort = source.outputs().stream()
+                    .filter(port -> port.name().equals(binding.sourcePort())).findFirst();
+            var targetPort = target.inputs().stream()
+                    .filter(port -> port.name().equals(binding.targetPort())).findFirst();
+            if (sourcePort.isEmpty()) {
+                errors.add("Data binding references unknown output port "
+                        + binding.sourceNodeId().value() + ":" + binding.sourcePort());
+                continue;
+            }
+            if (targetPort.isEmpty()) {
+                errors.add("Data binding references unknown input port "
+                        + binding.targetNodeId().value() + ":" + binding.targetPort());
+                continue;
+            }
+            if (!sourcePort.get().type().equals(targetPort.get().type())) {
+                errors.add("Data binding type mismatch from "
+                        + binding.sourceNodeId().value() + ":" + binding.sourcePort()
+                        + " to " + binding.targetNodeId().value() + ":" + binding.targetPort());
+            }
+        }
+        for (NodeDefinition node : definition.nodes()) {
+            for (var input : node.inputs()) {
+                String key = node.id().value() + ":" + input.name();
+                if (input.required() && input.defaultValue() == null && !boundInputs.contains(key)) {
+                    errors.add("Required input port is not bound: " + key);
+                }
+            }
+        }
+    }
+
 }

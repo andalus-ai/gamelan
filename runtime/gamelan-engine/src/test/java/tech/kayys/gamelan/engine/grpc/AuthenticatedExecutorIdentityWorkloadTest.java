@@ -99,7 +99,8 @@ class AuthenticatedExecutorIdentityWorkloadTest {
                 "executor-1", "email", caller.workloadIdentity(), Instant.now());
         when(repository.findByExecutorId("executor-1"))
                 .thenReturn(Uni.createFrom().item(Optional.of(ownership)));
-        when(repository.revoke("executor-1", caller.workloadIdentity(), org.mockito.ArgumentMatchers.any()))
+        when(repository.revoke(org.mockito.ArgumentMatchers.eq("executor-1"),
+                org.mockito.ArgumentMatchers.eq(caller.workloadIdentity()), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(Uni.createFrom().item(true));
 
         assertEquals("executor-1", resolver.revokeExecutor(caller, "executor-1").await().indefinitely());

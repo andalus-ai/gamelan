@@ -7,7 +7,7 @@ import java.util.Optional;
 
 import io.quarkus.arc.properties.IfBuildProperty;
 import io.smallrye.mutiny.Uni;
-import io.vertx.mutiny.pgclient.PgPool;
+import io.vertx.mutiny.sqlclient.Pool;
 import io.vertx.mutiny.sqlclient.Row;
 import io.vertx.mutiny.sqlclient.RowSet;
 import io.vertx.mutiny.sqlclient.SqlConnection;
@@ -38,7 +38,7 @@ public class PostgresExecutorOwnershipRepository implements ExecutorOwnershipRep
             """;
 
     @Inject
-    PgPool pgPool;
+    Pool pgPool;
 
     @Override
     public Uni<OwnershipClaimResult> claim(ExecutorOwnership requested) {
@@ -102,9 +102,14 @@ public class PostgresExecutorOwnershipRepository implements ExecutorOwnershipRep
                            AND status = 'ACTIVE'
                         RETURNING executor_id, executor_type
                         """)
-                        .execute(Tuple.of(toOffsetDateTime(revokedAt), executorId.trim(),
-                                owner.issuer(), owner.subject(), owner.tenantId(),
-                                owner.releaseId(), owner.workloadId()))
+                        .execute(Tuple.tuple()
+                                .addValue(toOffsetDateTime(revokedAt))
+                                .addValue(executorId.trim())
+                                .addValue(owner.issuer())
+                                .addValue(owner.subject())
+                                .addValue(owner.tenantId())
+                                .addValue(owner.releaseId())
+                                .addValue(owner.workloadId()))
                         .onItem().transformToUni(updated -> {
                             if (updated.size() == 0) {
                                 return Uni.createFrom().item(false);
@@ -126,16 +131,29 @@ public class PostgresExecutorOwnershipRepository implements ExecutorOwnershipRep
                     workload_id, executor_type, occurred_at
                 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NOW())
                 """)
-                .execute(Tuple.of(executorId, eventType, issuer, subject, tenantId,
-                        releaseId, workloadId, executorType))
+                .execute(Tuple.tuple()
+                        .addValue(executorId)
+                        .addValue(eventType)
+                        .addValue(issuer)
+                        .addValue(subject)
+                        .addValue(tenantId)
+                        .addValue(releaseId)
+                        .addValue(workloadId)
+                        .addValue(executorType))
                 .replaceWithVoid();
     }
 
     private static Tuple toTuple(ExecutorOwnership ownership) {
-        return Tuple.of(ownership.executorId(), ownership.issuer(), ownership.subject(),
-                ownership.tenantId(), ownership.releaseId(), ownership.workloadId(),
-                ownership.executorType(), toOffsetDateTime(ownership.createdAt()),
-                toOffsetDateTime(ownership.updatedAt()));
+        return Tuple.tuple()
+                .addValue(ownership.executorId())
+                .addValue(ownership.issuer())
+                .addValue(ownership.subject())
+                .addValue(ownership.tenantId())
+                .addValue(ownership.releaseId())
+                .addValue(ownership.workloadId())
+                .addValue(ownership.executorType())
+                .addValue(toOffsetDateTime(ownership.createdAt()))
+                .addValue(toOffsetDateTime(ownership.updatedAt()));
     }
 
     private static OwnershipClaimResult classifyConflict(RowSet<Row> rows, ExecutorOwnership requested) {

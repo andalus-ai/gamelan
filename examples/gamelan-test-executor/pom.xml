@@ -17,11 +17,16 @@
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
     </properties>
 
-
     <dependencies>
         <dependency>
             <groupId>tech.kayys.gamelan</groupId>
             <artifactId>gamelan-sdk-executor-core</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!-- Enables this example worker to register and consume tasks over the remote gRPC stream. -->
+        <dependency>
+            <groupId>tech.kayys.gamelan</groupId>
+            <artifactId>gamelan-sdk-executor-remote</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
@@ -30,7 +35,12 @@
         </dependency>
         <dependency>
             <groupId>io.quarkus</groupId>
-            <artifactId>quarkus-rest</artifactId>
+            <artifactId>quarkus-rest-jackson</artifactId>
+        </dependency>
+        <!-- Provides the CDI-managed Jackson ObjectMapper required by GrpcMapper. -->
+        <dependency>
+            <groupId>io.quarkus</groupId>
+            <artifactId>quarkus-jackson</artifactId>
         </dependency>
         <dependency>
             <groupId>io.quarkus</groupId>

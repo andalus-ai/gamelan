@@ -151,6 +151,7 @@ See [executor workload identity security contract](docs/security/release-scoped-
 - [Andalus integration boundary](docs/architecture/andalus-integration-boundary.md)
 - [Canonical DAG topology reuse](docs/architecture/canonical-dag-topology-reuse.md)
 - [Dependency boundary status](docs/architecture/dependency-boundaries.md)
+- [Current implementation conformance](docs/architecture/current-implementation-conformance.md)
 - [Framework decoupling audit](docs/architecture/framework-decoupling-audit.md)
 - [Build profiles](docs/BUILD_PROFILES.md)
 - [Deployment guide](docs/DEPLOYMENT_GUIDE.md)
