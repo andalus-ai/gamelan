@@ -2,6 +2,7 @@ package tech.kayys.gamelan.engine.plugin;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -10,6 +11,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -59,6 +61,22 @@ class PluginManagerTest {
                 "failing:stop",
                 "succeeding:initialize",
                 "succeeding:start"), lifecycle);
+    }
+
+    @Test
+    void classpathProviderFactoriesRunOnTheWorkerPool() {
+        Thread callerThread = Thread.currentThread();
+        AtomicReference<Thread> factoryThread = new AtomicReference<>();
+        TestPlugin plugin = new TestPlugin("worker-thread", lifecycle, false);
+
+        pluginManager.loadDiscoveredPlugins(List.of(() -> {
+            factoryThread.set(Thread.currentThread());
+            return plugin;
+        }), List.of()).await().atMost(Duration.ofSeconds(5));
+
+        assertNotSame(callerThread, factoryThread.get(),
+                "ServiceLoader provider construction must not run on the caller/event-loop thread");
+        assertTrue(pluginManager.getPlugin("worker-thread").isPresent());
     }
 
     @Test
