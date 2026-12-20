@@ -95,7 +95,7 @@ class PostgresNodeFailureTransitionCoordinator {
                                 if (existing.isPresent()) {
                                     return duplicateOrConflict(request, existing.get());
                                 }
-                                if (currentVersion != command.expectedVersion()) {
+                                if (currentVersion != command.expectedPersistenceRevision()) {
                                     return persistStale(connection, request, command.expectedVersion(), currentVersion);
                                 }
                                 long expectedNextEventSequence = Math.addExact(
