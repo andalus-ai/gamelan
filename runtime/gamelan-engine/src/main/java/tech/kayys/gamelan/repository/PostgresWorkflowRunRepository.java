@@ -87,11 +87,11 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
                 return Panache.withTransaction(() -> getSession().flatMap(session -> session.merge(entity)
                                 .call(session::flush)
                                 .invoke(merged -> {
-                                        if (merged.getVersion() == null) {
+                                        if (merged.getPersistenceRevision() == null) {
                                                 throw new IllegalStateException(
                                                                 "Persisted workflow run has no optimistic revision");
                                         }
-                                        run.markSnapshotPersisted(merged.getVersion());
+                                        run.markSnapshotPersisted(merged.getPersistenceRevision());
                                 })))
                                 .map(merged -> run);
         }
