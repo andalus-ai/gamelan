@@ -83,6 +83,12 @@ class PostgresNodeFailureTransitionCoordinator {
                                 "Persisted workflow run has no optimistic version"));
                     }
                     long currentVersion = version;
+                    Long eventSequence = runRow.getLong("event_sequence");
+                    if (eventSequence == null || eventSequence < 0) {
+                        return Uni.createFrom().failure(new IllegalStateException(
+                                "Persisted workflow run has no valid event sequence"));
+                    }
+                    long currentEventSequence = eventSequence;
 
                     return operationLedger.find(connection, key)
                             .flatMap(existing -> {
@@ -91,6 +97,12 @@ class PostgresNodeFailureTransitionCoordinator {
                                 }
                                 if (currentVersion != command.expectedVersion()) {
                                     return persistStale(connection, request, command.expectedVersion(), currentVersion);
+                                }
+                                long expectedNextEventSequence = Math.addExact(
+                                        currentEventSequence, command.events().size());
+                                if (command.snapshot().getEventSequence() != expectedNextEventSequence) {
+                                    return Uni.createFrom().failure(new IllegalArgumentException(
+                                            "Snapshot event sequence must equal the persisted watermark plus the committed event count"));
                                 }
                                 return persistApplied(
                                         connection, command, request, runId, tenantId);
