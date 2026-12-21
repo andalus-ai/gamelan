@@ -518,8 +518,7 @@ mode disabled until those checks pass.
 - **[implemented, CI pending]** Added a Testcontainers-backed PostgreSQL integration fixture and repository tests in `runtime/gamelan-runtime-distributed`.
 - Coverage includes same-owner concurrent first claims (one `CLAIMED`, one `ALREADY_OWNED`), competing workload claims (one winner), owner/type conflict privacy, owner-checked revocation, concurrent revocation audit idempotency, and permanent reservation of revoked IDs.
 - Added Testcontainers JUnit/PostgreSQL test dependencies to the distributed runtime module.
-- **[test added on PR #415; CI pending]** A PostgreSQL regression test now commits a retrying node snapshot and wake-up intent, deletes the outbox row to simulate acknowledgement/loss, and verifies the retry deadline remains in the durable `node_executions` JSONB snapshot.
-- **[not yet proven]** The PR #415 test does not yet execute the recovery scan against a reloaded PostgreSQL run or prove retry republishing after process restart. Registry-failure recovery, gRPC end-to-end enforcement, and multi-process/multi-replica behavior also remain open.
+- **[not yet proven]** These tests have not been executed in this environment. They do not yet prove process restart recovery, registry-failure recovery, gRPC end-to-end enforcement, or multi-process/multi-replica behavior.
 - Keep `gamelan.executor-ownership.mode=strict`; workload mode remains disabled pending CI, runtime RPC conformance, and failure-injection verification.
 ## AB2.16b — Failure-transition version semantics gate
 
@@ -531,6 +530,6 @@ mode disabled until those checks pass.
 - The standard repository path, snapshot writer, and internal failure coordinator now map and persist the two counters separately.
 - The coordinator records both values in the terminal idempotency outcome.
 
-**Not yet proven:** merge-commit CI and PostgreSQL integration results (currently queued), clean-install and populated-database migration behavior, partial-commit persistence round trips, rollback/replay/concurrency under the separated counters, and retry recovery after wake-up acknowledgement or loss.
+**Not yet proven:** merge-commit CI and PostgreSQL integration results (currently queued), clean-install and populated-database migration behavior, partial-commit persistence round trips, rollback/replay/concurrency under the separated counters, and retry recovery after wake-up acknowledgement or loss. PR [#415](https://github.com/andalus-ai/gamelan/pull/415) adds an intermediate PostgreSQL assertion that the retry deadline remains in the run snapshot after the outbox row is removed; it does not yet prove restart/reload and retry republishing.
 
 Keep the public idempotent failure API internal until these gates pass. See [workflow-run-version-semantics-audit.md](architecture/workflow-run-version-semantics-audit.md) for the detailed contract and remaining acceptance criteria.
