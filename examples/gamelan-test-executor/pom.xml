@@ -37,7 +37,7 @@
             <groupId>io.quarkus</groupId>
             <artifactId>quarkus-rest-jackson</artifactId>
         </dependency>
-        <!-- Provides the CDI-managed Jackson ObjectMapper required by GrpcMapper. -->
+        <!-- Keeps the Quarkus Jackson 3 integration for this application; the Jackson 2 ObjectMapper required by GrpcMapper is supplied by gamelan-protocol-grpc. -->
         <dependency>
             <groupId>io.quarkus</groupId>
             <artifactId>quarkus-jackson</artifactId>
