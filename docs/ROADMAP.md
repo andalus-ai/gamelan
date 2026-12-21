@@ -530,7 +530,7 @@ mode disabled until those checks pass.
 - The standard repository path, snapshot writer, and internal failure coordinator now map and persist the two counters separately.
 - The coordinator records both values in the terminal idempotency outcome.
 
-**Not yet proven:** merge-commit CI and PostgreSQL integration results (currently queued), clean-install and populated-database migration behavior, partial-commit persistence round trips, rollback/replay/concurrency under the separated counters, and retry recovery after wake-up acknowledgement or loss.
+**Not yet proven:** merge-commit CI and PostgreSQL integration results (currently queued), clean-install and populated-database migration behavior, partial-commit persistence round trips, rollback/replay/concurrency under the separated counters, and retry recovery after wake-up acknowledgement or loss. PR [#415](https://github.com/andalus-ai/gamelan/pull/415) now covers the persistence boundary and a separate PostgreSQL active-run scan that reloads the JSONB snapshot into a fresh domain run and preserves the retry deadline. It still does not invoke `WorkflowRecoveryService` against that reloaded run or prove retry rescheduling/publication after process restart.
 
 Keep the public idempotent failure API internal until these gates pass. See [workflow-run-version-semantics-audit.md](architecture/workflow-run-version-semantics-audit.md) for the detailed contract and remaining acceptance criteria.
 
