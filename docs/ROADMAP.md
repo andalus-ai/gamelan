@@ -518,7 +518,8 @@ mode disabled until those checks pass.
 - **[implemented, CI pending]** Added a Testcontainers-backed PostgreSQL integration fixture and repository tests in `runtime/gamelan-runtime-distributed`.
 - Coverage includes same-owner concurrent first claims (one `CLAIMED`, one `ALREADY_OWNED`), competing workload claims (one winner), owner/type conflict privacy, owner-checked revocation, concurrent revocation audit idempotency, and permanent reservation of revoked IDs.
 - Added Testcontainers JUnit/PostgreSQL test dependencies to the distributed runtime module.
-- **[not yet proven]** These tests have not been executed in this environment. They do not yet prove process restart recovery, registry-failure recovery, gRPC end-to-end enforcement, or multi-process/multi-replica behavior.
+- **[test added on PR #415; CI pending]** A PostgreSQL regression test now commits a retrying node snapshot and wake-up intent, deletes the outbox row to simulate acknowledgement/loss, and verifies the retry deadline remains in the durable `node_executions` JSONB snapshot.
+- **[not yet proven]** The PR #415 test does not yet execute the recovery scan against a reloaded PostgreSQL run or prove retry republishing after process restart. Registry-failure recovery, gRPC end-to-end enforcement, and multi-process/multi-replica behavior also remain open.
 - Keep `gamelan.executor-ownership.mode=strict`; workload mode remains disabled pending CI, runtime RPC conformance, and failure-injection verification.
 ## AB2.16b — Failure-transition version semantics gate
 
