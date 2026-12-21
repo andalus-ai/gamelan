@@ -530,6 +530,18 @@ mode disabled until those checks pass.
 - The standard repository path, snapshot writer, and internal failure coordinator now map and persist the two counters separately.
 - The coordinator records both values in the terminal idempotency outcome.
 
-**Not yet proven:** merge-commit CI and PostgreSQL integration results (currently queued), clean-install and populated-database migration behavior, partial-commit persistence round trips, rollback/replay/concurrency under the separated counters, and retry recovery after wake-up acknowledgement or loss.
+**Not yet proven:** merge-commit CI and PostgreSQL integration results (currently queued), clean-install and populated-database migration behavior, partial-commit persistence round trips, rollback/replay/concurrency under the separated counters, and retry recovery after wake-up acknowledgement or loss. PR [#415](https://github.com/andalus-ai/gamelan/pull/415) now covers the persistence boundary and a separate PostgreSQL active-run scan that reloads the JSONB snapshot into a fresh domain run and preserves the retry deadline. It still does not invoke `WorkflowRecoveryService` against that reloaded run or prove retry rescheduling/publication after process restart.
 
 Keep the public idempotent failure API internal until these gates pass. See [workflow-run-version-semantics-audit.md](architecture/workflow-run-version-semantics-audit.md) for the detailed contract and remaining acceptance criteria.
+
+
+## AB2.17 — Jackson 2 CDI provider ownership for gRPC
+
+**[implemented on branch, CI pending]** The Jackson 2 `ObjectMapper` provider is being colocated with `GrpcMapper` in `gamelan-protocol-grpc` rather than `gamelan-engine`:
+
+- `gamelan-protocol-grpc` already declares the Jackson 2 databind and Java Time modules, has CDI/Arc support, and builds a Jandex index. The protocol artifact is therefore the correct owner of the CDI bean needed by `GrpcMapper`.
+- `gamelan-sdk-executor-remote` depends on the protocol artifact, so remote executor hosts receive the producer without depending on the full workflow engine.
+- The provider's `Instant`/`Duration` round-trip test moves with the producer into the protocol module.
+- The old engine-owned producer and its test are removed to avoid duplicate CDI beans.
+
+**Not yet proven:** Quarkus 4 augmentation of the remote executor example, CDI bean discovery through the protocol Jandex index, the full Maven/Gradle build, and downstream application compatibility. Do not treat this as fixed until CI validates the actual remote executor host.

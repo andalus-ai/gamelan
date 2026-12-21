@@ -422,3 +422,12 @@ This protocol module is used by `gamelan-sdk-executor-remote` for gRPC transport
 - **[Gamelan Protocol - Kafka](../gamelan-protocol-kafka/README.md)**: For asynchronous event-based communication
 - **[Remote Executor SDK](../../sdk/gamelan-sdk-executor-remote/README.md)**: Uses this protocol for gRPC transport
 - **[Gamelan Protocol Buffers](gamelan.proto)**: Full .proto file definitions
+
+
+## Jackson 2 compatibility for the Quarkus 4 gRPC adapter
+
+`GrpcMapper` currently injects `com.fasterxml.jackson.databind.ObjectMapper`, while Quarkus 4's REST/Jackson integration uses Jackson 3. The protocol module owns the Jackson 2 compatibility provider because it owns the mapper and declares both `jackson-databind` and `jackson-datatype-jsr310`.
+
+The provider is CDI-discoverable from this artifact (the module builds a Jandex index), so hosts using `gamelan-sdk-executor-remote` receive the required bean through the protocol dependency. They must not add the full `gamelan-engine` solely to satisfy this injection.
+
+The provider registers `JavaTimeModule` because mapped workflow and task values may contain `Instant` and `Duration`. Its focused round-trip test lives alongside the provider in this module.

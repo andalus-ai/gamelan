@@ -1,22 +1,26 @@
 package tech.kayys.gamelan.grpc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
+
+import java.time.Duration;
+import java.time.Instant;
+
+import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.time.Instant;
-import org.junit.jupiter.api.Test;
 
 class Jackson2ObjectMapperProducerTest {
 
+    record Stamped(String id, Instant at, Duration ttl) {
+    }
+
     @Test
-    void producesMapperWithJavaTimeSupport() throws Exception {
+    void producedMapperRoundTripsJavaTimeTypes() throws Exception {
         ObjectMapper mapper = new Jackson2ObjectMapperProducer().objectMapper();
-        Instant value = Instant.parse("2026-12-21T02:00:00Z");
+        Stamped in = new Stamped("lease-1", Instant.parse("2026-12-09T08:00:00.123456789Z"), Duration.ofMinutes(2));
 
-        String json = mapper.writeValueAsString(value);
+        Stamped out = mapper.readValue(mapper.writeValueAsString(in), Stamped.class);
 
-        assertNotNull(json);
-        assertEquals(value, mapper.readValue(json, Instant.class));
+        assertEquals(in, out);
     }
 }

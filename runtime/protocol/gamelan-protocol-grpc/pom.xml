@@ -13,6 +13,7 @@
     <name>Gamelan gRPC Protocol</name>
     <properties>
         <lombok.version>1.18.42</lombok.version>
+        <jackson2.version>2.21.1</jackson2.version>
         <quarkus.platform.artifact-id>quarkus-bom</quarkus.platform.artifact-id>
         <quarkus.platform.group-id>io.quarkus.platform</quarkus.platform.group-id>
     </properties>
@@ -59,10 +60,12 @@
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
+            <version>${jackson2.version}</version>
         </dependency>
         <dependency>
             <groupId>com.fasterxml.jackson.datatype</groupId>
             <artifactId>jackson-datatype-jsr310</artifactId>
+            <version>${jackson2.version}</version>
         </dependency>
 
         <!-- Testing -->
