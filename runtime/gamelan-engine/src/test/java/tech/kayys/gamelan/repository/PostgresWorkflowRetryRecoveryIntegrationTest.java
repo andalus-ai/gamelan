@@ -124,5 +124,13 @@ class PostgresWorkflowRetryRecoveryIntegrationTest {
         assertEquals(2, execution.getAttempt());
         assertEquals(RETRY_AT, execution.getRetryAt(),
                 "the recovery scan must reconstruct the retry deadline from the persisted JSONB snapshot");
+
+        var plan = new tech.kayys.gamelan.workflow.WorkflowRecoveryAnalyzer()
+                .analyze(reloaded, RETRY_AT.minusSeconds(30), Duration.ZERO);
+        assertEquals(1, plan.retryWakeups().size(),
+                "the analyzer must classify the reloaded future retry as a retry wake-up");
+        assertEquals(NodeId.of(NODE_ID), plan.retryWakeups().getFirst().nodeId());
+        assertEquals(2, plan.retryWakeups().getFirst().attempt());
+        assertEquals(RETRY_AT, plan.retryWakeups().getFirst().retryAt());
     }
 }
