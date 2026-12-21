@@ -6,12 +6,12 @@ import jakarta.enterprise.inject.Produces;
 import jakarta.inject.Singleton;
 
 /**
- * Supplies the Jackson 2 mapper required by this protocol adapter's CDI
- * components while the Quarkus 4 application uses Jackson 3 for REST.
+ * Supplies the Jackson 2 mapper required by {@link GrpcMapper}.
  *
- * <p>The gRPC adapter owns the legacy Jackson 2 dependency and its
- * {@code GrpcMapper}; consumers such as remote executor applications must not
- * need to depend on the full Gamelan engine merely to satisfy this injection.
+ * <p>Quarkus 4 exposes Jackson 3 through its standard Jackson extension,
+ * while this protocol adapter still uses Jackson 2 APIs. Keeping the bridge
+ * in this module makes the CDI dependency travel with the mapper instead of
+ * relying on an unrelated runtime-engine artifact to provide it.
  */
 @Singleton
 public class Jackson2ObjectMapperProducer {
