@@ -522,7 +522,7 @@ mode disabled until those checks pass.
 - Keep `gamelan.executor-ownership.mode=strict`; workload mode remains disabled pending CI, runtime RPC conformance, and failure-injection verification.
 ## AB2.16b — Failure-transition version semantics gate
 
-**Implementation in progress on PR #412** (`feat/workflow-event-sequence-persistence-revision`):
+**[merged, verification pending]** PR [#412](https://github.com/andalus-ai/gamelan/pull/412) merged the event-sequence/persistence-revision separation into `main` on 2026-12-20:
 
 - The aggregate retains event-count semantics through the compatibility `getVersion()` accessor and exposes an explicit event-sequence watermark.
 - Persistence revision is carried separately and remains the JPA `@Version` / PostgreSQL compare-and-set value.
@@ -530,6 +530,6 @@ mode disabled until those checks pass.
 - The standard repository path, snapshot writer, and internal failure coordinator now map and persist the two counters separately.
 - The coordinator records both values in the terminal idempotency outcome.
 
-**Not yet proven:** full CI, clean-install and populated-database migration behavior, partial-commit persistence round trips, rollback/replay/concurrency under the separated counters, and retry recovery after wake-up acknowledgement or loss.
+**Not yet proven:** merge-commit CI and PostgreSQL integration results (currently queued), clean-install and populated-database migration behavior, partial-commit persistence round trips, rollback/replay/concurrency under the separated counters, and retry recovery after wake-up acknowledgement or loss.
 
 Keep the public idempotent failure API internal until these gates pass. See [workflow-run-version-semantics-audit.md](architecture/workflow-run-version-semantics-audit.md) for the detailed contract and remaining acceptance criteria.
