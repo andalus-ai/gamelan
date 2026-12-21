@@ -59,9 +59,9 @@ Recommended mapping:
 
 The precise public naming and compatibility bridge should be decided before implementation. Do not add a second loosely defined `version` field or reuse event count as a database row revision.
 
-## Implementation slice now staged
+## Merged implementation — PR #412
 
-The current implementation branch applies the separation without changing the historic domain event-count behavior:
+PR [#412](https://github.com/andalus-ai/gamelan/pull/412) merged this implementation into `main` on 2026-12-20 without changing the historic domain event-count behavior:
 
 - `WorkflowRun.getVersion()` remains the compatibility accessor for the committed event sequence watermark. `markEventsAsCommitted(...)` still advances it by the number of events actually committed, including partial batches.
 - `WorkflowRun.persistenceRevision` is a separate aggregate value. `markSnapshotPersisted(...)` advances only this value after a successful repository flush.
@@ -72,7 +72,7 @@ The current implementation branch applies the separation without changing the hi
 - The raw-SQL snapshot writer persists `event_sequence` while the database trigger advances `version` once. The node-failure coordinator validates the event watermark against the locked watermark plus the number of events in the command.
 - Mapping tests and PostgreSQL integration coverage now include distinct counters and a multi-event transition.
 
-This is a staged implementation, not a completed verification claim. The PR must pass the full CI and PostgreSQL integration suite before it is treated as authoritative behavior.
+The implementation is merged, but this is not a completed verification claim. The merge-commit CI and PostgreSQL integration suite must pass before the separated-counter behavior is treated as verified.
 
 ## Retry and wake-up intent
 
@@ -98,4 +98,4 @@ Do not add a second retry table until the recovery/query path is shown to be ins
 
 ## Scope and non-claims
 
-The implementation branch changes runtime source and schema but does not expose a new public failure API. It does not claim that the coordinator is production-safe, that retry recovery is end-to-end proven, or that CI is green. The current transaction work remains an internal persistence implementation until the gates above pass.
+The merged implementation changes runtime source and schema but does not expose a new public failure API. It does not claim that the coordinator is production-safe, that retry recovery is end-to-end proven, or that CI is green. The current transaction work remains an internal persistence implementation until the gates above pass.
