@@ -23,7 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.quarkus.test.common.QuarkusTestResource;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.mockito.InjectMock;
@@ -45,6 +45,7 @@ import tech.kayys.gamelan.engine.workflow.WorkflowMode;
 import tech.kayys.gamelan.engine.workflow.WorkflowRun;
 import tech.kayys.gamelan.engine.workflow.WorkflowRunId;
 import tech.kayys.gamelan.scheduler.RetryManager;
+import tech.kayys.gamelan.repository.PostgresWorkflowRunRepositoryTestFactory;
 import tech.kayys.gamelan.repository.PostgresWorkflowRunRepositoryTestResource;
 
 @QuarkusTest
@@ -63,6 +64,9 @@ class PostgresRetryRecoveryIntegrationTest {
 
     @Inject
     Pool pgPool;
+
+    @Inject
+    ObjectMapper objectMapper;
 
     @InjectMock
     RetryManager retryManager;
@@ -125,8 +129,8 @@ class PostgresRetryRecoveryIntegrationTest {
         verify(retryManager).scheduleRetry(
                 eq(runB), eq(tenantB), eq(NODE_ID), eq(2), any(Duration.class));
 
-        // A new service instance simulates a process restart: it has no prior in-memory
-        // schedule and must reconstruct both entries from the PostgreSQL snapshots.
+        // Both the recovery service and repository adapter are newly constructed. Only
+        // PostgreSQL and the definition repository remain shared across this restart boundary.
         WorkflowRecoveryService restartedRecoveryService = newRecoveryService();
         WorkflowRecoveryService.RecoverySweepResult restarted =
                 restartedRecoveryService.recoverActiveRuns().await().indefinitely();
@@ -223,7 +227,8 @@ class PostgresRetryRecoveryIntegrationTest {
 
     private WorkflowRecoveryService newRecoveryService() {
         WorkflowRecoveryService service = new WorkflowRecoveryService();
-        service.runRepository = workflowRunRepository;
+        service.runRepository = PostgresWorkflowRunRepositoryTestFactory.newInstance(
+                pgPool, objectMapper, workflowDefinitionRepository);
         service.retryManager = retryManager;
         service.analyzer = new WorkflowRecoveryAnalyzer();
         service.meterRegistry = new SimpleMeterRegistry();
