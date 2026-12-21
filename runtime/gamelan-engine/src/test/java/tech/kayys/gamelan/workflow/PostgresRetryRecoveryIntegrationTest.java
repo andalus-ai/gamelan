@@ -4,11 +4,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.mock;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -31,6 +34,8 @@ import io.smallrye.mutiny.Uni;
 import io.vertx.mutiny.sqlclient.Pool;
 import io.vertx.mutiny.sqlclient.Tuple;
 import tech.kayys.gamelan.engine.error.ErrorInfo;
+import tech.kayys.gamelan.engine.event.WorkflowRunUpdateEvent;
+import tech.kayys.gamelan.engine.event.WorkflowRunWakeupPublisher;
 import tech.kayys.gamelan.engine.node.NodeDefinition;
 import tech.kayys.gamelan.engine.node.NodeId;
 import tech.kayys.gamelan.engine.node.NodeType;
@@ -148,6 +153,42 @@ class PostgresRetryRecoveryIntegrationTest {
         // or rewrite the authoritative retry deadline.
         assertPersistedRetry(tenantA, runA, retryAtA);
         assertPersistedRetry(tenantB, runB, retryAtB);
+    }
+
+    @Test
+    void publishesWakeupForDueRetryFromPostgresAfterWakeupAcknowledgement() {
+        TenantId tenant = TenantId.of("due-retry-tenant");
+        WorkflowRunId runId = WorkflowRunId.of("due-retry-run");
+        Instant retryAt = Instant.now().minusSeconds(5);
+
+        persistRetryableRun(tenant, runId, "due-retry-definition", retryAt);
+        insertWakeup(runId, tenant);
+        acknowledgeWakeups();
+
+        WorkflowRunWakeupPublisher wakeupPublisher = mock(WorkflowRunWakeupPublisher.class);
+        when(wakeupPublisher.publish(any(WorkflowRunUpdateEvent.class)))
+                .thenReturn(Uni.createFrom().voidItem());
+
+        WorkflowRecoveryService recoveryService = newRecoveryService();
+        recoveryService.wakeupPublisher = wakeupPublisher;
+
+        WorkflowRecoveryService.RecoverySweepResult result =
+                recoveryService.recoverActiveRuns().await().indefinitely();
+
+        assertEquals(1, result.scannedRuns());
+        assertEquals(1, result.dueRetries());
+        assertEquals(0, result.retryWakeups());
+        verify(wakeupPublisher).publish(argThat(event ->
+                event != null
+                        && event.runId().equals(runId.value())
+                        && tenant.value().equals(event.tenantId())
+                        && event.reason().equals("recovery-wakeup")));
+        verify(retryManager, never()).scheduleRetry(
+                any(), any(), any(), anyInt(), any(Duration.class));
+
+        // Due-retry recovery publishes a level-triggered run wake-up; it does not
+        // consume the retry attempt or rewrite the persisted retry deadline.
+        assertPersistedRetry(tenant, runId, retryAt);
     }
 
     private void persistRetryableRun(
