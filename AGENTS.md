@@ -139,6 +139,14 @@ The cross-project capability inventory and consolidation register is maintained 
 - Do not describe a test as restart coverage unless the test actually restarts the application/database or proves persisted state across a new repository/application instance.
 
 
+## Retry recovery and scheduler durability
+
+- Persisted node-execution snapshots, including tenant-scoped `retryAt` and attempt, are the authoritative retry state. Recovery must be able to rebuild scheduling state from those snapshots without relying on a wake-up outbox row still existing.
+- `InMemoryRetryManager` is the default and is process-local. Never describe it as durable; after a restart, the active-run recovery sweep must reconstruct pending schedules from persisted snapshots.
+- `RedisRetryManager` is conditional on `gamelan.scheduler.mode=redis`. Its sorted-set queue and expiring processing claims are a separate scheduler durability mechanism, not a replacement for persisted workflow state.
+- Tests with mocked repositories or Redis commands establish unit behavior only. Claim PostgreSQL restart recovery only after a test uses persisted PostgreSQL state across a fresh recovery-service/repository instance; claim Redis crash recovery only after real Redis integration coverage.
+- Keep retry scheduling tenant-aware and attempt-aware. Repeated recovery must be idempotent, and discovery must not itself increment the node attempt.
+- Do not add a retry table or change outbox semantics until the PostgreSQL snapshot/recovery integration proves the existing design insufficient.
 ## gRPC adapter CDI ownership
 
 - A CDI bean required by a protocol adapter must be discoverable from the protocol artifact itself; do not make remote SDK consumers depend on the full engine solely to obtain an adapter's producer.

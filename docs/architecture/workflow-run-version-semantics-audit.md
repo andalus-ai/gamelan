@@ -78,12 +78,23 @@ The implementation is merged, but this is not a completed verification claim. Th
 
 The failure coordinator's snapshot includes the node-execution JSON, including retry state and `retryAt`. The repository's general active-run recovery scan (`scanActiveRunsForRecovery`) reloads persisted active run snapshots; `WorkflowRecoveryAnalyzer` identifies retryable nodes with a non-null `retryAt`, separating already-due retries from future retry wake-ups. `WorkflowRecoveryService` then re-schedules future retry wake-ups through `RetryManager` and publishes a run wake-up for due retries. This is a real recovery path independent of the wake-up outbox, whose role remains coalescing delivery rather than schedule source of truth. Existing `WorkflowRecoveryServiceTest` covers due-retry wake-up publication and future-retry rescheduling with in-memory test doubles. PR [#415](https://github.com/andalus-ai/gamelan/pull/415) now adds two PostgreSQL checks: it writes a retry deadline with the snapshot and removes the outbox row to simulate acknowledgement/loss; then a separate active-run scan reloads the persisted JSONB into a fresh domain run and asserts that retry status, attempt, and deadline survive mapping. The service-level scheduling/publication step is still covered only by in-memory `WorkflowRecoveryServiceTest` doubles; invoking the recovery service against the reloaded PostgreSQL run after a process restart remains unproven. `scanDueNodeWaits` / `DueNodeWait.fromSnapshots` are a separate WAITING-deadline path and should not be confused with retry recovery. The implementation must prove that:
 
-1. retry status and due time are included in the snapshot written in the transaction;
-2. the wake-up is enqueued in that same transaction;
-3. after a lost/acknowledged wake-up, a recovery scan can still discover the due retry from persisted state; and
-4. duplicate operation replay does not create a new schedule or wake-up.
+There are two materially different retry-scheduler durability modes in the current implementation:
 
-Do not add a second retry table until the recovery/query path is shown to be insufficient. First prove the existing snapshot-plus-recovery model end to end.
+- `InMemoryRetryManager` is the `@DefaultBean`. Its retry queue is process-local. A restart loses queued entries, but a later active-run recovery sweep can reconstruct them from each persisted node's `retryAt`, provided the workflow snapshot remains durable and recovery is enabled.
+- `RedisRetryManager` is selected only when `gamelan.scheduler.mode=redis`. It stores retry deadlines in Redis sorted sets and uses a separate processing set with expiring claims/requeue behavior. This makes the scheduler queue itself restart/re-delivery capable, subject to Redis persistence and availability configuration; it does not replace the PostgreSQL workflow snapshot as the authoritative retry state.
+
+Existing `WorkflowRecoveryServiceTest` covers due-retry wake-up publication and future-retry rescheduling with in-memory repository/retry-manager doubles. `RedisRetryManagerTest` covers Redis command/claim behavior with mocks, not a real Redis restart. A new assertion in `PostgresNodeFailureTransitionIntegrationTest` verifies the failure coordinator writes `RETRYING`, the next attempt, and the exact `retryAt` into the PostgreSQL snapshot in the same atomic transaction as event history, operation ledger, and wake-up outbox. A new Testcontainers test, `PostgresRetryRecoveryIntegrationTest`, exercises the PostgreSQL snapshot -> outbox row acknowledgement/removal -> fresh recovery-service instance -> tenant-aware retry scheduling path for future retries. It verifies that a second fresh service and PostgreSQL repository adapter reconstruct the same attempt/deadline and that the persisted snapshot is not mutated by discovery. This test is added but has not yet passed CI; do not treat it as verified until its workflow succeeds. The PostgreSQL + real Redis combination and due-retry recovery from PostgreSQL remain unproven. `scanDueNodeWaits` / `DueNodeWait.fromSnapshots` are a separate WAITING-deadline path and must not be confused with retry recovery.
+
+The required integration evidence is:
+
+1. persist a retryable node snapshot with tenant, attempt, and `retryAt` through the PostgreSQL repository/coordinator;
+2. acknowledge or remove its wake-up outbox row;
+3. construct a fresh recovery service/repository view and prove the persisted snapshot still discovers the retry;
+4. prove future retries are re-scheduled and due retries cause a run wake-up, without incrementing the attempt during discovery;
+5. prove repeated recovery is idempotent and tenant-scoped; and
+6. separately exercise Redis-backed retry claims/requeue across a manager restart if Redis scheduler mode is claimed durable.
+
+Do not add a second retry table until these existing snapshot-plus-recovery paths are shown to be insufficient. Do not describe the default in-memory scheduler as a durable queue.
 
 ## Implementation gates
 
@@ -93,8 +104,9 @@ Do not add a second retry table until the recovery/query path is shown to be ins
 4. Make standard JPA repository updates use the actual loaded persistence revision and avoid detached-version fabrication.
 5. Update the raw-SQL snapshot writer and failure coordinator to use explicit persistence-revision and event-sequence fields.
 6. Add PostgreSQL integration tests for multi-event commits, stale writers, rollback, exact duplicate replay, concurrent first use, and cross-tenant isolation.
-7. Prove a retry remains discoverable after the outbox delivery record is acknowledged or lost.
-8. Only then expose a public idempotent failure API and update the compatibility/migration documentation.
+7. `PostgresRetryRecoveryIntegrationTest` proves future-retry reconstruction from persisted PostgreSQL snapshots after wake-up outbox removal, using fresh recovery-service instances and multiple tenants; require passing CI before claiming the behavior verified.
+8. Add PostgreSQL-backed due-retry wake-up coverage and real Redis restart/re-delivery coverage before claiming those modes verified.
+9. Only then expose a public idempotent failure API and update the compatibility/migration documentation.
 
 ## Scope and non-claims
 
