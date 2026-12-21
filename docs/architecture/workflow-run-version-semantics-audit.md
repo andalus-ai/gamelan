@@ -76,14 +76,25 @@ The implementation is merged, but this is not a completed verification claim. Th
 
 ## Retry and wake-up intent
 
-The failure coordinator's snapshot includes the node-execution JSON, including retry state and `retryAt`. The repository's general active-run recovery scan (`scanActiveRunsForRecovery`) reloads persisted active run snapshots; `WorkflowRecoveryAnalyzer` identifies retryable nodes with a non-null `retryAt`, separating already-due retries from future retry wake-ups. `WorkflowRecoveryService` then re-schedules future retry wake-ups through `RetryManager` and publishes a run wake-up for due retries. This is a real recovery path independent of the wake-up outbox, whose role remains coalescing delivery rather than schedule source of truth. Existing `WorkflowRecoveryServiceTest` covers due-retry wake-up publication and future-retry rescheduling with in-memory test doubles. However, the path has not yet been proven end to end against PostgreSQL after the outbox record is acknowledged or removed; that durability integration test remains required. `scanDueNodeWaits` / `DueNodeWait.fromSnapshots` are a separate WAITING-deadline path and should not be confused with retry recovery. The implementation must prove that:
+The failure coordinator's snapshot includes the node-execution JSON, including retry state and `retryAt`. The repository's general active-run recovery scan (`scanActiveRunsForRecovery`) reloads persisted active run snapshots; `WorkflowRecoveryAnalyzer` identifies retryable nodes with a non-null `retryAt`, separating already-due retries from future retry wake-ups. `WorkflowRecoveryService` re-schedules future retry wake-ups through `RetryManager` and publishes a run wake-up for due retries. This recovery path does not depend on the wake-up outbox as its retry-time source of truth.
 
-1. retry status and due time are included in the snapshot written in the transaction;
-2. the wake-up is enqueued in that same transaction;
-3. after a lost/acknowledged wake-up, a recovery scan can still discover the due retry from persisted state; and
-4. duplicate operation replay does not create a new schedule or wake-up.
+There are two materially different retry-scheduler durability modes in the current implementation:
 
-Do not add a second retry table until the recovery/query path is shown to be insufficient. First prove the existing snapshot-plus-recovery model end to end.
+- `InMemoryRetryManager` is the `@DefaultBean`. Its retry queue is process-local. A restart loses queued entries, but a later active-run recovery sweep can reconstruct them from each persisted node's `retryAt`, provided the workflow snapshot remains durable and recovery is enabled.
+- `RedisRetryManager` is selected only when `gamelan.scheduler.mode=redis`. It stores retry deadlines in Redis sorted sets and uses a separate processing set with expiring claims/requeue behavior. This makes the scheduler queue itself restart/re-delivery capable, subject to Redis persistence and availability configuration; it does not replace the PostgreSQL workflow snapshot as the authoritative retry state.
+
+Existing `WorkflowRecoveryServiceTest` covers due-retry wake-up publication and future-retry rescheduling with in-memory repository/retry-manager doubles. `RedisRetryManagerTest` covers Redis command/claim behavior with mocks, not a real Redis restart. No current test proves the complete PostgreSQL snapshot -> outbox acknowledgement/removal -> fresh recovery service -> retry schedule path, nor the PostgreSQL + real Redis combination. That remains an integration-test gate. `scanDueNodeWaits` / `DueNodeWait.fromSnapshots` are a separate WAITING-deadline path and must not be confused with retry recovery.
+
+The required integration evidence is:
+
+1. persist a retryable node snapshot with tenant, attempt, and `retryAt` through the PostgreSQL repository/coordinator;
+2. acknowledge or remove its wake-up outbox row;
+3. construct a fresh recovery service/repository view and prove the persisted snapshot still discovers the retry;
+4. prove future retries are re-scheduled and due retries cause a run wake-up, without incrementing the attempt during discovery;
+5. prove repeated recovery is idempotent and tenant-scoped; and
+6. separately exercise Redis-backed retry claims/requeue across a manager restart if Redis scheduler mode is claimed durable.
+
+Do not add a second retry table until these existing snapshot-plus-recovery paths are shown to be insufficient. Do not describe the default in-memory scheduler as a durable queue.
 
 ## Implementation gates
 
