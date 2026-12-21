@@ -118,7 +118,7 @@ class PostgresWorkflowRetryRecoveryIntegrationTest {
         WorkflowRun reloaded = page.runs().getFirst();
         assertEquals(RUN_ID, reloaded.getId().value());
         assertEquals(TENANT_ID, reloaded.getTenantId().value());
-        var execution = reloaded.getNodeExecution(NodeId.of(NODE_ID));
+        var execution = reloaded.getAllNodeExecutions().get(NodeId.of(NODE_ID));
         assertNotNull(execution);
         assertEquals("RETRYING", execution.getStatus().name());
         assertEquals(2, execution.getAttempt());
