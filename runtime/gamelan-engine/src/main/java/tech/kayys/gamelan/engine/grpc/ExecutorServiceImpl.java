@@ -58,23 +58,26 @@ public class ExecutorServiceImpl implements ExecutorService {
     public Uni<ExecutorRegistration> registerExecutor(
             RegisterExecutorRequest request) {
 
-        executorIdentity.requireOwns(request.getExecutorId());
+        AuthenticatedExecutorIdentity.Caller caller = executorIdentity.capture();
+        String executorType = executorType(request);
         LOG.info("gRPC: Registering executor: {}", request.getExecutorId());
 
-        ExecutorInfo executor = new ExecutorInfo(
-                request.getExecutorId(),
-                executorType(request),
-                tech.kayys.gamelan.engine.protocol.CommunicationType.GRPC,
-                request.getEndpoint(),
-                Duration.ofSeconds(30), // Default heartbeat interval
-                registrationMetadata(request));
-
-        return executorRegistry.registerExecutor(executor)
-                .replaceWith(ExecutorRegistration.newBuilder()
-                        .setExecutorId(request.getExecutorId())
-                        .setStatus("REGISTERED")
-                        .setRegisteredAt(mapper.toProtoTimestamp(Instant.now()))
-                        .build());
+        return executorIdentity.authorizeRegistration(caller, request.getExecutorId(), executorType)
+                .chain(executorId -> {
+                    ExecutorInfo executor = new ExecutorInfo(
+                            executorId,
+                            executorType,
+                            tech.kayys.gamelan.engine.protocol.CommunicationType.GRPC,
+                            request.getEndpoint(),
+                            Duration.ofSeconds(30),
+                            registrationMetadata(request));
+                    return executorRegistry.registerExecutor(executor)
+                            .replaceWith(ExecutorRegistration.newBuilder()
+                                    .setExecutorId(executorId)
+                                    .setStatus("REGISTERED")
+                                    .setRegisteredAt(mapper.toProtoTimestamp(Instant.now()))
+                                    .build());
+                });
     }
 
     // ==================== UNREGISTER EXECUTOR ====================
@@ -85,10 +88,13 @@ public class ExecutorServiceImpl implements ExecutorService {
     public Uni<Empty> unregisterExecutor(
             UnregisterExecutorRequest request) {
 
-        executorIdentity.requireOwns(request.getExecutorId());
-        LOG.info("gRPC: Unregistering executor: {}", request.getExecutorId());
-        return executorRegistry.unregisterExecutor(request.getExecutorId())
-                .replaceWith(Empty.getDefaultInstance());
+        AuthenticatedExecutorIdentity.Caller caller = executorIdentity.capture();
+        return executorIdentity.revokeExecutor(caller, request.getExecutorId())
+                .chain(executorId -> {
+                    LOG.info("gRPC: Unregistering executor: {}", executorId);
+                    return executorRegistry.unregisterExecutor(executorId)
+                            .replaceWith(Empty.getDefaultInstance());
+                });
     }
 
     // ==================== HEARTBEAT ====================
@@ -97,9 +103,9 @@ public class ExecutorServiceImpl implements ExecutorService {
     @RolesAllowed("gamelan-executor")
 
     public Uni<Empty> heartbeat(HeartbeatRequest request) {
-        String executorId = executorIdentity.requireOwns(request.getExecutorId());
-        // LOG.debug("gRPC: Heartbeat from: {}", request.getExecutorId());
-        return heartbeat(request, executorId)
+        AuthenticatedExecutorIdentity.Caller caller = executorIdentity.capture();
+        return executorIdentity.authorizeExecutor(caller, request.getExecutorId())
+                .chain(executorId -> heartbeat(request, executorId))
                 .replaceWith(Empty.getDefaultInstance());
     }
 
@@ -112,21 +118,19 @@ public class ExecutorServiceImpl implements ExecutorService {
     public Multi<ExecutionTask> streamTasks(
             StreamTasksRequest request) {
 
-        executorIdentity.requireOwns(request.getExecutorId());
-        LOG.info("gRPC: Starting task stream for executor: {}",
-                request.getExecutorId());
-
-        if (taskStreamBroker == null) {
-            LOG.warn("gRPC task stream requested, but no task stream broker is available");
-            return Multi.createFrom().empty();
-        }
-
-        return taskStreamBroker.stream(request.getExecutorId(), request.getMaxConcurrent())
-                .onItem().transform(task -> mapper.toProtoExecutionTask(
-                        task.taskId(),
-                        task.task(),
-                        task.context().leaseId(),
-                        task.context().fencingToken()));
+        AuthenticatedExecutorIdentity.Caller caller = executorIdentity.capture();
+        return executorIdentity.authorizeExecutor(caller, request.getExecutorId())
+                .onItem().transformToMulti(executorId -> {
+                    LOG.info("gRPC: Starting task stream for executor: {}", executorId);
+                    if (taskStreamBroker == null) {
+                        LOG.warn("gRPC task stream requested, but no task stream broker is available");
+                        return Multi.createFrom().empty();
+                    }
+                    return taskStreamBroker.stream(executorId, request.getMaxConcurrent())
+                            .onItem().transform(task -> mapper.toProtoExecutionTask(
+                                    task.taskId(), task.task(),
+                                    task.context().leaseId(), task.context().fencingToken()));
+                });
     }
 
     // ==================== ACKNOWLEDGE TASK ====================
@@ -136,11 +140,14 @@ public class ExecutorServiceImpl implements ExecutorService {
 
     @Override
     public Uni<Empty> acknowledgeTask(TaskAcknowledgement request) {
-        String executorId = executorIdentity.requireExecutorId();
-        LOG.trace("gRPC: Task acknowledged: {}", request.getTaskId());
-        DispatchContext context = new DispatchContext(
-                request.getQueueLeaseId(), request.getQueueFencingToken());
-        return acknowledgeTask(request.getTaskId(), executorId, context)
+        AuthenticatedExecutorIdentity.Caller caller = executorIdentity.capture();
+        return executorIdentity.authorizeExecutorMessage(caller, request.getExecutorId())
+                .chain(executorId -> {
+                    LOG.trace("gRPC: Task acknowledged: {}", request.getTaskId());
+                    DispatchContext context = new DispatchContext(
+                            request.getQueueLeaseId(), request.getQueueFencingToken());
+                    return acknowledgeTask(request.getTaskId(), executorId, context);
+                })
                 .replaceWith(Empty.getDefaultInstance());
     }
 
@@ -152,11 +159,13 @@ public class ExecutorServiceImpl implements ExecutorService {
     @Override
     public Uni<Empty> reportResults(Multi<TaskResult> results) {
 
-        String executorId = executorIdentity.requireExecutorId();
+        AuthenticatedExecutorIdentity.Caller caller = executorIdentity.capture();
         LOG.info("gRPC: Receiving task results stream");
 
         return results
-                .onItem().transformToUniAndConcatenate(result -> handleTaskResult(result, executorId))
+                .onItem().transformToUniAndConcatenate(result ->
+                        executorIdentity.authorizeExecutorMessage(caller, result.getExecutorId())
+                                .chain(executorId -> handleTaskResult(result, executorId)))
                 .collect().asList()
                 .replaceWith(Empty.getDefaultInstance());
     }
@@ -170,23 +179,28 @@ public class ExecutorServiceImpl implements ExecutorService {
     public Multi<EngineMessage> executeStream(
             Multi<ExecutorMessage> request) {
 
-        String executorId = executorIdentity.requireExecutorId();
+        AuthenticatedExecutorIdentity.Caller caller = executorIdentity.capture();
         LOG.info("gRPC: Starting bidirectional stream");
 
         return request.onItem().transformToUniAndConcatenate(message -> {
             if (message.hasHeartbeat()) {
-                LOG.trace("Heartbeat from executor: {}", message.getHeartbeat().getExecutorId());
-                return heartbeat(message.getHeartbeat(), executorId).replaceWith(EngineMessage.getDefaultInstance());
+                HeartbeatRequest heartbeat = message.getHeartbeat();
+                return executorIdentity.authorizeExecutor(caller, heartbeat.getExecutorId())
+                        .chain(executorId -> heartbeat(heartbeat, executorId))
+                        .replaceWith(EngineMessage.getDefaultInstance());
             } else if (message.hasResult()) {
-                LOG.debug("Result from executor: {}", message.getResult().getTaskId());
-                return handleTaskResult(message.getResult(), executorId).replaceWith(EngineMessage.getDefaultInstance());
+                TaskResult result = message.getResult();
+                return executorIdentity.authorizeExecutorMessage(caller, result.getExecutorId())
+                        .chain(executorId -> handleTaskResult(result, executorId))
+                        .replaceWith(EngineMessage.getDefaultInstance());
             } else if (message.hasAck()) {
-                LOG.trace("Task acknowledged: {}", message.getAck().getTaskId());
                 TaskAcknowledgement acknowledgement = message.getAck();
-                DispatchContext context = new DispatchContext(
-                        acknowledgement.getQueueLeaseId(),
-                        acknowledgement.getQueueFencingToken());
-                return acknowledgeTask(acknowledgement.getTaskId(), executorId, context)
+                return executorIdentity.authorizeExecutorMessage(caller, acknowledgement.getExecutorId())
+                        .chain(executorId -> {
+                            DispatchContext context = new DispatchContext(
+                                    acknowledgement.getQueueLeaseId(), acknowledgement.getQueueFencingToken());
+                            return acknowledgeTask(acknowledgement.getTaskId(), executorId, context);
+                        })
                         .replaceWith(EngineMessage.getDefaultInstance());
             }
             return Uni.createFrom().item(EngineMessage.getDefaultInstance());

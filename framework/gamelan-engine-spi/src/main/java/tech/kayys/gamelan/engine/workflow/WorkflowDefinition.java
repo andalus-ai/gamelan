@@ -41,7 +41,8 @@ public record WorkflowDefinition(
         @JsonProperty("outputs") Map<String, OutputDefinition> outputs,
         @JsonProperty("metadata") WorkflowMetadata metadata,
         @JsonProperty("defaultRetryPolicy") RetryPolicy defaultRetryPolicy,
-        @JsonProperty("compensationPolicy") CompensationPolicy compensationPolicy) {
+        @JsonProperty("compensationPolicy") CompensationPolicy compensationPolicy,
+        @JsonProperty("bindings") List<DataBinding> bindings) {
 
     public WorkflowDefinition {
         Objects.requireNonNull(id, "Workflow ID cannot be null");
@@ -54,6 +55,27 @@ public record WorkflowDefinition(
         metadata = metadata != null ? metadata : WorkflowMetadata.system();
         defaultRetryPolicy = defaultRetryPolicy != null ? defaultRetryPolicy : RetryPolicy.none();
         compensationPolicy = compensationPolicy != null ? compensationPolicy : CompensationPolicy.disabled();
+        bindings = bindings != null ? List.copyOf(bindings) : List.of();
+    }
+
+    /**
+     * Compatibility constructor for persisted definitions created before explicit data bindings.
+     */
+    public WorkflowDefinition(
+            WorkflowDefinitionId id,
+            TenantId tenantId,
+            String name,
+            String version,
+            String description,
+            WorkflowMode mode,
+            List<NodeDefinition> nodes,
+            Map<String, InputDefinition> inputs,
+            Map<String, OutputDefinition> outputs,
+            WorkflowMetadata metadata,
+            RetryPolicy defaultRetryPolicy,
+            CompensationPolicy compensationPolicy) {
+        this(id, tenantId, name, version, description, mode, nodes, inputs, outputs,
+                metadata, defaultRetryPolicy, compensationPolicy, List.of());
     }
 
     // ==================== NODE ACCESS ====================
@@ -66,8 +88,11 @@ public record WorkflowDefinition(
 
     @JsonIgnore
     public List<NodeDefinition> getStartNodes() {
+        Set<NodeId> nodesWithBindingPrerequisites = bindings.stream()
+                .map(DataBinding::targetNodeId)
+                .collect(Collectors.toSet());
         return nodes.stream()
-                .filter(NodeDefinition::isStartNode)
+                .filter(node -> node.isStartNode() && !nodesWithBindingPrerequisites.contains(node.id()))
                 .toList();
     }
 
@@ -130,6 +155,7 @@ public record WorkflowDefinition(
         private WorkflowMetadata metadata;
         private RetryPolicy defaultRetryPolicy;
         private CompensationPolicy compensationPolicy;
+        private List<DataBinding> bindings = new ArrayList<>();
 
         public Builder id(WorkflowDefinitionId id) {
             this.id = id;
@@ -206,6 +232,16 @@ public record WorkflowDefinition(
             return this;
         }
 
+        public Builder bindings(List<DataBinding> bindings) {
+            this.bindings = new ArrayList<>(bindings);
+            return this;
+        }
+
+        public Builder addBinding(DataBinding binding) {
+            this.bindings.add(binding);
+            return this;
+        }
+
         public WorkflowDefinition build() {
             return new WorkflowDefinition(
                     id,
@@ -219,7 +255,8 @@ public record WorkflowDefinition(
                     outputs,
                     metadata,
                     defaultRetryPolicy,
-                    compensationPolicy);
+                    compensationPolicy,
+                    bindings);
         }
 
         public WorkflowDefinition buildAndValidate() {

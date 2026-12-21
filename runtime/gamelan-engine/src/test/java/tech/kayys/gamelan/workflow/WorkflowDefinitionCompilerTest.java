@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -21,7 +22,9 @@ import tech.kayys.gamelan.engine.saga.CompensationPolicy;
 import tech.kayys.gamelan.engine.tenant.TenantId;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinition;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinitionId;
+import tech.kayys.gamelan.engine.workflow.WorkflowMetadata;
 import tech.kayys.gamelan.engine.workflow.WorkflowMode;
+import tech.kayys.gamelan.engine.workflow.WorkflowMetadata;
 
 class WorkflowDefinitionCompilerTest {
 
@@ -95,6 +98,32 @@ class WorkflowDefinitionCompilerTest {
         assertThrows(GamelanException.class, () -> compiler.compile(invalid));
 
         assertEquals(0, compiler.cacheSize());
+    }
+
+    @Test
+    void compile_doesNotAliasDefinitionsWithCollidingHashCodes() {
+        WorkflowDefinitionCompiler compiler = new WorkflowDefinitionCompiler();
+        compiler.cacheEnabled = true;
+        WorkflowDefinition first = workflow(
+                "wf-hash-collision",
+                WorkflowMode.FLOW,
+                List.of(nodeWithId("Aa")));
+        WorkflowDefinition second = workflow(
+                "wf-hash-collision",
+                WorkflowMode.FLOW,
+                List.of(nodeWithId("BB")));
+
+        assertEquals(first.hashCode(), second.hashCode(),
+                "The fixture must exercise a real WorkflowDefinition hash collision");
+
+        CompiledWorkflowDefinition firstCompiled = compiler.compile(first);
+        CompiledWorkflowDefinition secondCompiled = compiler.compile(second);
+
+        assertEquals(List.of(NodeId.of("Aa")), firstCompiled.startNodeIds());
+        assertEquals(List.of(NodeId.of("BB")), secondCompiled.startNodeIds());
+        assertTrue(firstCompiled != secondCompiled,
+                "Different compilation inputs must not reuse the same cached topology");
+        assertEquals(2, compiler.cacheSize());
     }
 
     @Test
@@ -217,7 +246,7 @@ class WorkflowDefinitionCompilerTest {
                 nodes,
                 Map.of(),
                 Map.of(),
-                null,
+                new WorkflowMetadata(Map.of(), Map.of(), Instant.EPOCH, "system"),
                 RetryPolicy.none(),
                 CompensationPolicy.disabled());
     }
@@ -230,6 +259,20 @@ class WorkflowDefinitionCompilerTest {
                 "local",
                 Map.of(),
                 java.util.Arrays.stream(dependencies).map(NodeId::of).toList(),
+                List.of(),
+                RetryPolicy.none(),
+                Duration.ZERO,
+                false);
+    }
+
+    private static NodeDefinition nodeWithId(String id) {
+        return new NodeDefinition(
+                NodeId.of(id),
+                "same-node-name",
+                NodeType.TASK,
+                "local",
+                Map.of(),
+                List.of(),
                 List.of(),
                 RetryPolicy.none(),
                 Duration.ZERO,

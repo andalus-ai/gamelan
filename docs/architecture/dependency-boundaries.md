@@ -1,78 +1,65 @@
 # Dependency boundaries
 
+**Last reconciled:** 2026-12-19
+
 ## Intended module layers
 
-Gamelan has three dependency layers:
+Gamelan has three main dependency layers:
 
-- **Framework** (`framework/**`): portable workflow model, lifecycle, orchestration contracts and implementations. It must not require a Quarkus runtime, Vert.x, CDI container APIs, or MicroProfile runtime APIs.
-- **SDK** (`sdk/**`): local SDKs remain portable; remote SDKs may depend on their selected transport implementation.
-- **Runtime and protocol adapters** (`runtime/**`): Quarkus, Vert.x, gRPC, Kafka, persistence-provider and hosting integrations belong here.
+- **Framework** (`framework/**`): workflow model, engine/plugin contracts, execution core and DAG extension. This layer is being made portable and must not require a Quarkus runtime or infrastructure service.
+- **SDK** (`sdk/**`): local SDKs should remain portable; remote SDKs may depend on their selected transport implementation.
+- **Runtime and protocol adapters** (`runtime/**`): Quarkus hosting, CDI composition, Vert.x integration, gRPC/Kafka protocols, persistence providers, executor registry and infrastructure integrations.
 
-A framework module may depend on stable Java/Jakarta data contracts only where those contracts are deliberately part of its public API. Container injection and hosting APIs are not framework contracts.
+A directory name is not proof of dependency purity. Inspect both Maven and Gradle declarations and the resolved compile/runtime graphs.
 
-## Transitional CI guard (R0.1)
+## Current declaration-level snapshot
 
-The framework Maven parent runs Maven Enforcer's `bannedDependencies` rule during `validate`.
-It searches transitively and ignores test scope. It currently uses `fail=false`: violations are
-reported as warnings so existing consumers and CI are not broken while the baseline is cleaned up.
+The following is a source/build-file inspection of the current `main` branch, not a claim that resolved transitive classpaths or every source import have been exhaustively checked.
 
-The initial forbidden dependency families are:
+| Module | Current direct declaration evidence | Remaining boundary work |
+|---|---|---|
+| `gamelan-engine-core` | Maven declares Jakarta CDI API, MicroProfile Config API, Mutiny and SLF4J. Quarkus JUnit dependencies are test-scoped. The current Maven production dependency block does not directly declare Quarkus Arc or Quarkus Vert.x. | Remove or adapt remaining container/config APIs; inspect source imports and Gradle declarations; prove the resolved classpath. |
+| `gamelan-engine-spi` | Maven declares Mutiny, SLF4J, CDI/Inject, Jackson annotations, Jakarta Validation and MicroProfile OpenAPI. | Inventory public signatures and source consumers; move hosting, serialization, validation and API-documentation concerns behind adapters where compatibility permits. |
+| `gamelan-plugin-spi` | The roadmap/audit records CDI, Mutiny, MicroProfile JWT and SmallRye Mutiny Vert.x WebClient coupling. | Re-fetch current Maven/Gradle declarations and source imports before treating this as a verified current list; separate portable plugin contracts from client/transport implementation. |
+| Local SDKs | Separate modules under `sdk/`; the profile catalog composes local and remote clients/executors independently. | Audit resolved dependencies and source imports; local SDKs must not pull remote gRPC/Kafka/Quarkus hosting merely to execute in-process. |
+| Runtime modules | `runtime/**` deliberately composes Quarkus 4.x, persistence and protocol integrations. | Keep Quarkus versions centrally aligned and verify standalone/distributed profiles independently. |
+
+The framework is **not yet proven to be a plain-JVM, container-free runtime**. Removing direct Quarkus Arc/Vert.x dependencies from one module is useful progress, but CDI/MicroProfile APIs, runtime-oriented SPI signatures, orchestration wiring and the end-to-end execution path still require evidence.
+
+## Transitional dependency guard
+
+The framework Maven parent contains a Maven Enforcer `bannedDependencies` check in report-only mode. It is a warning mechanism while known violations are cleaned up; it is not yet proof that the framework boundary is clean or blocking in CI.
+
+The intended forbidden families for portable framework modules include:
 
 - `io.quarkus:*`
 - `io.vertx:*`
-- `jakarta.enterprise:*`
-- `jakarta.inject:*`
-- `org.eclipse.microprofile.config:*`
-- `org.eclipse.microprofile.openapi:*`
-- `org.eclipse.microprofile.reactive.messaging:*`
+- CDI container APIs/implementations where they are not part of a deliberately approved public contract
+- MicroProfile runtime/configuration APIs where a plain Java contract can replace them
+- Transport and infrastructure clients such as Kafka, Redis and server implementations
 
-This is an intentionally broad framework boundary. If a specific API is genuinely required by
-the portable public contract, document the exception here and narrow the rule rather than silently
-adding an exclusion.
+Do not mechanically ban an API that is intentionally part of a compatibility surface. First inventory public signatures, source imports, transitive dependencies and downstream consumers; then document any exception narrowly.
 
-## Known baseline at introduction
+The local SDK boundary needs equivalent checks, with transport-specific remote SDK modules explicitly excluded from the local-only rule.
 
-The following is the verified declaration-level baseline on `main` as of 2026-12-17. It supersedes the earlier baseline table and must not be confused with the intended target boundary:
+## Extraction progress and constraints
 
-| Module | Current direct dependency evidence | Required follow-up |
-|---|---|---|
-| `gamelan-engine-core` | CDI API, MicroProfile Config API, Mutiny and SLF4J in Maven and Gradle declarations. Quarkus JUnit artifacts are test-scoped. No direct Quarkus Arc or Quarkus Vert.x dependency appears in the current production dependency blocks. | Remove remaining CDI and MicroProfile Config use from the portable core; keep host integration in runtime adapters. Inspect resolved graphs before claiming the transitive boundary is clean. |
-| `gamelan-engine-spi` | Maven declares Mutiny, SLF4J, CDI, Inject, Jackson annotations, Jakarta Validation and MicroProfile OpenAPI. Gradle additionally declares MicroProfile Config, Jackson Databind and Jackson JSR-310. | Complete source/public-signature inventory, reconcile Maven/Gradle publication surfaces, then move hosting, validation, serialization and API-documentation concerns behind adapters where compatibility permits. |
-| `gamelan-plugin-spi` | Maven and Gradle both declare CDI, Mutiny, SLF4J, MicroProfile JWT and SmallRye Mutiny Vert.x WebClient (along with the engine SPI). | Determine whether transport/client dependencies belong in this SPI at all; separate portable plugin contracts from HTTP/client implementations. |
+- Hosting-specific construction and lifecycle classes have been moved incrementally from framework core into runtime composition.
+- Explicit executor-client registry/factory seams and plugin-host lifecycle contracts have been introduced.
+- Plugin manager/classloader and CDI plugin-service composition have been moved into runtime implementation modules, while framework-facing contracts remain in SPI.
+- The portable queue contract and worker lease-renewal/dispatch-timeout decomposition are incremental seams; they do not alone prove portable worker execution.
+- `WorkflowDefinitionValidator` owns mandatory structural validation and DAG cycle detection. Runtime validation may pass the immutable compiled topology snapshot to optional DAG policy plugins. Do not repeat canonical cycle detection or create another topology authority.
 
-These are direct declaration findings only. They do not prove that the resolved compile/runtime graphs are free of forbidden transitive dependencies, nor do they constitute an exhaustive production-source import inventory. See [framework-decoupling-audit.md](framework-decoupling-audit.md) for the detailed snapshot and explicit evidence limits.
+These are incremental implementation facts recorded in the current roadmap/audit. Verify the referenced code and tests before expanding the claims.
 
-The guard also detects transitive violations, so a portable module cannot hide a forbidden
-dependency behind another framework module.
+## Required verification before declaring the boundary complete
 
-The local executor SDK is outside the framework Maven parent and is therefore **not yet covered**.
-R0.2 must extend equivalent checks to portable local SDK modules without banning transports from
-remote SDKs.
+1. Compare Maven and Gradle dependency declarations for every framework and local SDK module.
+2. Inspect resolved compile and runtime dependency graphs, including transitive dependencies.
+3. Inventory production-source imports and public API signatures for CDI, MicroProfile, Mutiny, Vert.x and Quarkus types.
+4. Make dependency-boundary checks blocking after the known violations are addressed and reviewed.
+5. Run a plain-JVM integration test that starts the engine, submits and executes a real workflow, handles failure/cancellation, closes cleanly, and proves no Quarkus/Vert.x runtime or listener is required.
+6. Run standalone and distributed Quarkus 4.x verification separately.
+7. Preserve API compatibility or document intentional module/artifact changes and migration steps.
 
-## R1 extraction progress
-
-R1 extraction has started moving hosting-only classes out of `framework/gamelan-engine-core`:
-
-- `EngineBootstrap` (CDI lifecycle startup)
-- `DefaultEngineContext` (CDI-backed engine dependency assembly and plugin startup)
-- `PluginRegistryProducer` (CDI registry producer)
-- `PluginConfig` (MicroProfile Config injection adapter)
-- `FilePluginLoader` (filesystem/JAR discovery adapter)
-- `WebClientProducer` (Vert.x WebClient production)
-- `MicroProfileConfiguration` (MicroProfile Config adapter)
-- `WorkflowEngineProducer` (CDI factory for the portable workflow engine)
-- `WorkflowBindingResolverProducer` (CDI registration for the portable default binding resolver)
-
-The runtime module owns CDI construction for container-neutral components. `DefaultWorkflowBindingResolver` remains in framework core as an ordinary Java implementation; `WorkflowBindingResolverProducer` registers it as a CDI bean from the Quarkus runtime module. The relocated hosting adapters retain their package names for source compatibility, but their implementation now ships from the Quarkus runtime module. `DefaultWorkflowEngine` now uses explicit constructor injection for its optional `ExtensionRegistry` and contains no CDI annotations. The Quarkus runtime owns its CDI-scoped construction through `WorkflowEngineProducer`. This remains incremental: `gamelan-engine-core` still declares Quarkus Arc, Quarkus Vert.x, Mutiny, and other runtime dependencies, and additional framework classes still need extraction before those module dependencies can be removed.
-
-## Graduation to blocking enforcement
-
-1. Run the report on every pull request and retain the warning output.
-2. Remove the known violations and verify the affected module's public API and tests.
-3. Add the local SDK boundary check, with transport-specific remote modules explicitly allowed.
-4. Change `<fail>false</fail>` to `<fail>true</fail>` once the relevant module set is clean.
-5. Keep a small, reviewed exception list; do not disable transitive scanning.
-
-The boundary check is architectural protection, not a substitute for the plain-JVM embedded
-integration test. R1 must still prove the resulting runtime classpath contains no Quarkus or
-Vert.x classes and starts without opening a listener.
+A dependency check is necessary but not sufficient. Framework decoupling is complete only when both the dependency graph and the real embedded execution path meet the contract.

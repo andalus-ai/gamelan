@@ -1,0 +1,244 @@
+package tech.kayys.gamelan.workflow;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import jakarta.inject.Inject;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.quarkus.test.common.QuarkusTestResource;
+import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.junit.mockito.InjectMock;
+import io.smallrye.mutiny.Uni;
+import io.vertx.mutiny.sqlclient.Pool;
+import io.vertx.mutiny.sqlclient.Tuple;
+import tech.kayys.gamelan.engine.error.ErrorInfo;
+import tech.kayys.gamelan.engine.node.NodeDefinition;
+import tech.kayys.gamelan.engine.node.NodeId;
+import tech.kayys.gamelan.engine.node.NodeType;
+import tech.kayys.gamelan.engine.repository.WorkflowDefinitionRepository;
+import tech.kayys.gamelan.engine.repository.WorkflowRunRepository;
+import tech.kayys.gamelan.engine.run.RetryPolicy;
+import tech.kayys.gamelan.engine.saga.CompensationPolicy;
+import tech.kayys.gamelan.engine.tenant.TenantId;
+import tech.kayys.gamelan.engine.workflow.WorkflowDefinition;
+import tech.kayys.gamelan.engine.workflow.WorkflowDefinitionId;
+import tech.kayys.gamelan.engine.workflow.WorkflowMode;
+import tech.kayys.gamelan.engine.workflow.WorkflowRun;
+import tech.kayys.gamelan.engine.workflow.WorkflowRunId;
+import tech.kayys.gamelan.scheduler.RetryManager;
+import tech.kayys.gamelan.repository.PostgresWorkflowRunRepositoryTestFactory;
+import tech.kayys.gamelan.repository.PostgresWorkflowRunRepositoryTestResource;
+
+@QuarkusTest
+@QuarkusTestResource(PostgresWorkflowRunRepositoryTestResource.class)
+@Execution(ExecutionMode.SAME_THREAD)
+class PostgresRetryRecoveryIntegrationTest {
+
+    private static final NodeId NODE_ID = NodeId.of("retry-node");
+    private static final Duration RETRY_DELAY = Duration.ofMinutes(2);
+
+    @Inject
+    WorkflowRunRepository workflowRunRepository;
+
+    @Inject
+    WorkflowDefinitionRepository workflowDefinitionRepository;
+
+    @Inject
+    Pool pgPool;
+
+    @Inject
+    ObjectMapper objectMapper;
+
+    @InjectMock
+    RetryManager retryManager;
+
+    @BeforeEach
+    void resetDatabaseAndRetryManager() {
+        pgPool.query("""
+                CREATE TABLE IF NOT EXISTS workflow_run_wakeup_outbox (
+                    wakeup_key VARCHAR(256) PRIMARY KEY,
+                    intent_id VARCHAR(64) NOT NULL UNIQUE,
+                    run_id VARCHAR(64) NOT NULL,
+                    tenant_id VARCHAR(128),
+                    reason VARCHAR(128) NOT NULL,
+                    event_payload JSONB NOT NULL
+                )
+                """).execute().await().indefinitely();
+        pgPool.query("""
+                TRUNCATE TABLE workflow_run_wakeup_outbox,
+                               workflow_callbacks,
+                               execution_tokens,
+                               workflow_runs,
+                               workflow_definitions
+                """).execute().await().indefinitely();
+        reset(retryManager);
+        when(retryManager.scheduleRetry(any(), any(), any(), anyInt(), any(Duration.class)))
+                .thenReturn(Uni.createFrom().voidItem());
+    }
+
+    @Test
+    void reconstructsFutureRetriesFromPostgresAfterWakeupAcknowledgementAcrossFreshRecoveryServices() {
+        TenantId tenantA = TenantId.of("retry-tenant-a");
+        TenantId tenantB = TenantId.of("retry-tenant-b");
+        WorkflowRunId runA = WorkflowRunId.of("retry-run-a");
+        WorkflowRunId runB = WorkflowRunId.of("retry-run-b");
+        Instant retryAtA = Instant.now().plus(RETRY_DELAY);
+        Instant retryAtB = retryAtA.plusSeconds(15);
+
+        persistRetryableRun(tenantA, runA, "retry-definition-a", retryAtA);
+        persistRetryableRun(tenantB, runB, "retry-definition-b", retryAtB);
+
+        assertPersistedRetry(tenantA, runA, retryAtA);
+        assertPersistedRetry(tenantB, runB, retryAtB);
+
+        insertWakeup(runA, tenantA);
+        insertWakeup(runB, tenantB);
+        acknowledgeWakeups();
+
+        assertEquals(0L, scalarLong("SELECT COUNT(*) FROM workflow_run_wakeup_outbox"));
+
+        WorkflowRecoveryService firstRecoveryService = newRecoveryService();
+        WorkflowRecoveryService.RecoverySweepResult first =
+                firstRecoveryService.recoverActiveRuns().await().indefinitely();
+
+        assertEquals(2, first.scannedRuns());
+        assertEquals(2, first.retryWakeups());
+        assertEquals(0, first.dueRetries());
+
+        verify(retryManager).scheduleRetry(
+                eq(runA), eq(tenantA), eq(NODE_ID), eq(2), any(Duration.class));
+        verify(retryManager).scheduleRetry(
+                eq(runB), eq(tenantB), eq(NODE_ID), eq(2), any(Duration.class));
+
+        // Both the recovery service and repository adapter are newly constructed. Only
+        // PostgreSQL and the definition repository remain shared across this restart boundary.
+        WorkflowRecoveryService restartedRecoveryService = newRecoveryService();
+        WorkflowRecoveryService.RecoverySweepResult restarted =
+                restartedRecoveryService.recoverActiveRuns().await().indefinitely();
+
+        assertEquals(2, restarted.scannedRuns());
+        assertEquals(2, restarted.retryWakeups());
+        assertEquals(0, restarted.dueRetries());
+
+        verify(retryManager, times(2)).scheduleRetry(
+                eq(runA), eq(tenantA), eq(NODE_ID), eq(2), any(Duration.class));
+        verify(retryManager, times(2)).scheduleRetry(
+                eq(runB), eq(tenantB), eq(NODE_ID), eq(2), any(Duration.class));
+
+        // Recovery is discovery/scheduling only. It must not consume another attempt
+        // or rewrite the authoritative retry deadline.
+        assertPersistedRetry(tenantA, runA, retryAtA);
+        assertPersistedRetry(tenantB, runB, retryAtB);
+    }
+
+    private void persistRetryableRun(
+            TenantId tenantId,
+            WorkflowRunId runId,
+            String definitionId,
+            Instant retryAt) {
+        NodeDefinition node = new NodeDefinition(
+                NODE_ID,
+                "retry node",
+                NodeType.TASK,
+                "local",
+                Map.of(),
+                List.of(),
+                List.of(),
+                RetryPolicy.DEFAULT,
+                Duration.ZERO,
+                false);
+        WorkflowDefinition definition = new WorkflowDefinition(
+                WorkflowDefinitionId.of(definitionId),
+                tenantId,
+                definitionId,
+                "1.0.0",
+                null,
+                WorkflowMode.FLOW,
+                List.of(node),
+                Map.of(),
+                Map.of(),
+                null,
+                RetryPolicy.none(),
+                CompensationPolicy.disabled());
+
+        workflowDefinitionRepository.save(definition, tenantId).await().indefinitely();
+
+        WorkflowRun run = WorkflowRun.create(tenantId, definition, Map.of());
+        run.start();
+        run.reserveNodeForDispatch(NODE_ID);
+        run.failNode(NODE_ID, 1, new ErrorInfo(
+                "TEST_RETRYABLE_FAILURE",
+                "Synthetic retry recovery integration failure",
+                "",
+                Map.of("source", "postgres-retry-recovery-test")));
+        run.getNodeExecution(NODE_ID).setRetryAt(retryAt);
+        assertEquals(2, run.getNodeExecution(NODE_ID).getAttempt());
+        workflowRunRepository.persist(run).await().indefinitely();
+    }
+
+    private void assertPersistedRetry(TenantId tenantId, WorkflowRunId runId, Instant expectedRetryAt) {
+        WorkflowRun restored = workflowRunRepository.findById(runId, tenantId).await().indefinitely();
+        assertNotNull(restored);
+        assertEquals(2, restored.getNodeExecution(NODE_ID).getAttempt());
+        assertEquals(expectedRetryAt, restored.getNodeExecution(NODE_ID).getRetryAt());
+    }
+
+    private void insertWakeup(WorkflowRunId runId, TenantId tenantId) {
+        pgPool.preparedQuery("""
+                INSERT INTO workflow_run_wakeup_outbox
+                    (wakeup_key, intent_id, run_id, tenant_id, reason, event_payload)
+                VALUES ($1, $2, $3, $4, 'node-failed', '{}'::jsonb)
+                """)
+                .execute(Tuple.of(
+                        tenantId.value() + ":" + runId.value(),
+                        UUID.randomUUID().toString(),
+                        runId.value(),
+                        tenantId.value()))
+                .await().indefinitely();
+    }
+
+    private void acknowledgeWakeups() {
+        pgPool.query("DELETE FROM workflow_run_wakeup_outbox")
+                .execute().await().indefinitely();
+    }
+
+    private long scalarLong(String sql) {
+        return pgPool.query(sql).execute().await().indefinitely().iterator().next().getLong(0);
+    }
+
+    private WorkflowRecoveryService newRecoveryService() {
+        WorkflowRecoveryService service = new WorkflowRecoveryService();
+        service.runRepository = PostgresWorkflowRunRepositoryTestFactory.newInstance(
+                pgPool, objectMapper, workflowDefinitionRepository);
+        service.retryManager = retryManager;
+        service.analyzer = new WorkflowRecoveryAnalyzer();
+        service.meterRegistry = new SimpleMeterRegistry();
+        service.enabled = true;
+        service.pageSize = 10;
+        service.maxConcurrentRuns = 2;
+        service.maxScanRuns = 100;
+        service.timeoutGrace = Duration.ZERO;
+        service.replayConsistencyMode = "disabled";
+        service.distributedLeaseEnabled = false;
+        return service;
+    }
+}

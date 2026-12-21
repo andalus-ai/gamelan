@@ -60,8 +60,8 @@ class ExecutorServiceImplTest {
         service.taskStreamBroker = new InMemoryGrpcTaskStreamBroker();
         service.executorIdentity = new AuthenticatedExecutorIdentity() {
             @Override
-            public String requireExecutorId() {
-                return "executor-1";
+            public Caller capture() {
+                return new Caller(false, "executor-1", null);
             }
         };
     }
@@ -213,6 +213,41 @@ class ExecutorServiceImplTest {
 
         assertEquals(List.of("executor-1"), registry.executorIds);
         assertEquals(List.of(7), registry.currentTaskCounts);
+    }
+
+    @Test
+    void streamTasks_rejectsExecutorOutsideCapturedIdentity() {
+        assertThrows(RuntimeException.class, () -> service.streamTasks(StreamTasksRequest.newBuilder()
+                        .setExecutorId("executor-2")
+                        .setMaxConcurrent(1)
+                        .build())
+                .collect().asList().await().indefinitely());
+    }
+
+    @Test
+    void heartbeat_rejectsExecutorOutsideCapturedIdentity() {
+        assertThrows(jakarta.ws.rs.ForbiddenException.class,
+                () -> service.heartbeat(HeartbeatRequest.newBuilder()
+                        .setExecutorId("executor-2")
+                        .setCurrentTaskCount(1)
+                        .build()).await().indefinitely());
+    }
+
+    @Test
+    void reportResults_rejectsExplicitExecutorIdOutsideCapturedIdentity() {
+        TaskResult result = completedResult("task-1").toBuilder().setExecutorId("executor-2").build();
+        assertThrows(jakarta.ws.rs.ForbiddenException.class,
+                () -> service.reportResults(Multi.createFrom().item(result)).await().indefinitely());
+        assertEquals(0, runManager.outcomeCalls);
+    }
+
+    @Test
+    void executeStream_rejectsAckForExecutorOutsideCapturedIdentity() {
+        TaskAcknowledgement acknowledgement = TaskAcknowledgement.newBuilder()
+                .setTaskId("task-1").setExecutorId("executor-2").build();
+        ExecutorMessage message = ExecutorMessage.newBuilder().setAck(acknowledgement).build();
+        assertThrows(jakarta.ws.rs.ForbiddenException.class,
+                () -> service.executeStream(Multi.createFrom().item(message)).collect().asList().await().indefinitely());
     }
 
     private TaskResult completedResult(String taskId) {

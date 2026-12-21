@@ -1,8 +1,6 @@
 # Gamelan roadmap
 
-> Status: proposal, 2026-12-09. Nothing here was run for this document; it comes from reading the
-> repository at `00eafce`. Each claim is tagged **[read]** (seen in code or docs, not executed) or
-> **[verify]** (believed, needs a test before anyone relies on it). Update the tags as work lands.
+> Status: implementation roadmap, reconciled 2026-12-20 against the current `main` source/build files and in-progress pull requests. Historical phase notes retain their original evidence labels and dates; re-verify them before treating them as current. A source-level implementation note is not a passing test or production qualification.
 
 This roadmap says what Gamelan should provide so the same engine and workflow semantics serve three
 kinds of consumer, as [runtime-modes.md](architecture/runtime-modes.md) already requires:
@@ -17,16 +15,31 @@ Gamelan stays independent of any product that consumes it (AGENTS.md). Products 
 workflow factory are named below only as examples of an embedding host; nothing here asks Gamelan to
 import them.
 
+## Current repository snapshot — 2026-12-19
+
+This snapshot reconciles the older phase notes with the implementation visible on the current transition repository's `main` branch. It is deliberately conservative: source and configuration inspection do not establish that a feature is production-qualified.
+
+- **Build baseline:** Maven and Gradle centrally align Quarkus 4.0.1; Java 25 is the selected compiler release. Keep the two build systems independently verified.
+- **Framework extraction:** `gamelan-engine-core` no longer directly declares Quarkus Arc/Vert.x as production dependencies in its current Maven POM, but CDI API, MicroProfile Config API and Mutiny remain. The SPI still exposes framework/container-oriented API dependencies. Plain-JVM end-to-end execution remains open.
+- **Canonical topology:** `WorkflowDefinitionValidator` owns mandatory structural/DAG validation; `CompiledWorkflowDefinition` is the immutable topology used by runtime planning and passed to optional policy plugins. Keep policy extension behavior without duplicating mandatory cycle detection.
+- **Worker lifecycle:** queue contracts and lease-renewal/dispatch-timeout coordination have been extracted incrementally. Executor selection, dead-letter decisions and a complete portable worker lifecycle remain follow-up work.
+- **Plugin hosting:** `PluginHost` and registry state have been separated from concrete classloader ownership; concrete plugin manager/classloader and CDI service composition live in runtime modules. Remaining async/Mutiny and plugin-host extraction work is not complete.
+- **Executor ownership:** workload identity resolution is wired into both engine and distributed gRPC executor services; the distributed runtime contains a PostgreSQL ownership adapter and Flyway V14 migration. Strict per-executor JWT remains the default. Workload-mode RPC conformance tests for both services, PostgreSQL concurrency/transaction tests, and claim-success/registry-failure recovery tests remain open. See [current implementation conformance](architecture/current-implementation-conformance.md).
+- **Recent RPC correctness:** task-result reporting retains task ownership after failed result reports; cursor page-size validation has been added across SDK/transports. The open PR #380 adds cursor-query repository conformance tests; it is not merged and must not be described as part of `main`.
+- **Standalone/distributed:** both runtime modules and optional protocol/infrastructure integrations exist. Their compile status does not prove operational readiness, crash consistency or production qualification.
+
+## Workflow persistence correctness — active work
+
+- **In progress:** separate the committed event watermark from the workflow snapshot optimistic-lock revision. The staged branch `feat/workflow-event-sequence-persistence-revision` preserves `WorkflowRun.getVersion()` as the event-count compatibility accessor, adds a separate aggregate persistence revision, maps `workflow_runs.version` to JPA `@Version`, and adds `workflow_runs.event_sequence` through V15 in both distributed and standalone migration trees.
+- The normal repository update flushes the merged entity before recording the returned persistence revision. The raw-SQL node-failure coordinator compares the persistence revision and updates the event watermark in the same transaction as events, operation ledger, and wake-up intent.
+- A PostgreSQL multi-event integration test is staged to assert that two committed events advance `event_sequence` by two while one snapshot row update advances `version` by one.
+- **Not yet proven:** full CI, migration upgrade/backfill on populated databases, partial-commit persistence round trip, and multi-connection rollback/replay under the separated counters. Retry recovery is now traced in source: active-run scans reload persisted snapshots, the analyzer reads retryable nodes' `retryAt`, and recovery re-schedules future retries or publishes a wake-up for due retries. Scheduler durability is mode-dependent: `InMemoryRetryManager` is the process-local default; `RedisRetryManager` is selected only with `gamelan.scheduler.mode=redis` and uses Redis sorted sets plus expiring processing claims. The PostgreSQL snapshot remains the retry-state authority, so a later recovery sweep can reconstruct a lost in-memory schedule. A new Testcontainers integration test, `PostgresNodeFailureTransitionIntegrationTest` now asserts the atomic failure coordinator persists retry status, attempt, and `retryAt` in the same snapshot write as history, ledger, and outbox. `PostgresRetryRecoveryIntegrationTest` stages PostgreSQL-backed future-retry reconstruction after the outbox row is acknowledged/removed. It uses two tenants and two fresh `WorkflowRecoveryService` instances and independently constructed PostgreSQL repository adapters to assert that recovery reschedules the persisted attempt/deadline without mutating either snapshot. This is source-staged coverage, not yet a passing CI claim. Real Redis restart/re-delivery remains a separate unproven gate. Do not claim the default in-memory scheduler is durable. Keep the public idempotent failure API internal until CI and the remaining gates pass.
 ## Where Gamelan stands today
 
 - **[read]** The model is right: `framework/` (plain Java by intent), `runtime/` (Quarkus hosting and
   adapters), `sdk/` (local and remote client and executor SDKs). The three modes and the dependency
   rule are written down in `runtime-modes.md`.
-- **[read]** The framework is **not yet Quarkus-free**, as `framework-decoupling-audit.md` says.
-  `gamelan-engine-core` still depends on `quarkus-arc` and `quarkus-vertx`; `gamelan-engine-spi`
-  still pulls CDI, MicroProfile OpenAPI and Jackson annotations; `gamelan-sdk-executor-local` pulls
-  `quarkus-arc`, `quarkus-messaging-kafka` and `quarkus-grpc`; `gamelan-sdk-client-local` uses Lombok.
-  So "embedded library" is a target, not something a plain `java -jar` host can do today.
+- **[read, 2026-12-19]** The framework is **not yet proven plain-JVM/container-free**. The current `gamelan-engine-core` Maven production dependency block no longer directly declares Quarkus Arc or Quarkus Vert.x, but it still declares CDI API, MicroProfile Config API and Mutiny; Quarkus JUnit dependencies are test-scoped. `gamelan-engine-spi` still declares CDI/Inject, Mutiny, Jackson annotations, Jakarta Validation and MicroProfile OpenAPI. The plugin SPI and local SDKs require separate current source/resolved-graph verification. See [dependency-boundaries.md](architecture/dependency-boundaries.md). A complete plain-JVM end-to-end execution path remains unproven.
 - **[read]** Durable single-node pieces exist in `gamelan-runtime-core`: file-backed run, definition,
   execution-history and recovery-lease repositories, next to in-memory ones, with repository tests.
   Nothing I found proves crash safety (atomic replace, fsync, single-writer lock) or that a waiting
@@ -488,8 +501,47 @@ The next security slice prepares the authenticated caller and wire contract:
 - Distributed configuration explicitly keeps
   `gamelan.executor-ownership.mode=strict`.
 
-**Status:** caller resolver, protocol fields, and focused resolver tests added.
-The two gRPC service implementations are not yet wired to these asynchronous
-authorization methods. Do not switch mode to `workload` until registration,
-heartbeat, stream, ACK, result, unregister, and bidirectional RPCs all enforce
-ownership in both implementations and integration tests pass.
+**Status:** caller resolver, protocol fields, and focused resolver tests are
+merged. Phase 3B now wires both the embedded/engine and distributed gRPC
+service implementations to the same asynchronous authorization policy.
+Registration claims ownership before registry publication; unregister verifies
+and revokes the persisted binding (retaining its tombstone); heartbeat, task
+streaming, ACK, result reporting, and every bidirectional message authorize
+against the captured caller. New service tests cover
+cross-executor spoofing and strict-token compatibility. Build, gRPC integration,
+and PostgreSQL concurrency verification remain outstanding. Keep workload
+mode disabled until those checks pass.
+
+
+### Executor workload ownership — Phase 3C PostgreSQL verification
+
+- **[implemented, CI pending]** Added a Testcontainers-backed PostgreSQL integration fixture and repository tests in `runtime/gamelan-runtime-distributed`.
+- Coverage includes same-owner concurrent first claims (one `CLAIMED`, one `ALREADY_OWNED`), competing workload claims (one winner), owner/type conflict privacy, owner-checked revocation, concurrent revocation audit idempotency, and permanent reservation of revoked IDs.
+- Added Testcontainers JUnit/PostgreSQL test dependencies to the distributed runtime module.
+- **[not yet proven]** These tests have not been executed in this environment. They do not yet prove process restart recovery, registry-failure recovery, gRPC end-to-end enforcement, or multi-process/multi-replica behavior.
+- Keep `gamelan.executor-ownership.mode=strict`; workload mode remains disabled pending CI, runtime RPC conformance, and failure-injection verification.
+## AB2.16b — Failure-transition version semantics gate
+
+**[merged, verification pending]** PR [#412](https://github.com/andalus-ai/gamelan/pull/412) merged the event-sequence/persistence-revision separation into `main` on 2026-12-20:
+
+- The aggregate retains event-count semantics through the compatibility `getVersion()` accessor and exposes an explicit event-sequence watermark.
+- Persistence revision is carried separately and remains the JPA `@Version` / PostgreSQL compare-and-set value.
+- V15 adds and backfills `workflow_runs.event_sequence` in both standalone and distributed migration trees.
+- The standard repository path, snapshot writer, and internal failure coordinator now map and persist the two counters separately.
+- The coordinator records both values in the terminal idempotency outcome.
+
+**Not yet proven:** merge-commit CI and PostgreSQL integration results (currently queued), clean-install and populated-database migration behavior, partial-commit persistence round trips, rollback/replay/concurrency under the separated counters, and retry recovery after wake-up acknowledgement or loss. PR [#415](https://github.com/andalus-ai/gamelan/pull/415) now covers the persistence boundary and a separate PostgreSQL active-run scan that reloads the JSONB snapshot into a fresh domain run and preserves the retry deadline. It still does not invoke `WorkflowRecoveryService` against that reloaded run or prove retry rescheduling/publication after process restart.
+
+Keep the public idempotent failure API internal until these gates pass. See [workflow-run-version-semantics-audit.md](architecture/workflow-run-version-semantics-audit.md) for the detailed contract and remaining acceptance criteria.
+
+
+## AB2.17 — Jackson 2 CDI provider ownership for gRPC
+
+**[implemented on branch, CI pending]** The Jackson 2 `ObjectMapper` provider is being colocated with `GrpcMapper` in `gamelan-protocol-grpc` rather than `gamelan-engine`:
+
+- `gamelan-protocol-grpc` already declares the Jackson 2 databind and Java Time modules, has CDI/Arc support, and builds a Jandex index. The protocol artifact is therefore the correct owner of the CDI bean needed by `GrpcMapper`.
+- `gamelan-sdk-executor-remote` depends on the protocol artifact, so remote executor hosts receive the producer without depending on the full workflow engine.
+- The provider's `Instant`/`Duration` round-trip test moves with the producer into the protocol module.
+- The old engine-owned producer and its test are removed to avoid duplicate CDI beans.
+
+**Not yet proven:** Quarkus 4 augmentation of the remote executor example, CDI bean discovery through the protocol Jandex index, the full Maven/Gradle build, and downstream application compatibility. Do not treat this as fixed until CI validates the actual remote executor host.

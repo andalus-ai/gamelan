@@ -20,7 +20,9 @@ import tech.kayys.gamelan.engine.saga.CompensationService;
 import tech.kayys.gamelan.engine.callback.CallbackRegistration;
 import tech.kayys.gamelan.engine.event.WorkflowRunUpdateEvent;
 import tech.kayys.gamelan.engine.execution.ExecutionToken;
+import tech.kayys.gamelan.engine.node.InputDefinition;
 import tech.kayys.gamelan.engine.node.NodeDefinition;
+import tech.kayys.gamelan.engine.node.OutputDefinition;
 import tech.kayys.gamelan.engine.node.NodeExecutionSnapshot;
 import tech.kayys.gamelan.engine.node.NodeId;
 import tech.kayys.gamelan.engine.node.NodeType;
@@ -29,6 +31,7 @@ import tech.kayys.gamelan.engine.run.RetryPolicy;
 import tech.kayys.gamelan.engine.run.RunStatus;
 import tech.kayys.gamelan.engine.saga.CompensationPolicy;
 import tech.kayys.gamelan.engine.tenant.TenantId;
+import tech.kayys.gamelan.engine.workflow.DataBinding;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinition;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinitionId;
 import tech.kayys.gamelan.engine.workflow.WorkflowMode;
@@ -74,6 +77,73 @@ class WorkflowOrchestratorTest {
 
         assertEquals(0, repository.findCount.get());
         assertEquals(0, repository.tenantFindCount.get());
+    }
+
+    @Test
+    void prepareNodeInputs_resolvesBoundOutputAndPreservesDefaultsAndLegacyVariables() {
+        NodeId sourceId = NodeId.of("source");
+        NodeId targetId = NodeId.of("target");
+        NodeDefinition source = new NodeDefinition(
+                sourceId,
+                "source",
+                NodeType.TASK,
+                "test",
+                Map.of(),
+                List.of(),
+                List.of(),
+                RetryPolicy.none(),
+                null,
+                true,
+                List.of(),
+                List.of(new OutputDefinition("result", "string", "Source result")));
+        NodeDefinition target = new NodeDefinition(
+                targetId,
+                "target",
+                NodeType.TASK,
+                "test",
+                Map.of(),
+                List.of(sourceId),
+                List.of(),
+                RetryPolicy.none(),
+                null,
+                true,
+                List.of(
+                        new InputDefinition("payload", "string", true, null, "Bound value"),
+                        new InputDefinition("fallback", "string", false, "default-value", "Default value")),
+                List.of());
+
+        WorkflowDefinition definition = new WorkflowDefinition(
+                WorkflowDefinitionId.of("wf-bindings"),
+                TENANT,
+                "binding-test",
+                "1.0.0",
+                null,
+                WorkflowMode.FLOW,
+                List.of(source, target),
+                Map.of(),
+                Map.of(),
+                null,
+                RetryPolicy.none(),
+                CompensationPolicy.disabled(),
+                List.of(new DataBinding(sourceId, "result", targetId, "payload")));
+
+        WorkflowRun run = WorkflowRun.create(TENANT, definition, Map.of("workflowInput", "input-value"));
+        run.start();
+        run.getNodeExecution(sourceId).complete(Map.of("result", "bound-value"));
+        run.getContext().setVariable("legacy", "legacy-value");
+
+        WorkflowOrchestrator orchestrator = newOrchestrator(mock(WorkflowRunRepository.class));
+        Map<String, Object> resolved = orchestrator.prepareNodeInputs(run, definition, target);
+
+        assertEquals("bound-value", resolved.get("payload"));
+        assertEquals("default-value", resolved.get("fallback"));
+        assertEquals("legacy-value", resolved.get("legacy"));
+        assertEquals("input-value", resolved.get("workflowInput"));
+
+        WorkflowRun restored = WorkflowRun.restore(run.createSnapshot(), definition);
+        Map<String, Object> restoredInputs = orchestrator.prepareNodeInputs(restored, definition, target);
+        assertEquals("bound-value", restoredInputs.get("payload"),
+                "completed source outputs must remain available after snapshot restoration");
     }
 
     private static WorkflowOrchestrator newOrchestrator(WorkflowRunRepository repository) {

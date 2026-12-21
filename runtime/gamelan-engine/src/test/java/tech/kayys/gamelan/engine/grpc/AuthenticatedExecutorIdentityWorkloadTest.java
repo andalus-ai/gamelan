@@ -3,6 +3,7 @@ package tech.kayys.gamelan.engine.grpc;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
@@ -86,6 +87,48 @@ class AuthenticatedExecutorIdentityWorkloadTest {
                 .thenReturn(Uni.createFrom().item(Optional.empty()));
         assertThrows(ForbiddenException.class,
                 () -> resolver.authorizeExecutor(caller, "executor-2").await().indefinitely());
+    }
+
+    @Test
+    void revokesOnlyTheCapturedWorkloadOwnership() {
+        AuthenticatedExecutorIdentity resolver = workloadResolver();
+        ExecutorOwnershipRepository repository = mock(ExecutorOwnershipRepository.class);
+        resolver.ownershipRepositories = resolvable(repository);
+        var caller = resolver.capture();
+        ExecutorOwnership ownership = ExecutorOwnership.active(
+                "executor-1", "email", caller.workloadIdentity(), Instant.now());
+        when(repository.findByExecutorId("executor-1"))
+                .thenReturn(Uni.createFrom().item(Optional.of(ownership)));
+        when(repository.revoke(org.mockito.ArgumentMatchers.eq("executor-1"),
+                org.mockito.ArgumentMatchers.eq(caller.workloadIdentity()), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(Uni.createFrom().item(true));
+
+        assertEquals("executor-1", resolver.revokeExecutor(caller, "executor-1").await().indefinitely());
+        verify(repository).revoke(org.mockito.ArgumentMatchers.eq("executor-1"),
+                org.mockito.ArgumentMatchers.eq(caller.workloadIdentity()),
+                org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void repeatedUnregisterCanFinishCleanupAfterOwnershipWasRevoked() {
+        AuthenticatedExecutorIdentity resolver = workloadResolver();
+        ExecutorOwnershipRepository repository = mock(ExecutorOwnershipRepository.class);
+        resolver.ownershipRepositories = resolvable(repository);
+        var caller = resolver.capture();
+        Instant now = Instant.now();
+        ExecutorOwnership revoked = new ExecutorOwnership(
+                "executor-1", caller.workloadIdentity().issuer(), caller.workloadIdentity().subject(),
+                caller.workloadIdentity().tenantId(), caller.workloadIdentity().releaseId(),
+                caller.workloadIdentity().workloadId(), "email", now, now,
+                ExecutorOwnership.Status.REVOKED, 1);
+        when(repository.findByExecutorId("executor-1"))
+                .thenReturn(Uni.createFrom().item(Optional.of(revoked)));
+
+        assertEquals("executor-1", resolver.revokeExecutor(caller, "executor-1").await().indefinitely());
+        org.mockito.Mockito.verify(repository, org.mockito.Mockito.never())
+                .revoke(org.mockito.ArgumentMatchers.anyString(),
+                        org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any());
     }
 
     @SuppressWarnings("unchecked")

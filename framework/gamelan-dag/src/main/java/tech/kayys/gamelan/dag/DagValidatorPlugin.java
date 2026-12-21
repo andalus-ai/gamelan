@@ -28,6 +28,9 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
 
     private ServiceRegistry serviceRegistry;
 
+    /** Exact scheduler instance installed by this plugin, if any. */
+    private DagSchedulerService ownedSchedulerService;
+
     private static final PluginMetadata METADATA = PluginMetadataBuilder.builder()
             .id("gamelan-dag")
             .name("Gamelan DAG Validator")
@@ -41,10 +44,24 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
         if (context == null) {
             return;
         }
+        ServiceRegistry nextRegistry = context.getServiceRegistry();
+        if (serviceRegistry != nextRegistry) {
+            unregisterOwnedSchedulerService();
+            serviceRegistry = nextRegistry;
+        }
         config = DagValidatorConfig.from(context);
-        serviceRegistry = context.getServiceRegistry();
-        if (serviceRegistry != null && !serviceRegistry.hasService(DagSchedulerService.class)) {
-            serviceRegistry.registerService(DagSchedulerService.class, new DefaultDagSchedulerService());
+        if (serviceRegistry != null) {
+            Optional<DagSchedulerService> current = serviceRegistry.getService(DagSchedulerService.class);
+            if (current.isPresent()) {
+                // Reinitialization must retain ownership only while our exact
+                // registration is still installed; host replacements are external.
+                if (current.get() != ownedSchedulerService) {
+                    ownedSchedulerService = null;
+                }
+            } else {
+                ownedSchedulerService = new DefaultDagSchedulerService();
+                serviceRegistry.registerService(DagSchedulerService.class, ownedSchedulerService);
+            }
         }
     }
 
@@ -55,9 +72,20 @@ public class DagValidatorPlugin implements WorkflowValidatorPlugin {
 
     @Override
     public void stop() throws PluginException {
-        if (serviceRegistry != null && serviceRegistry.hasService(DagSchedulerService.class)) {
-            serviceRegistry.unregisterService(DagSchedulerService.class);
+        unregisterOwnedSchedulerService();
+    }
+
+    private void unregisterOwnedSchedulerService() {
+        if (ownedSchedulerService != null && serviceRegistry != null) {
+            // The host may have replaced our registration since initialization.
+            // Never remove a service instance that this plugin did not install.
+            if (serviceRegistry.getService(DagSchedulerService.class)
+                    .filter(current -> current == ownedSchedulerService)
+                    .isPresent()) {
+                serviceRegistry.unregisterService(DagSchedulerService.class);
+            }
         }
+        ownedSchedulerService = null;
     }
 
     @Override

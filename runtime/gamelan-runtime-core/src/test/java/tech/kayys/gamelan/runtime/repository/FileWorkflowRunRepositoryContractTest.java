@@ -8,9 +8,10 @@ import org.junit.jupiter.api.io.TempDir;
 
 import tech.kayys.gamelan.engine.repository.WorkflowRunRepository;
 import tech.kayys.gamelan.engine.repository.contract.WorkflowRunRepositoryContract;
+import tech.kayys.gamelan.engine.repository.contract.WorkflowRunCursorQueryContract;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinition;
 
-class FileWorkflowRunRepositoryContractTest implements WorkflowRunRepositoryContract {
+class FileWorkflowRunRepositoryContractTest implements WorkflowRunRepositoryContract, WorkflowRunCursorQueryContract {
 
     @TempDir
     Path temporaryDirectory;
