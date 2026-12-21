@@ -24,6 +24,7 @@ import tech.kayys.gamelan.domain.WorkflowRunEntity;
 import tech.kayys.gamelan.engine.event.ExecutionEvent;
 import tech.kayys.gamelan.engine.event.GenericExecutionEvent;
 import tech.kayys.gamelan.engine.event.WorkflowRunUpdateEvent;
+import tech.kayys.gamelan.engine.error.ErrorSnapshot;
 import tech.kayys.gamelan.engine.node.NodeExecutionSnapshot;
 import tech.kayys.gamelan.engine.run.RunStatus;
 import tech.kayys.gamelan.engine.tenant.TenantId;
@@ -81,6 +82,25 @@ class PostgresNodeFailureTransitionIntegrationTest {
         assertEquals(2L, count("SELECT COUNT(*) FROM workflow_events"));
         assertEquals(2L, scalarLong("SELECT event_sequence FROM workflow_runs WHERE run_id = '" + RUN_ID + "'"));
         assertEquals(1L, runVersion(), "the snapshot persistence revision advances once per row update");
+    }
+
+    @Test
+    void appliedTransitionPersistsRetryStatusAttemptAndDeadlineInSnapshot() {
+        Instant retryAt = Instant.parse("2026-12-21T04:30:00Z");
+
+        var result = coordinator.commit(retryableCommand(0, event("event-retry-snapshot"), retryAt))
+                .await().indefinitely();
+
+        assertEquals(PostgresNodeFailureTransitionCoordinator.TransitionStatus.APPLIED, result.status());
+        assertEquals("RETRYING", scalarText(
+                "SELECT node_executions->'node-1'->>'status' FROM workflow_runs WHERE run_id = '" + RUN_ID + "'"));
+        assertEquals("2", scalarText(
+                "SELECT node_executions->'node-1'->>'attempt' FROM workflow_runs WHERE run_id = '" + RUN_ID + "'"));
+        assertEquals(retryAt.toString(), scalarText(
+                "SELECT node_executions->'node-1'->>'retryAt' FROM workflow_runs WHERE run_id = '" + RUN_ID + "'"));
+        assertEquals(1L, count("SELECT COUNT(*) FROM workflow_events"));
+        assertEquals(1L, count("SELECT COUNT(*) FROM workflow_run_wakeup_outbox"));
+        assertEquals(1L, runVersion());
     }
 
     @Test
@@ -242,6 +262,38 @@ class PostgresNodeFailureTransitionIntegrationTest {
                 expectedVersion,
                 committedEvents,
                 new WorkflowRunUpdateEvent(RUN_ID, TENANT_ID, wakeupReason));
+    }
+
+    private PostgresNodeFailureTransitionCoordinator.FailureTransition retryableCommand(
+            long expectedVersion,
+            GenericExecutionEvent event,
+            Instant retryAt) {
+        var request = new PostgresNodeFailureOperationLedger.OperationRequest(
+                new PostgresNodeFailureOperationLedger.OperationKey(TENANT_ID, RUN_ID, IDEMPOTENCY_KEY),
+                "node-1", 1, FINGERPRINT);
+        WorkflowRunEntity snapshot = new WorkflowRunEntity();
+        snapshot.setTenantId(TENANT_ID);
+        snapshot.setRunId(RUN_ID);
+        snapshot.setPersistenceRevision(expectedVersion);
+        snapshot.setEventSequence(1);
+        snapshot.setStatus(RunStatus.RUNNING);
+        snapshot.setNodeExecutions(Map.of(
+                "node-1", new NodeExecutionSnapshot(
+                        "node-1",
+                        "RETRYING",
+                        2,
+                        null,
+                        null,
+                        retryAt,
+                        Map.of(),
+                        new ErrorSnapshot("TEST_RETRYABLE_FAILURE", "Synthetic retry failure", "", Map.of()),
+                        null)));
+        return new PostgresNodeFailureTransitionCoordinator.FailureTransition(
+                request,
+                snapshot,
+                expectedVersion,
+                List.of(event),
+                new WorkflowRunUpdateEvent(RUN_ID, TENANT_ID, "node-retry-scheduled"));
     }
 
     private GenericExecutionEvent event(String eventId) {
