@@ -147,3 +147,9 @@ The cross-project capability inventory and consolidation register is maintained 
 - Tests with mocked repositories or Redis commands establish unit behavior only. Claim PostgreSQL restart recovery only after a test uses persisted PostgreSQL state across a fresh recovery-service/repository instance; claim Redis crash recovery only after real Redis integration coverage.
 - Keep retry scheduling tenant-aware and attempt-aware. Repeated recovery must be idempotent, and discovery must not itself increment the node attempt.
 - Do not add a retry table or change outbox semantics until the PostgreSQL snapshot/recovery integration proves the existing design insufficient.
+## gRPC adapter CDI ownership
+
+- A CDI bean required by a protocol adapter must be discoverable from the protocol artifact itself; do not make remote SDK consumers depend on the full engine solely to obtain an adapter's producer.
+- Keep legacy Jackson 2 compatibility local to the module that owns the Jackson 2 consumer and declares `jackson-databind` dependencies. Quarkus 4's Jackson 3 extension does not by itself provide `com.fasterxml.jackson.databind.ObjectMapper`.
+- Keep the mapper's `JavaTimeModule` support and a focused round-trip test for `Instant` and `Duration`. Verify that the protocol module's Jandex index exposes the CDI producer to downstream Quarkus applications.
+- Do not add `gamelan-engine` to an SDK/example application just to satisfy `GrpcMapper` injection; that would invert the dependency boundary.
