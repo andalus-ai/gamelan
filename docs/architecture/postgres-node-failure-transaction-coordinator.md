@@ -82,4 +82,4 @@ PostgresNodeFailureTransitionIntegrationTest runs against an isolated PostgreSQL
 
 The integration fixture creates only the database objects used by these tests. The production migration remains authoritative. The V13 operation-ledger migration is kept aligned in the distributed and standalone migration trees. V15 adds `workflow_runs.event_sequence` in both trees and backfills it from the durable event log.
 
-The coordinator remains package-private and the public manager API remains unchanged until the PostgreSQL integration suite and the full repository CI pass. The version-separation implementation is currently staged in a PR branch; do not treat it as merged or verified until CI completes.
+The coordinator remains package-private and the public manager API remains unchanged until the PostgreSQL integration suite and the full repository CI pass. The version-separation implementation merged in [PR #412](https://github.com/andalus-ai/gamelan/pull/412); merge-commit CI and PostgreSQL integration verification are still pending. Do not treat the behavior as verified until those gates pass.
