@@ -137,3 +137,11 @@ The cross-project capability inventory and consolidation register is maintained 
 - Assert claim/revocation audit rows commit exactly once with their ownership transition.
 - Keep these tests isolated with their own database/schema and run them serially when they share a database.
 - Do not describe a test as restart coverage unless the test actually restarts the application/database or proves persisted state across a new repository/application instance.
+
+
+## gRPC adapter CDI ownership
+
+- A CDI bean required by a protocol adapter must be discoverable from the protocol artifact itself; do not make remote SDK consumers depend on the full engine solely to obtain an adapter's producer.
+- Keep legacy Jackson 2 compatibility local to the module that owns the Jackson 2 consumer and declares `jackson-databind` dependencies. Quarkus 4's Jackson 3 extension does not by itself provide `com.fasterxml.jackson.databind.ObjectMapper`.
+- Keep the mapper's `JavaTimeModule` support and a focused round-trip test for `Instant` and `Duration`. Verify that the protocol module's Jandex index exposes the CDI producer to downstream Quarkus applications.
+- Do not add `gamelan-engine` to an SDK/example application just to satisfy `GrpcMapper` injection; that would invert the dependency boundary.
