@@ -232,10 +232,18 @@ class PostgresNodeFailureTransitionIntegrationTest {
             long expectedVersion,
             List<GenericExecutionEvent> events,
             String wakeupReason) {
+        return command(expectedVersion, events, wakeupReason, null);
+    }
+
+    private PostgresNodeFailureTransitionCoordinator.FailureTransition command(
+            long expectedVersion,
+            List<GenericExecutionEvent> events,
+            String wakeupReason,
+            Instant retryAt) {
         var request = new PostgresNodeFailureOperationLedger.OperationRequest(
                 new PostgresNodeFailureOperationLedger.OperationKey(TENANT_ID, RUN_ID, IDEMPOTENCY_KEY),
                 "node-1", 1, FINGERPRINT);
-        return command(request, expectedVersion, events, wakeupReason);
+        return command(request, expectedVersion, events, wakeupReason, retryAt);
     }
 
     private PostgresNodeFailureTransitionCoordinator.FailureTransition command(
