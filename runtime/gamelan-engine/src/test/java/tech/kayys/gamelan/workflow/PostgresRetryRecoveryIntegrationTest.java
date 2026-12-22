@@ -29,7 +29,7 @@ import org.junit.jupiter.api.parallel.ExecutionMode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.quarkus.test.common.QuarkusTestResource;
 import io.quarkus.test.junit.QuarkusTest;
-import io.quarkus.test.junit.mockito.InjectMock;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.smallrye.mutiny.Uni;
 import io.vertx.mutiny.sqlclient.Pool;
 import io.vertx.mutiny.sqlclient.Tuple;
@@ -73,8 +73,7 @@ class PostgresRetryRecoveryIntegrationTest {
     @Inject
     ObjectMapper objectMapper;
 
-    @InjectMock
-    RetryManager retryManager;
+    private final RetryManager retryManager = mock(RetryManager.class);
 
     @BeforeEach
     void resetDatabaseAndRetryManager() {
