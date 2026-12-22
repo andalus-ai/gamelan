@@ -545,3 +545,24 @@ Keep the public idempotent failure API internal until these gates pass. See [wor
 - The old engine-owned producer and its test are removed to avoid duplicate CDI beans.
 
 **Not yet proven:** Quarkus 4 augmentation of the remote executor example, CDI bean discovery through the protocol Jandex index, the full Maven/Gradle build, and downstream application compatibility. Do not treat this as fixed until CI validates the actual remote executor host.
+
+
+## AB2.16c — Redis retry claim recovery across manager restart
+
+**[implemented in test source, CI pending]** Added
+`RedisRetryManagerRecoveryIntegrationTest` in
+`runtime/gamelan-engine/src/test/java/tech/kayys/gamelan/scheduler/redis`.
+It runs the production retry-manager code against a real Redis Testcontainers
+instance, deliberately leaves the first manager's publish unresolved after its
+claim, then constructs a fresh manager and verifies that it restores the expired
+processing claim, republishes the tenant-aware run/node/attempt entry, and
+acknowledges the processing member. The assertion records the intended
+at-least-once behavior: a crash after publish but before acknowledgement can
+produce a duplicate delivery.
+
+This is **manager restart / expired-claim recovery**, not Redis-server restart
+or Redis persistence verification. Redis is kept running while the manager
+instance is replaced. A separate test must restart Redis with persistence
+enabled and verify both retry and processing sorted-set state survive before
+claiming server-restart durability. The integration test has not yet passed CI;
+do not treat the behavior as verified until the Testcontainers job passes.
