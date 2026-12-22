@@ -92,7 +92,7 @@ The required integration evidence is:
 3. construct a fresh recovery service/repository view and prove the persisted snapshot still discovers the retry;
 4. prove future retries are re-scheduled and due retries cause a run wake-up, without incrementing the attempt during discovery;
 5. prove repeated recovery is idempotent and tenant-scoped; and
-6. separately exercise Redis-backed retry claims/requeue across a manager restart if Redis scheduler mode is claimed durable.
+6. separately exercise Redis-backed retry claims/requeue across a manager restart if Redis scheduler mode is claimed durable; the new real-Redis test proves expired-claim recovery with a fresh manager and at-least-once redelivery, but does not restart Redis itself.
 
 Do not add a second retry table until these existing snapshot-plus-recovery paths are shown to be insufficient. Do not describe the default in-memory scheduler as a durable queue.
 
@@ -111,3 +111,20 @@ Do not add a second retry table until these existing snapshot-plus-recovery path
 ## Scope and non-claims
 
 The merged implementation changes runtime source and schema but does not expose a new public failure API. It does not claim that the coordinator is production-safe, that retry recovery is end-to-end proven, or that CI is green. The current transaction work remains an internal persistence implementation until the gates above pass.
+
+
+## Redis retry manager restart integration evidence
+
+`RedisRetryManagerRecoveryIntegrationTest` executes the production manager
+against a real Redis Testcontainers instance. The first manager claims a due
+entry and remains blocked in the publish step; a fresh manager instance then
+observes the expired processing claim, restores it to the retry sorted set,
+claims it, publishes the same tenant/run/node/attempt identity, and
+acknowledges it. This validates manager-local in-flight state is not required
+for recovery and makes the at-least-once duplicate window explicit.
+
+**Verification status:** test source is added; CI/Testcontainers has not yet
+passed for this change. Redis remains running during manager replacement, so
+this is not Redis-server restart or AOF/RDB persistence proof. Add a separate
+server-restart test with persistence enabled before describing Redis server
+restart durability as verified.
