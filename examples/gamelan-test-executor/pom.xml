@@ -29,6 +29,13 @@
             <artifactId>gamelan-sdk-executor-remote</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- Keep the gRPC protocol adapter as an explicit application dependency so
+             Quarkus indexes its Jackson 2 CDI producer in this worker application. -->
+        <dependency>
+            <groupId>tech.kayys.gamelan</groupId>
+            <artifactId>gamelan-protocol-grpc</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <dependency>
             <groupId>io.quarkus</groupId>
             <artifactId>quarkus-arc</artifactId>
@@ -37,7 +44,7 @@
             <groupId>io.quarkus</groupId>
             <artifactId>quarkus-rest-jackson</artifactId>
         </dependency>
-        <!-- Provides the CDI-managed Jackson ObjectMapper required by GrpcMapper. -->
+        <!-- Keeps the Quarkus Jackson 3 integration for this application; the Jackson 2 ObjectMapper required by GrpcMapper is supplied by gamelan-protocol-grpc. -->
         <dependency>
             <groupId>io.quarkus</groupId>
             <artifactId>quarkus-jackson</artifactId>

@@ -1,4 +1,4 @@
-package tech.kayys.gamelan.jackson;
+package tech.kayys.gamelan.grpc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
