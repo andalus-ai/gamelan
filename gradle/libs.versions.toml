@@ -3,7 +3,7 @@
 
 [versions]
 # Keep all Quarkus extension coordinates on the same platform release.
-quarkus = "4.0.1"
+quarkus = "4.0.2"
 com-fasterxml-jackson-core-jackson-annotations = "2.16.0"
 com-fasterxml-jackson-core-jackson-annotations-x1 = "2.21"
 com-fasterxml-jackson-core-jackson-databind = "2.21.1"
@@ -53,43 +53,10 @@ com-fasterxml-jackson-core-jackson-databind = { module = "com.fasterxml.jackson.
 com-fasterxml-jackson-core-jackson-databind-x1 = { module = "com.fasterxml.jackson.core:jackson-databind", version.ref = "com-fasterxml-jackson-core-jackson-databind-x1" }
 com-fasterxml-jackson-datatype-jackson-datatype-jsr310 = { module = "com.fasterxml.jackson.datatype:jackson-datatype-jsr310", version.ref = "com-fasterxml-jackson-datatype-jackson-datatype-jsr310" }
 com-fasterxml-jackson-datatype-jackson-datatype-jsr310-x1 = { module = "com.fasterxml.jackson.datatype:jackson-datatype-jsr310", version.ref = "com-fasterxml-jackson-datatype-jackson-datatype-jsr310-x1" }
-com-fasterxml-jackson-module-jackson-module-parameter-names = { module = "com.fasterxml.jackson.module:jackson-module-parameter-names", version.ref = "com-fasterxml-jackson-module-jackson-module-parameter-names" }
+com-fasterxml-jackson-module-jackson-module-parameter-names = { module = "com.fasterxml.jackson.module:jackson-module-parameter-names", version.ref = "com-fasterxml.jackson.module:jackson-module-parameter-names" }
 com-github-tomakehurst-wiremock-jre8 = { module = "com.github.tomakehurst:wiremock-jre8", version.ref = "com-github-tomakehurst-wiremock-jre8" }
 com-google-protobuf-protobuf-java-util = { module = "com.google.protobuf:protobuf-java-util", version.ref = "com-google-protobuf-protobuf-java-util" }
 io-netty-netty-transport-native-epoll = { module = "io.netty:netty-transport-native-epoll", version.ref = "io-netty-netty-transport-native-epoll" }
-io-quarkus-quarkus-arc = { module = "io.quarkus:quarkus-arc", version.ref = "quarkus" }
-io-quarkus-quarkus-cache = { module = "io.quarkus:quarkus-cache", version.ref = "quarkus" }
-io-quarkus-quarkus-config-yaml = { module = "io.quarkus:quarkus-config-yaml", version.ref = "quarkus" }
-io-quarkus-quarkus-flyway = { module = "io.quarkus:quarkus-flyway", version.ref = "quarkus" }
-io-quarkus-quarkus-grpc = { module = "io.quarkus:quarkus-grpc", version.ref = "quarkus" }
-io-quarkus-quarkus-hibernate-orm-panache = { module = "io.quarkus:quarkus-hibernate-orm-panache", version.ref = "quarkus" }
-io-quarkus-quarkus-hibernate-reactive = { module = "io.quarkus:quarkus-hibernate-reactive", version.ref = "quarkus" }
-io-quarkus-quarkus-hibernate-reactive-panache = { module = "io.quarkus:quarkus-hibernate-reactive-panache", version.ref = "quarkus" }
-io-quarkus-quarkus-hibernate-validator = { module = "io.quarkus:quarkus-hibernate-validator", version.ref = "quarkus" }
-io-quarkus-quarkus-jackson = { module = "io.quarkus:quarkus-jackson", version.ref = "quarkus" }
-io-quarkus-quarkus-jdbc-h2 = { module = "io.quarkus:quarkus-jdbc-h2", version.ref = "quarkus" }
-io-quarkus-quarkus-jdbc-postgresql = { module = "io.quarkus:quarkus-jdbc-postgresql", version.ref = "quarkus" }
-io-quarkus-quarkus-junit = { module = "io.quarkus:quarkus-junit", version.ref = "quarkus" }
-io-quarkus-quarkus-junit-mockito = { module = "io.quarkus:quarkus-junit-mockito", version.ref = "quarkus" }
-io-quarkus-quarkus-kafka-client = { module = "io.quarkus:quarkus-kafka-client", version.ref = "quarkus" }
-io-quarkus-quarkus-messaging-kafka = { module = "io.quarkus:quarkus-messaging-kafka", version.ref = "quarkus" }
-io-quarkus-quarkus-micrometer = { module = "io.quarkus:quarkus-micrometer", version.ref = "quarkus" }
-io-quarkus-quarkus-micrometer-registry-prometheus = { module = "io.quarkus:quarkus-micrometer-registry-prometheus", version.ref = "quarkus" }
-io-quarkus-quarkus-mutiny = { module = "io.quarkus:quarkus-mutiny", version.ref = "quarkus" }
-io-quarkus-quarkus-opentelemetry = { module = "io.quarkus:quarkus-opentelemetry", version.ref = "quarkus" }
-io-quarkus-quarkus-reactive-pg-client = { module = "io.quarkus:quarkus-reactive-pg-client", version.ref = "quarkus" }
-io-quarkus-quarkus-redis-client = { module = "io.quarkus:quarkus-redis-client", version.ref = "quarkus" }
-io-quarkus-quarkus-rest = { module = "io.quarkus:quarkus-rest", version.ref = "quarkus" }
-io-quarkus-quarkus-rest-jackson = { module = "io.quarkus:quarkus-rest-jackson", version.ref = "quarkus" }
-io-quarkus-quarkus-scheduler = { module = "io.quarkus:quarkus-scheduler", version.ref = "quarkus" }
-io-quarkus-quarkus-security = { module = "io.quarkus:quarkus-security", version.ref = "quarkus" }
-io-quarkus-quarkus-smallrye-fault-tolerance = { module = "io.quarkus:quarkus-smallrye-fault-tolerance", version.ref = "quarkus" }
-io-quarkus-quarkus-smallrye-jwt = { module = "io.quarkus:quarkus-smallrye-jwt", version.ref = "quarkus" }
-io-quarkus-quarkus-smallrye-openapi = { module = "io.quarkus:quarkus-smallrye-openapi", version.ref = "quarkus" }
-io-quarkus-quarkus-test-h2 = { module = "io.quarkus:quarkus-test-h2", version.ref = "quarkus" }
-io-quarkus-quarkus-test-security = { module = "io.quarkus:quarkus-test-security", version.ref = "quarkus" }
-io-quarkus-quarkus-vertx = { module = "io.quarkus:quarkus-vertx", version.ref = "quarkus" }
-io-quarkus-quarkus-vertx-http = { module = "io.quarkus:quarkus-vertx-http", version.ref = "quarkus" }
 io-rest-assured-rest-assured = { module = "io.rest-assured:rest-assured", version.ref = "io-rest-assured-rest-assured" }
 io-smallrye-config-smallrye-config = { module = "io.smallrye.config:smallrye-config", version.ref = "io-smallrye-config-smallrye-config" }
 io-smallrye-reactive-mutiny = { module = "io.smallrye.reactive:mutiny", version.ref = "io-smallrye-reactive-mutiny" }
