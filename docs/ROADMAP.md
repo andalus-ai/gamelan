@@ -530,7 +530,7 @@ mode disabled until those checks pass.
 - The standard repository path, snapshot writer, and internal failure coordinator now map and persist the two counters separately.
 - The coordinator records both values in the terminal idempotency outcome.
 
-**Not yet proven:** merge-commit CI and PostgreSQL integration results (currently queued), clean-install and populated-database migration behavior, partial-commit persistence round trips, rollback/replay/concurrency under the separated counters, and retry recovery after wake-up acknowledgement or loss. PR [#415](https://github.com/andalus-ai/gamelan/pull/415) now covers the persistence boundary and a separate PostgreSQL active-run scan that reloads the JSONB snapshot into a fresh domain run and preserves the retry deadline. It still does not invoke `WorkflowRecoveryService` against that reloaded run or prove retry rescheduling/publication after process restart.
+**Not yet proven:** merge-commit CI and PostgreSQL integration results (currently queued), clean-install and populated-database migration behavior, partial-commit persistence round trips, rollback/replay/concurrency under the separated counters, and retry recovery after wake-up acknowledgement or loss. PR [#415](https://github.com/andalus-ai/gamelan/pull/415) covers the persistence boundary and a separate PostgreSQL active-run scan that reloads the JSONB snapshot into a fresh domain run and preserves the retry deadline. PR [#416](https://github.com/andalus-ai/gamelan/pull/416) adds a PostgreSQL-backed `WorkflowRecoveryService` test that schedules the reloaded future retry and verifies repeated sweeps reuse the same run/tenant/node/attempt identity; a focused `InMemoryRetryManager` test verifies duplicate schedules coalesce. CI and real Redis-backed retry scheduling remain verification gates.
 
 Keep the public idempotent failure API internal until these gates pass. See [workflow-run-version-semantics-audit.md](architecture/workflow-run-version-semantics-audit.md) for the detailed contract and remaining acceptance criteria.
 
@@ -545,3 +545,24 @@ Keep the public idempotent failure API internal until these gates pass. See [wor
 - The old engine-owned producer and its test are removed to avoid duplicate CDI beans.
 
 **Not yet proven:** Quarkus 4 augmentation of the remote executor example, CDI bean discovery through the protocol Jandex index, the full Maven/Gradle build, and downstream application compatibility. Do not treat this as fixed until CI validates the actual remote executor host.
+
+
+## AB2.16c — Redis retry claim recovery across manager restart
+
+**[implemented in test source, CI pending]** Added
+`RedisRetryManagerRecoveryIntegrationTest` in
+`runtime/gamelan-engine/src/test/java/tech/kayys/gamelan/scheduler/redis`.
+It runs the production retry-manager code against a real Redis Testcontainers
+instance, deliberately leaves the first manager's publish unresolved after its
+claim, then constructs a fresh manager and verifies that it restores the expired
+processing claim, republishes the tenant-aware run/node/attempt entry, and
+acknowledges the processing member. The assertion records the intended
+at-least-once behavior: a crash after publish but before acknowledgement can
+produce a duplicate delivery.
+
+This is **manager restart / expired-claim recovery**, not Redis-server restart
+or Redis persistence verification. Redis is kept running while the manager
+instance is replaced. A separate test must restart Redis with persistence
+enabled and verify both retry and processing sorted-set state survive before
+claiming server-restart durability. The integration test has not yet passed CI;
+do not treat the behavior as verified until the Testcontainers job passes.
