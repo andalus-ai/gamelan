@@ -137,3 +137,19 @@ The cross-project capability inventory and consolidation register is maintained 
 - Assert claim/revocation audit rows commit exactly once with their ownership transition.
 - Keep these tests isolated with their own database/schema and run them serially when they share a database.
 - Do not describe a test as restart coverage unless the test actually restarts the application/database or proves persisted state across a new repository/application instance.
+
+
+## Retry recovery and scheduler durability
+
+- Persisted node-execution snapshots, including tenant-scoped `retryAt` and attempt, are the authoritative retry state. Recovery must be able to rebuild scheduling state from those snapshots without relying on a wake-up outbox row still existing.
+- `InMemoryRetryManager` is the default and is process-local. Never describe it as durable; after a restart, the active-run recovery sweep must reconstruct pending schedules from persisted snapshots.
+- `RedisRetryManager` is conditional on `gamelan.scheduler.mode=redis`. Its sorted-set queue and expiring processing claims are a separate scheduler durability mechanism, not a replacement for persisted workflow state.
+- Tests with mocked repositories or Redis commands establish unit behavior only. Claim PostgreSQL retry recovery only after persisted PostgreSQL state is exercised across fresh recovery-service/repository instances, including both future-retry scheduling and due-retry wake-up publication after outbox acknowledgement/removal. These tests prove scheduler requests, not durable scheduler execution. Claim Redis manager-restart recovery only after a real Redis integration test proves that a fresh manager can restore an expired processing claim and redeliver the tenant/attempt-aware entry. This is at-least-once delivery: a crash after publish but before acknowledgement can produce a duplicate. Do not call this Redis-server restart/persistence coverage; that requires a separate test that restarts Redis with persistence enabled and verifies the sorted-set state survives.
+- Keep retry scheduling tenant-aware and attempt-aware. Repeated recovery must be idempotent, and discovery must not itself increment the node attempt.
+- Do not add a retry table or change outbox semantics until the PostgreSQL snapshot/recovery integration proves the existing design insufficient.
+## gRPC adapter CDI ownership
+
+- A CDI bean required by a protocol adapter must be discoverable from the protocol artifact itself; do not make remote SDK consumers depend on the full engine solely to obtain an adapter's producer.
+- Keep legacy Jackson 2 compatibility local to the module that owns the Jackson 2 consumer and declares `jackson-databind` dependencies. Quarkus 4's Jackson 3 extension does not by itself provide `com.fasterxml.jackson.databind.ObjectMapper`.
+- Keep the mapper's `JavaTimeModule` support and a focused round-trip test for `Instant` and `Duration`. Verify that the protocol module's Jandex index exposes the CDI producer to downstream Quarkus applications.
+- Do not add `gamelan-engine` to an SDK/example application just to satisfy `GrpcMapper` injection; that would invert the dependency boundary.

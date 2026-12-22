@@ -9,6 +9,7 @@ on:
       - "examples/gamelan-test-executor/**"
       - "runtime/gamelan-engine/**"
       - "runtime/gamelan-runtime-standalone/**"
+      - "runtime/protocol/gamelan-protocol-grpc/**"
       - "sdk/gamelan-sdk-executor-remote/**"
       - "framework/gamelan-sdk-executor-core/**"
   workflow_dispatch:
