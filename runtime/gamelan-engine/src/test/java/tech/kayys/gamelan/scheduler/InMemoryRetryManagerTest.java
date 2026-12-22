@@ -52,6 +52,25 @@ class InMemoryRetryManagerTest {
     }
 
     @Test
+    void scheduleRetry_coalescesDuplicateRecoverySchedulesForSameAttempt() {
+        RecordingEventPublisher publisher = new RecordingEventPublisher();
+        InMemoryRetryManager manager = new InMemoryRetryManager();
+        manager.eventPublisher = publisher;
+        WorkflowRunId runId = WorkflowRunId.of("run-duplicate");
+        TenantId tenantId = TenantId.of("tenant-duplicate");
+        NodeId nodeId = NodeId.of("node-duplicate");
+
+        manager.scheduleRetry(runId, tenantId, nodeId, 2, Duration.ZERO).await().indefinitely();
+        manager.scheduleRetry(runId, tenantId, nodeId, 2, Duration.ZERO).await().indefinitely();
+        manager.processRetryQueue();
+
+        assertEquals(List.of(runId), publisher.runIds);
+        assertEquals(List.of(tenantId), publisher.tenantIds);
+        assertEquals(List.of(nodeId), publisher.nodeIds);
+        assertEquals(List.of(2), publisher.attempts);
+    }
+
+    @Test
     void processRetryQueue_preservesTenantContextWhenRetryIsScheduledWithTenant() {
         RecordingEventPublisher publisher = new RecordingEventPublisher();
         InMemoryRetryManager manager = new InMemoryRetryManager();
