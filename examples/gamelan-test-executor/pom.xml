@@ -17,11 +17,23 @@
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
     </properties>
 
-
     <dependencies>
         <dependency>
             <groupId>tech.kayys.gamelan</groupId>
             <artifactId>gamelan-sdk-executor-core</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!-- Enables this example worker to register and consume tasks over the remote gRPC stream. -->
+        <dependency>
+            <groupId>tech.kayys.gamelan</groupId>
+            <artifactId>gamelan-sdk-executor-remote</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!-- Keep the gRPC protocol adapter as an explicit application dependency so
+             Quarkus indexes its Jackson 2 CDI producer in this worker application. -->
+        <dependency>
+            <groupId>tech.kayys.gamelan</groupId>
+            <artifactId>gamelan-protocol-grpc</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
@@ -30,7 +42,12 @@
         </dependency>
         <dependency>
             <groupId>io.quarkus</groupId>
-            <artifactId>quarkus-rest</artifactId>
+            <artifactId>quarkus-rest-jackson</artifactId>
+        </dependency>
+        <!-- Keeps the Quarkus Jackson 3 integration for this application; the Jackson 2 ObjectMapper required by GrpcMapper is supplied by gamelan-protocol-grpc. -->
+        <dependency>
+            <groupId>io.quarkus</groupId>
+            <artifactId>quarkus-jackson</artifactId>
         </dependency>
         <dependency>
             <groupId>io.quarkus</groupId>

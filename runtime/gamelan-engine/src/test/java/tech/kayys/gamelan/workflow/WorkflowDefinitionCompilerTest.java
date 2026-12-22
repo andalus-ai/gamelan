@@ -22,6 +22,7 @@ import tech.kayys.gamelan.engine.saga.CompensationPolicy;
 import tech.kayys.gamelan.engine.tenant.TenantId;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinition;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinitionId;
+import tech.kayys.gamelan.engine.workflow.WorkflowMetadata;
 import tech.kayys.gamelan.engine.workflow.WorkflowMode;
 import tech.kayys.gamelan.engine.workflow.WorkflowMetadata;
 
@@ -245,7 +246,7 @@ class WorkflowDefinitionCompilerTest {
                 nodes,
                 Map.of(),
                 Map.of(),
-                new WorkflowMetadata(Map.of(), Map.of(), Instant.EPOCH, "test"),
+                new WorkflowMetadata(Map.of(), Map.of(), Instant.EPOCH, "system"),
                 RetryPolicy.none(),
                 CompensationPolicy.disabled());
     }

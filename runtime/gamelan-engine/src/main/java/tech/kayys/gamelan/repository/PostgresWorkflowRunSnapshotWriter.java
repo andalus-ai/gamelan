@@ -35,7 +35,8 @@ class PostgresWorkflowRunSnapshotWriter {
                 pending_signals = $9::jsonb,
                 compensation_state = $10::jsonb,
                 started_at = $11,
-                completed_at = $12
+                completed_at = $12,
+                event_sequence = $13
             WHERE run_id = $1
               AND tenant_id = $2
               AND version = $3
@@ -47,7 +48,7 @@ class PostgresWorkflowRunSnapshotWriter {
 
     /**
      * Applies the snapshot only when the row belongs to the supplied tenant and its
-     * current version equals {@code expectedVersion}. The database trigger owns both
+     * current version equals {@code expectedPersistenceRevision}. The database trigger owns both
      * {@code version} increment and {@code last_updated_at}.
      *
      * @return UPDATED when one row was changed; STALE_OR_MISSING when no row matched
@@ -55,7 +56,7 @@ class PostgresWorkflowRunSnapshotWriter {
     Uni<SnapshotWriteResult> update(
             SqlClient client,
             WorkflowRunEntity snapshot,
-            long expectedVersion) {
+            long expectedPersistenceRevision) {
         Objects.requireNonNull(client, "client");
         Objects.requireNonNull(snapshot, "snapshot");
         if (snapshot.getRunId() == null || snapshot.getRunId().isBlank()
@@ -66,7 +67,7 @@ class PostgresWorkflowRunSnapshotWriter {
         if (snapshot.getStatus() == null) {
             return Uni.createFrom().failure(new IllegalArgumentException("Workflow run status is required"));
         }
-        if (expectedVersion < 0) {
+        if (expectedPersistenceRevision < 0) {
             return Uni.createFrom().failure(new IllegalArgumentException("Expected version must not be negative"));
         }
 
@@ -74,7 +75,7 @@ class PostgresWorkflowRunSnapshotWriter {
             Tuple parameters = Tuple.tuple()
                     .addValue(snapshot.getRunId())
                     .addValue(snapshot.getTenantId())
-                    .addValue(expectedVersion)
+                    .addValue(expectedPersistenceRevision)
                     .addValue(snapshot.getStatus().name())
                     .addValue(writeJson(snapshot.getContextVariables()))
                     .addValue(writeJson(snapshot.getNodeExecutions()))
@@ -83,7 +84,8 @@ class PostgresWorkflowRunSnapshotWriter {
                     .addValue(writeJson(snapshot.getPendingSignals()))
                     .addValue(writeJson(snapshot.getCompensationState()))
                     .addValue(snapshot.getStartedAt())
-                    .addValue(snapshot.getCompletedAt());
+                    .addValue(snapshot.getCompletedAt())
+                    .addValue(snapshot.getEventSequence());
 
             return client.preparedQuery(UPDATE_SQL)
                     .execute(parameters)

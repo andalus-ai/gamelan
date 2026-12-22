@@ -11,11 +11,13 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.ServiceLoader;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import io.smallrye.mutiny.Uni;
+import io.smallrye.mutiny.infrastructure.Infrastructure;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import tech.kayys.gamelan.engine.event.EventBus;
@@ -54,11 +56,12 @@ public class PluginManager implements PluginHost {
      */
     public Uni<GamelanPlugin> loadPlugin(Path pluginJar) {
         return Uni.createFrom().item(() -> {
+            PluginClassLoader classLoader = null;
             try {
                 LOG.info("Loading plugin from: {}", pluginJar);
 
                 // Create plugin classloader
-                PluginClassLoader classLoader = new PluginClassLoader(pluginJar, getClass().getClassLoader());
+                classLoader = new PluginClassLoader(pluginJar, getClass().getClassLoader());
 
                 // Use ServiceLoader to discover plugin
                 ServiceLoader<GamelanPlugin> loader = ServiceLoader.load(GamelanPlugin.class, classLoader);
@@ -104,13 +107,15 @@ public class PluginManager implements PluginHost {
                 return plugin;
 
             } catch (PluginException e) {
+                closeClassLoader(classLoader, "plugin JAR " + pluginJar);
                 LOG.error("Failed to initialize plugin", e);
                 throw new RuntimeException("Failed to initialize plugin: " + e.getMessage(), e);
             } catch (Exception e) {
+                closeClassLoader(classLoader, "plugin JAR " + pluginJar);
                 LOG.error("Failed to load plugin from: {}", pluginJar, e);
                 throw new RuntimeException("Failed to load plugin: " + e.getMessage(), e);
             }
-        });
+        }).runSubscriptionOn(Infrastructure.getDefaultWorkerPool());
     }
 
     /**
@@ -149,7 +154,7 @@ public class PluginManager implements PluginHost {
                 loadedPlugin.setState(PluginRegistry.PluginState.INITIALIZED);
                 registry.register(loadedPlugin);
 
-                return null;
+                return (Void) null;
             } catch (PluginException e) {
                 LOG.error("Failed to initialize registered plugin", e);
                 throw new RuntimeException("Failed to initialize registered plugin: " + e.getMessage(), e);
@@ -157,7 +162,7 @@ public class PluginManager implements PluginHost {
                 LOG.error("Failed to register plugin", e);
                 throw new RuntimeException("Failed to register plugin: " + e.getMessage(), e);
             }
-        });
+        }).runSubscriptionOn(Infrastructure.getDefaultWorkerPool());
     }
 
     /**
@@ -176,12 +181,12 @@ public class PluginManager implements PluginHost {
                 loaded.getPlugin().start();
                 loaded.setState(PluginRegistry.PluginState.STARTED);
                 LOG.info("Plugin started: {}", pluginId);
-                return null;
+                return (Void) null;
             } catch (PluginException e) {
                 LOG.error("Failed to start plugin: {}", pluginId, e);
                 throw new RuntimeException("Failed to start plugin: " + e.getMessage(), e);
             }
-        });
+        }).runSubscriptionOn(Infrastructure.getDefaultWorkerPool());
     }
 
     /**
@@ -200,12 +205,12 @@ public class PluginManager implements PluginHost {
                 loaded.getPlugin().stop();
                 loaded.setState(PluginRegistry.PluginState.STOPPED);
                 LOG.info("Plugin stopped: {}", pluginId);
-                return null;
+                return (Void) null;
             } catch (PluginException e) {
                 LOG.error("Failed to stop plugin: {}", pluginId, e);
                 throw new RuntimeException("Failed to stop plugin: " + e.getMessage(), e);
             }
-        });
+        }).runSubscriptionOn(Infrastructure.getDefaultWorkerPool());
     }
 
     /**
@@ -217,16 +222,10 @@ public class PluginManager implements PluginHost {
                 .chain(() -> Uni.createFrom().item(() -> {
                     registry.unregister(pluginId);
                     PluginClassLoader classLoader = classLoaders.remove(pluginId);
-                    if (classLoader != null) {
-                        try {
-                            classLoader.close();
-                        } catch (IOException e) {
-                            LOG.warn("Failed to close classloader for plugin: {}", pluginId, e);
-                        }
-                    }
+                    closeClassLoader(classLoader, "plugin " + pluginId);
                     LOG.info("Plugin unloaded: {}", pluginId);
-                    return null;
-                }));
+                    return (Void) null;
+                }).runSubscriptionOn(Infrastructure.getDefaultWorkerPool()));
     }
 
     /**
@@ -270,47 +269,106 @@ public class PluginManager implements PluginHost {
      * Discover and load all plugins from the plugin directory and classpath
      */
     public Uni<List<GamelanPlugin>> discoverAndLoadPlugins() {
-        return Uni.createFrom().item(() -> {
-            List<GamelanPlugin> loadedPlugins = new ArrayList<>();
+        return Uni.createFrom().item(() -> new PluginDiscovery(
+                        discoverClasspathPluginFactories(),
+                        discoverPluginJars()))
+                .runSubscriptionOn(Infrastructure.getDefaultWorkerPool())
+                .chain(discovery -> loadDiscoveredPlugins(
+                        discovery.classpathPluginFactories(), discovery.pluginJars()));
+    }
 
-            // 1. Load from classpath using ServiceLoader
-            LOG.info("Discovering plugins from classpath...");
-            ServiceLoader<GamelanPlugin> loader = ServiceLoader.load(GamelanPlugin.class);
-            for (GamelanPlugin plugin : loader) {
-                try {
-                    if (!registry.isRegistered(plugin.getMetadata().id())) {
-                        LOG.info("Discovered classpath plugin: {}", plugin.getMetadata().id());
-                        registerPlugin(plugin).await().indefinitely();
-                        startPlugin(plugin.getMetadata().id()).await().indefinitely();
-                        loadedPlugins.add(plugin);
+    /**
+     * Compose plugin lifecycle operations sequentially. Provider factories are
+     * invoked only when their turn is reached, preserving ServiceLoader's
+     * construct-initialize-start ordering.
+     */
+    Uni<List<GamelanPlugin>> loadDiscoveredPlugins(
+            List<Supplier<GamelanPlugin>> classpathPluginFactories,
+            List<Path> pluginJars) {
+        List<GamelanPlugin> loadedPlugins = new ArrayList<>();
+        Uni<Void> sequence = Uni.createFrom().voidItem();
+
+        for (Supplier<GamelanPlugin> pluginFactory : classpathPluginFactories) {
+            sequence = sequence.chain(() -> Uni.createFrom().item(pluginFactory::get)
+                    .runSubscriptionOn(Infrastructure.getDefaultWorkerPool())
+                    .chain(plugin -> registerAndStartClasspathPlugin(plugin, loadedPlugins))
+                    .onFailure().invoke(failure -> LOG.error(
+                            "Failed to instantiate classpath plugin provider: {}", pluginFactory, failure))
+                    .onFailure().recoverWithNull());
+        }
+        for (Path pluginJar : pluginJars) {
+            sequence = sequence.chain(() -> loadAndStartJarPlugin(pluginJar, loadedPlugins));
+        }
+
+        return sequence.replaceWith(loadedPlugins);
+    }
+
+    private Uni<Void> registerAndStartClasspathPlugin(
+            GamelanPlugin plugin,
+            List<GamelanPlugin> loadedPlugins) {
+        return Uni.createFrom().item(plugin::getMetadata)
+                .runSubscriptionOn(Infrastructure.getDefaultWorkerPool())
+                .chain(metadata -> {
+                    if (registry.isRegistered(metadata.id())) {
+                        return Uni.createFrom().voidItem();
                     }
-                } catch (Exception e) {
-                    LOG.error("Failed to load classpath plugin: {}", plugin.getClass().getName(), e);
-                }
-            }
 
-            // 2. Load from plugin directory
-            Path pluginDir = Paths.get(pluginDirectory);
-            if (Files.exists(pluginDir)) {
-                LOG.info("Scanning plugin directory: {}", pluginDirectory);
-                try (DirectoryStream<Path> stream = Files.newDirectoryStream(pluginDir, "*.jar")) {
-                    for (Path jarFile : stream) {
-                        try {
-                            GamelanPlugin plugin = loadPlugin(jarFile).await().indefinitely();
-                            startPlugin(plugin.getMetadata().id()).await().indefinitely();
-                            loadedPlugins.add(plugin);
-                        } catch (Exception e) {
-                            LOG.error("Failed to load plugin from: {}", jarFile, e);
-                        }
-                    }
-                } catch (IOException e) {
-                    LOG.error("Failed to scan plugin directory", e);
-                }
-            }
+                    LOG.info("Discovered classpath plugin: {}", metadata.id());
+                    return registerPlugin(plugin)
+                            .chain(() -> startPlugin(metadata.id()))
+                            .invoke(() -> loadedPlugins.add(plugin))
+                            .onFailure().call(failure -> cleanupDiscoveredPlugin(metadata.id(), plugin))
+                            .onFailure().invoke(failure -> LOG.error(
+                                    "Failed to load classpath plugin: {}", plugin.getClass().getName(), failure))
+                            .onFailure().recoverWithNull();
+                })
+                .onFailure().invoke(failure -> LOG.error(
+                        "Failed to inspect classpath plugin: {}", plugin.getClass().getName(), failure))
+                .onFailure().recoverWithNull();
+    }
 
-            LOG.info("Total plugins discovered and loaded: {}", loadedPlugins.size());
-            return loadedPlugins;
-        });
+    private Uni<Void> loadAndStartJarPlugin(Path pluginJar, List<GamelanPlugin> loadedPlugins) {
+        return loadPlugin(pluginJar)
+                .chain(plugin -> {
+                    String pluginId = plugin.getMetadata().id();
+                    return startPlugin(pluginId)
+                            .invoke(() -> loadedPlugins.add(plugin))
+                            .onFailure().call(failure -> cleanupDiscoveredPlugin(pluginId, plugin));
+                })
+                .onFailure().invoke(failure -> LOG.error("Failed to load plugin from: {}", pluginJar, failure))
+                .onFailure().recoverWithNull();
+    }
+
+    private Uni<Void> cleanupDiscoveredPlugin(String pluginId, GamelanPlugin expectedPlugin) {
+        boolean isExpectedPluginRegistered = registry.getPlugin(pluginId)
+                .map(loaded -> loaded.getPlugin() == expectedPlugin)
+                .orElse(false);
+        return isExpectedPluginRegistered ? unloadPlugin(pluginId) : Uni.createFrom().voidItem();
+    }
+
+    private List<Supplier<GamelanPlugin>> discoverClasspathPluginFactories() {
+        LOG.info("Discovering plugins from classpath...");
+        return ServiceLoader.load(GamelanPlugin.class).stream()
+                .<Supplier<GamelanPlugin>>map(provider -> provider::get)
+                .toList();
+    }
+
+    private List<Path> discoverPluginJars() {
+        Path pluginDir = Paths.get(pluginDirectory);
+        if (!Files.exists(pluginDir)) {
+            return List.of();
+        }
+
+        LOG.info("Scanning plugin directory: {}", pluginDirectory);
+        List<Path> pluginJars = new ArrayList<>();
+        try (DirectoryStream<Path> stream = Files.newDirectoryStream(pluginDir, "*.jar")) {
+            for (Path jarFile : stream) {
+                pluginJars.add(jarFile);
+            }
+        } catch (IOException e) {
+            LOG.error("Failed to scan plugin directory", e);
+        }
+        return pluginJars;
     }
 
     /**
@@ -343,4 +401,24 @@ public class PluginManager implements PluginHost {
             LOG.warn("Failed to create directory: {}", dir, e);
         }
     }
+    private void closeClassLoader(PluginClassLoader classLoader, String description) {
+        if (classLoader == null) {
+            return;
+        }
+        try {
+            classLoader.close();
+        } catch (IOException e) {
+            LOG.warn("Failed to close classloader for {}", description, e);
+        }
+    }
+
+    private record PluginDiscovery(
+            List<Supplier<GamelanPlugin>> classpathPluginFactories,
+            List<Path> pluginJars) {
+        private PluginDiscovery {
+            classpathPluginFactories = List.copyOf(classpathPluginFactories);
+            pluginJars = List.copyOf(pluginJars);
+        }
+    }
+
 }
