@@ -74,8 +74,7 @@ class PostgresRetryRecoveryIntegrationTest {
     @Inject
     ObjectMapper objectMapper;
 
-    @InjectMock
-    RetryManager retryManager;
+    private final RetryManager retryManager = mock(RetryManager.class);
 
     @BeforeEach
     void resetDatabaseAndRetryManager() {
