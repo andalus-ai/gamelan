@@ -33,7 +33,7 @@ This snapshot reconciles the older phase notes with the implementation visible o
 - **In progress:** separate the committed event watermark from the workflow snapshot optimistic-lock revision. The staged branch `feat/workflow-event-sequence-persistence-revision` preserves `WorkflowRun.getVersion()` as the event-count compatibility accessor, adds a separate aggregate persistence revision, maps `workflow_runs.version` to JPA `@Version`, and adds `workflow_runs.event_sequence` through V15 in both distributed and standalone migration trees.
 - The normal repository update flushes the merged entity before recording the returned persistence revision. The raw-SQL node-failure coordinator compares the persistence revision and updates the event watermark in the same transaction as events, operation ledger, and wake-up intent.
 - A PostgreSQL multi-event integration test is staged to assert that two committed events advance `event_sequence` by two while one snapshot row update advances `version` by one.
-- **Not yet proven:** full CI, migration upgrade/backfill on populated databases, partial-commit persistence round trip, and multi-connection rollback/replay under the separated counters. Retry recovery is now traced in source: active-run scans reload persisted snapshots, the analyzer reads retryable nodes' `retryAt`, and recovery re-schedules future retries or publishes a wake-up for due retries. Scheduler durability is mode-dependent: `InMemoryRetryManager` is the process-local default; `RedisRetryManager` is selected only with `gamelan.scheduler.mode=redis` and uses Redis sorted sets plus expiring processing claims. The PostgreSQL snapshot remains the retry-state authority, so a later recovery sweep can reconstruct a lost in-memory schedule. A new Testcontainers integration test, `PostgresNodeFailureTransitionIntegrationTest` now asserts the atomic failure coordinator persists retry status, attempt, and `retryAt` in the same snapshot write as history, ledger, and outbox. `PR #417 merged PostgreSQL-backed future-retry reconstruction after wake-up outbox acknowledgement/removal. It uses two tenants and two fresh `WorkflowRecoveryService` instances with independently constructed PostgreSQL repository adapters, and asserts that recovery reschedules the persisted attempt/deadline without mutating either snapshot. PR #418 adds PostgreSQL-backed due-retry recovery coverage: after outbox acknowledgement/removal, a fresh recovery service must publish a tenant-scoped run wake-up and leave the attempt/deadline unchanged. Both behaviors require passing CI before they are treated as verified. Real Redis restart/re-delivery remains a separate unproven gate. Do not claim the default in-memory scheduler is durable. Keep the public idempotent failure API internal until CI and the remaining gates pass.
+- **Not yet proven:** full CI, migration upgrade/backfill on populated databases, partial-commit persistence round trip, and multi-connection rollback/replay under the separated counters. Retry recovery is now traced in source: active-run scans reload persisted snapshots, the analyzer reads retryable nodes' `retryAt`, and recovery re-schedules future retries or publishes a wake-up for due retries. Scheduler durability is mode-dependent: `InMemoryRetryManager` is the process-local default; `RedisRetryManager` is selected only with `gamelan.scheduler.mode=redis` and uses Redis sorted sets plus expiring processing claims. The PostgreSQL snapshot remains the retry-state authority, so a later recovery sweep can reconstruct a lost in-memory schedule. A new Testcontainers integration test, `PostgresNodeFailureTransitionIntegrationTest` now asserts the atomic failure coordinator persists retry status, attempt, and `retryAt` in the same snapshot write as history, ledger, and outbox. `PR #417 merged PostgreSQL-backed future-retry reconstruction after wake-up outbox acknowledgement/removal. It uses two tenants and two fresh `WorkflowRecoveryService` instances with independently constructed PostgreSQL repository adapters, and asserts that recovery reschedules the persisted attempt/deadline without mutating either snapshot. PR #420 adds PostgreSQL-backed due-retry recovery coverage: after outbox acknowledgement/removal, a fresh recovery service must publish a tenant-scoped run wake-up and leave the attempt/deadline unchanged. Both behaviors require passing CI before they are treated as verified. Real Redis restart/re-delivery remains a separate unproven gate. Do not claim the default in-memory scheduler is durable. Keep the public idempotent failure API internal until CI and the remaining gates pass.
 ## Where Gamelan stands today
 
 - **[read]** The model is right: `framework/` (plain Java by intent), `runtime/` (Quarkus hosting and
@@ -530,7 +530,7 @@ mode disabled until those checks pass.
 - The standard repository path, snapshot writer, and internal failure coordinator now map and persist the two counters separately.
 - The coordinator records both values in the terminal idempotency outcome.
 
-**Not yet proven:** merge-commit CI and PostgreSQL integration results (currently queued), clean-install and populated-database migration behavior, partial-commit persistence round trips, rollback/replay/concurrency under the separated counters, and retry recovery after wake-up acknowledgement or loss. PR [#415](https://github.com/andalus-ai/gamelan/pull/415) now covers the persistence boundary and a separate PostgreSQL active-run scan that reloads the JSONB snapshot into a fresh domain run and preserves the retry deadline. It still does not invoke `WorkflowRecoveryService` against that reloaded run or prove retry rescheduling/publication after process restart.
+**Not yet proven:** merge-commit CI and PostgreSQL integration results (currently queued), clean-install and populated-database migration behavior, partial-commit persistence round trips, rollback/replay/concurrency under the separated counters, and retry recovery after wake-up acknowledgement or loss. PR [#415](https://github.com/andalus-ai/gamelan/pull/415) covers the persistence boundary and a separate PostgreSQL active-run scan that reloads the JSONB snapshot into a fresh domain run and preserves the retry deadline. PR [#416](https://github.com/andalus-ai/gamelan/pull/416) adds a PostgreSQL-backed `WorkflowRecoveryService` test that schedules the reloaded future retry and verifies repeated sweeps reuse the same run/tenant/node/attempt identity; a focused `InMemoryRetryManager` test verifies duplicate schedules coalesce. CI and real Redis-backed retry scheduling remain verification gates.
 
 Keep the public idempotent failure API internal until these gates pass. See [workflow-run-version-semantics-audit.md](architecture/workflow-run-version-semantics-audit.md) for the detailed contract and remaining acceptance criteria.
 
@@ -545,3 +545,24 @@ Keep the public idempotent failure API internal until these gates pass. See [wor
 - The old engine-owned producer and its test are removed to avoid duplicate CDI beans.
 
 **Not yet proven:** Quarkus 4 augmentation of the remote executor example, CDI bean discovery through the protocol Jandex index, the full Maven/Gradle build, and downstream application compatibility. Do not treat this as fixed until CI validates the actual remote executor host.
+
+
+## AB2.16c — Redis retry claim recovery across manager restart
+
+**[implemented in test source, CI pending]** Added
+`RedisRetryManagerRecoveryIntegrationTest` in
+`runtime/gamelan-engine/src/test/java/tech/kayys/gamelan/scheduler/redis`.
+It runs the production retry-manager code against a real Redis Testcontainers
+instance, deliberately leaves the first manager's publish unresolved after its
+claim, then constructs a fresh manager and verifies that it restores the expired
+processing claim, republishes the tenant-aware run/node/attempt entry, and
+acknowledges the processing member. The assertion records the intended
+at-least-once behavior: a crash after publish but before acknowledgement can
+produce a duplicate delivery.
+
+This is **manager restart / expired-claim recovery**, not Redis-server restart
+or Redis persistence verification. Redis is kept running while the manager
+instance is replaced. A separate test must restart Redis with persistence
+enabled and verify both retry and processing sorted-set state survive before
+claiming server-restart durability. The integration test has not yet passed CI;
+do not treat the behavior as verified until the Testcontainers job passes.
