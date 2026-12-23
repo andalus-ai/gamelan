@@ -25,9 +25,11 @@ import tech.kayys.gamelan.engine.repository.WorkflowRunQueryPage;
 
 import java.time.Instant;
 import java.util.Map;
+import java.util.NoSuchElementException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -56,6 +58,16 @@ class LocalWorkflowRunClientTest {
     void setUp() {
         client = new LocalWorkflowRunClient(runManager, TENANT.value());
         configureRun(run, "run-1", RunStatus.CREATED);
+    }
+
+    @Test
+    void aRunTheManagerDoesNotHoldIsNotFoundNotANullPointer() {
+        when(runManager.getRun(any(), any())).thenReturn(Uni.createFrom().nullItem());
+
+        NoSuchElementException e = assertThrows(NoSuchElementException.class, () -> client.getRun("missing").await().indefinitely());
+
+        assertTrue(e.getMessage().toLowerCase().contains("not found"), e.getMessage());
+        verify(runManager).getRun(eq(WorkflowRunId.of("missing")), eq(TENANT));
     }
 
     @Test

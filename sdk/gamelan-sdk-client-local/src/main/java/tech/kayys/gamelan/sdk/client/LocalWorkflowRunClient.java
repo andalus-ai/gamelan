@@ -20,6 +20,7 @@ import tech.kayys.gamelan.engine.repository.WorkflowRunQueryLimits;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
@@ -157,6 +158,11 @@ public class LocalWorkflowRunClient implements WorkflowRunClient {
     }
 
     private RunResponse mapToResponse(WorkflowRun run) {
+        if (run == null) {
+            // The run manager answers a run it does not hold with an empty item. The remote client reports that as a 404 "not found";
+            // say so here too, instead of failing with a NullPointerException that callers cannot tell from an outage.
+            throw new NoSuchElementException("Workflow run not found");
+        }
         Long durationMs = run.getStartedAt() != null && run.getCompletedAt() != null
                 ? Duration.between(run.getStartedAt(), run.getCompletedAt()).toMillis()
                 : null;
