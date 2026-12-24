@@ -46,12 +46,12 @@ class PostgresWorkflowRunRepositoryContractTest implements WorkflowRunRepository
 
     @BeforeEach
     void clearRepositoryTables() {
-        pgPool.query("""
+        await(() -> pgPool.query("""
                 TRUNCATE TABLE workflow_callbacks,
                                execution_tokens,
                                workflow_runs,
                                workflow_definitions
-                """)await(() -> .execute());
+                """).execute());
     }
 
     @Test
