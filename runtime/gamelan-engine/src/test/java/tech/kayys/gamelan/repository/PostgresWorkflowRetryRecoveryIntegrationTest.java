@@ -112,8 +112,8 @@ class PostgresWorkflowRetryRecoveryIntegrationTest {
 
     @Test
     void recoveryScanReloadsRetryDeadlineFromPostgresSnapshotWithoutOutbox() {
-        var page = repository.scanActiveRunsForRecovery(WorkflowRunRecoveryCursor.start(), 10)
-                .await().indefinitely();
+        var page = PostgresReactiveTestSupport.await(
+                repository.scanActiveRunsForRecovery(WorkflowRunRecoveryCursor.start(), 10));
 
         assertEquals(1, page.runs().size());
         WorkflowRun reloaded = page.runs().getFirst();
