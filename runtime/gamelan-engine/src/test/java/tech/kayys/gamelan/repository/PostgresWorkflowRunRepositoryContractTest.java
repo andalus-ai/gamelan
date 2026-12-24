@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 import jakarta.inject.Inject;
 
@@ -15,6 +16,8 @@ import org.junit.jupiter.api.parallel.ExecutionMode;
 
 import io.quarkus.test.common.QuarkusTestResource;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.vertx.VertxContextSupport;
+import io.smallrye.mutiny.Uni;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRepository;
 import tech.kayys.gamelan.engine.repository.contract.WorkflowRunRepositoryContract;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinition;
@@ -43,12 +46,12 @@ class PostgresWorkflowRunRepositoryContractTest implements WorkflowRunRepository
 
     @BeforeEach
     void clearRepositoryTables() {
-        pgPool.query("""
+        await(() -> pgPool.query("""
                 TRUNCATE TABLE workflow_callbacks,
                                execution_tokens,
                                workflow_runs,
                                workflow_definitions
-                """).execute().await().indefinitely();
+                """).execute());
     }
 
     @Test
@@ -102,6 +105,17 @@ class PostgresWorkflowRunRepositoryContractTest implements WorkflowRunRepository
                 null,
                 RetryPolicy.none(),
                 CompensationPolicy.disabled());
+    }
+
+    @Override
+    public <T> T await(Supplier<Uni<T>> operation) {
+        try {
+            return VertxContextSupport.subscribeAndAwait(operation);
+        } catch (RuntimeException | Error failure) {
+            throw failure;
+        } catch (Throwable failure) {
+            throw new IllegalStateException("Reactive repository test operation failed", failure);
+        }
     }
 
     @Override

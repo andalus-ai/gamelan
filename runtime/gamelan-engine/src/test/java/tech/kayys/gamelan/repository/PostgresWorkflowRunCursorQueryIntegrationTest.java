@@ -78,12 +78,13 @@ class PostgresWorkflowRunCursorQueryIntegrationTest {
         boolean hasMore;
 
         do {
-            WorkflowRunQueryPage page = repository.query(
+            WorkflowRunQueryCursor currentCursor = cursor;
+            WorkflowRunQueryPage page = PostgresReactiveTestSupport.await(() -> repository.query(
                     TenantId.of(TENANT_ID),
                     definition.id(),
                     RunStatus.RUNNING,
-                    cursor,
-                    1).await().indefinitely();
+                    currentCursor,
+                    1));
 
             assertEquals(1, page.runs().size());
             actual.addAll(page.runs());
@@ -103,12 +104,12 @@ class PostgresWorkflowRunCursorQueryIntegrationTest {
 
     @Test
     void queryCursorAppliesTenantAndStatusFiltersInPostgres() {
-        WorkflowRunQueryPage tenantPage = repository.query(
+        WorkflowRunQueryPage tenantPage = PostgresReactiveTestSupport.await(() -> repository.query(
                 TenantId.of(TENANT_ID), definition.id(), RunStatus.RUNNING, null, 10)
-                .await().indefinitely();
-        WorkflowRunQueryPage otherTenantPage = repository.query(
+                );
+        WorkflowRunQueryPage otherTenantPage = PostgresReactiveTestSupport.await(() -> repository.query(
                 TenantId.of(OTHER_TENANT_ID), definition.id(), RunStatus.RUNNING, null, 10)
-                .await().indefinitely();
+                );
 
         assertEquals(List.of("cursor-run-c", "cursor-run-b", "cursor-run-a"),
                 tenantPage.runs().stream().map(run -> run.getId().value()).toList());
