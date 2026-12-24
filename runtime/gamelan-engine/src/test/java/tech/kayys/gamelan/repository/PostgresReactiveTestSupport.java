@@ -34,11 +34,10 @@ public final class PostgresReactiveTestSupport {
                     if (!Uni.class.isAssignableFrom(method.getReturnType())) {
                         return invoke(delegate, method, arguments);
                     }
-                    return Uni.createFrom().deferred(() -> {
-                        Object item = VertxContextSupport.subscribeAndAwait(
-                                () -> invokeUni(delegate, method, arguments));
-                        return Uni.createFrom().item(item);
-                    });
+                    // The contract caller already subscribes through await(), which
+                    // establishes the duplicated Vert.x context. Do not block and create
+                    // a second context from inside this deferred subscription.
+                    return Uni.createFrom().deferred(() -> invokeUni(delegate, method, arguments));
                 });
     }
 
