@@ -79,7 +79,7 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
         @Override
         public Uni<WorkflowRun> persist(WorkflowRun run) {
                 WorkflowRunEntity entity = WorkflowRunEntityMapper.toEntity(run);
-                return persist(entity)
+                return Panache.withTransaction(() -> persist(entity))
                                 .map(saved -> run)
                                 .onFailure()
                                 .invoke(throwable -> LOG.error("Failed to persist workflow run: {}",
