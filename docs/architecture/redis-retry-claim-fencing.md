@@ -32,6 +32,15 @@ an expired claim is reclaimed.
 A stale worker must never acknowledge or requeue a claim owned by a newer worker. Do not
 split token validation from the corresponding Redis mutation into separate client calls.
 
+## Deployment compatibility
+
+This changes the Redis retry state model by introducing an ownership hash. Do not run old and
+new retry-manager implementations concurrently during rollout: an old manager can still use
+an unfenced sorted-set acknowledgement. Drain or stop all old retry-manager instances before
+enabling the new implementation, then start the upgraded instances together. Existing
+processing entries without owner metadata are recoverable after their lease expires; do not
+manually acknowledge them through the legacy path.
+
 ## Delivery semantics and limits
 
 The adapter provides at-least-once retry publication. A worker can publish an event and
