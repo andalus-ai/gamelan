@@ -78,11 +78,12 @@ class PostgresWorkflowRunCursorQueryIntegrationTest {
         boolean hasMore;
 
         do {
+            WorkflowRunQueryCursor currentCursor = cursor;
             WorkflowRunQueryPage page = PostgresReactiveTestSupport.await(() -> repository.query(
                     TenantId.of(TENANT_ID),
                     definition.id(),
                     RunStatus.RUNNING,
-                    cursor,
+                    currentCursor,
                     1));
 
             assertEquals(1, page.runs().size());
