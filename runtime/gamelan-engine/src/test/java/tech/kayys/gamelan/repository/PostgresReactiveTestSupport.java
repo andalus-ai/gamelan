@@ -21,7 +21,7 @@ public final class PostgresReactiveTestSupport {
     }
 
     public static <T> T await(Uni<T> operation) {
-        return VertxContextSupport.subscribeAndAwait(() -> operation);
+        return subscribeAndAwait(() -> operation);
     }
 
     /**
@@ -30,7 +30,7 @@ public final class PostgresReactiveTestSupport {
      * because Hibernate Reactive requires even Uni creation to occur in-context.
      */
     public static <T> T await(Supplier<Uni<T>> operation) {
-        return VertxContextSupport.subscribeAndAwait(operation);
+        return subscribeAndAwait(operation);
     }
 
     public static WorkflowRunRepository withVertxContext(WorkflowRunRepository delegate) {
@@ -45,11 +45,24 @@ public final class PostgresReactiveTestSupport {
                         return invoke(delegate, method, arguments);
                     }
                     return Uni.createFrom().deferred(() -> {
-                        Object item = VertxContextSupport.subscribeAndAwait(
+                        Object item = subscribeAndAwait(
                                 () -> invokeUni(delegate, method, arguments));
                         return Uni.createFrom().item(item);
                     });
                 });
+    }
+
+    private static <T> T subscribeAndAwait(Supplier<Uni<T>> operation) {
+        try {
+            return VertxContextSupport.subscribeAndAwait(operation);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while awaiting a reactive test operation", exception);
+        } catch (RuntimeException | Error exception) {
+            throw exception;
+        } catch (Throwable exception) {
+            throw new IllegalStateException("Reactive test operation failed", exception);
+        }
     }
 
     @SuppressWarnings("unchecked")
