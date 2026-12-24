@@ -299,7 +299,7 @@ public class RedisRetryManager implements RetryManager {
                                                         requeueError.getMessage());
                                                 LOG.debug("Redis retry claim requeue failure details", requeueError);
                                             });
-                            LOG.warn("Retry publish/ack failed; requeued Redis retry entry for redelivery error={}: {}",
+                            LOG.warn("Retry publish/ack failed; attempted fenced requeue for redelivery error={}: {}",
                                     error.getClass().getName(),
                                     error.getMessage());
                             LOG.debug("Redis retry publish/ack failure details", error);
