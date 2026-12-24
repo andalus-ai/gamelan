@@ -81,9 +81,8 @@ public interface WorkflowRunRepositoryContract {
 
         WorkflowRun restored = await(() -> repository.findById(running.getId(), CONTRACT_TENANT));
         WorkflowRunSnapshot snapshot = await(() -> repository.snapshot(running.getId(), CONTRACT_TENANT));
-        List<WorkflowRun> runningRuns = repository.query(CONTRACT_TENANT, definition.id(), RunStatus.RUNNING, 0, 10)
-                .await()
-                .indefinitely();
+        List<WorkflowRun> runningRuns = await(() -> repository.query(CONTRACT_TENANT, definition.id(), RunStatus.RUNNING, 0, 10)
+                );
         List<WorkflowRun> recoverableRuns = await(() -> repository.queryActiveRunsForRecovery(0, 10));
 
         assertNotNull(restored);
@@ -199,12 +198,10 @@ public interface WorkflowRunRepositoryContract {
         CallbackRegistration legacyCallback = callback("contract-legacy-callback", runId, 60);
         await(() -> repository.storeCallback(legacyCallback));
         assertTrue(await(() -> repository.validateCallback(runId, legacyCallback.callbackToken())));
-        assertTrue(repository.validateCallback(runId, OTHER_TENANT, legacyCallback.callbackToken())
-                .await()
-                .indefinitely());
-        assertFalse(repository.validateCallback(WorkflowRunId.of("other-run"), legacyCallback.callbackToken())
-                .await()
-                .indefinitely());
+        assertTrue(await(() -> repository.validateCallback(runId, OTHER_TENANT, legacyCallback.callbackToken())
+                ));
+        assertFalse(await(() -> repository.validateCallback(WorkflowRunId.of("other-run"), legacyCallback.callbackToken())
+                ));
 
         CallbackRegistration tenantCallback = new CallbackRegistration(
                 "contract-tenant-callback",
@@ -215,12 +212,10 @@ public interface WorkflowRunRepositoryContract {
                 Instant.now().plusSeconds(60));
         await(() -> repository.storeCallback(tenantCallback));
 
-        assertTrue(repository.validateCallback(runId, CONTRACT_TENANT, tenantCallback.callbackToken())
-                .await()
-                .indefinitely());
-        assertFalse(repository.validateCallback(runId, OTHER_TENANT, tenantCallback.callbackToken())
-                .await()
-                .indefinitely());
+        assertTrue(await(() -> repository.validateCallback(runId, CONTRACT_TENANT, tenantCallback.callbackToken())
+                ));
+        assertFalse(await(() -> repository.validateCallback(runId, OTHER_TENANT, tenantCallback.callbackToken())
+                ));
         assertTrue(await(() -> repository.validateCallback(runId, tenantCallback.callbackToken())));
     }
 
@@ -230,10 +225,9 @@ public interface WorkflowRunRepositoryContract {
         WorkflowRunRepository repository = newWorkflowRunRepository(definition);
         prepareWorkflowDefinition(definition);
 
-        assertThrows(NoSuchElementException.class, () -> repository
+        assertThrows(NoSuchElementException.class, () -> await(() -> repository
                 .withLock(WorkflowRunId.of("contract-missing-run"), run -> Uni.createFrom().item(run))
-                .await()
-                .indefinitely());
+                ));
     }
 
     @Test
