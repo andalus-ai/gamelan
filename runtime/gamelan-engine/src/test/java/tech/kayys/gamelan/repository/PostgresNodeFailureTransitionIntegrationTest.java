@@ -59,7 +59,7 @@ class PostgresNodeFailureTransitionIntegrationTest {
 
     @Test
     void appliedTransitionCommitsSnapshotHistoryLedgerAndWakeupTogether() {
-        var result = coordinator.commit(command(0, event("event-applied"))).await().indefinitely();
+        var result = PostgresReactiveTestSupport.await(() -> coordinator.commit(command(0, event("event-applied"))));
 
         assertEquals(PostgresNodeFailureTransitionCoordinator.TransitionStatus.APPLIED, result.status());
         assertEquals(1L, count("SELECT COUNT(*) FROM workflow_node_failure_operations"));
@@ -76,7 +76,7 @@ class PostgresNodeFailureTransitionIntegrationTest {
     void multiEventTransitionAdvancesEventWatermarkByCommittedEventCountButRevisionOnce() {
         var command = command(0, List.of(event("event-multi-1"), event("event-multi-2")), "node-failed");
 
-        var result = coordinator.commit(command).await().indefinitely();
+        var result = PostgresReactiveTestSupport.await(() -> coordinator.commit(command));
 
         assertEquals(PostgresNodeFailureTransitionCoordinator.TransitionStatus.APPLIED, result.status());
         assertEquals(2L, count("SELECT COUNT(*) FROM workflow_events"));
@@ -87,11 +87,11 @@ class PostgresNodeFailureTransitionIntegrationTest {
     @Test
     void persistedRetryDueTimeSurvivesAcknowledgedWakeupOutbox() {
         Instant retryAt = Instant.parse("2026-12-21T12:00:00Z");
-        var result = coordinator.commit(command(
+        var result = PostgresReactiveTestSupport.await(() -> coordinator.commit(command(
                 0,
                 List.of(event("event-retry-persisted")),
                 "retry-scheduled",
-                retryAt)).await().indefinitely();
+                retryAt)));
 
         assertEquals(PostgresNodeFailureTransitionCoordinator.TransitionStatus.APPLIED, result.status());
         assertEquals(1L, count("SELECT COUNT(*) FROM workflow_run_wakeup_outbox"));
@@ -122,7 +122,7 @@ class PostgresNodeFailureTransitionIntegrationTest {
         insertExistingEvent("event-conflict");
 
         assertThrows(RuntimeException.class,
-                () -> coordinator.commit(command(0, event("event-conflict"))).await().indefinitely());
+                () -> PostgresReactiveTestSupport.await(() -> coordinator.commit(command(0, event("event-conflict")))));
 
         assertEquals(0L, count("SELECT COUNT(*) FROM workflow_node_failure_operations"));
         assertEquals(1L, count("SELECT COUNT(*) FROM workflow_events"));
@@ -135,7 +135,7 @@ class PostgresNodeFailureTransitionIntegrationTest {
         var command = command(0, event("event-outbox-failure"), "x".repeat(129));
 
         assertThrows(RuntimeException.class,
-                () -> coordinator.commit(command).await().indefinitely());
+                () -> PostgresReactiveTestSupport.await(() -> coordinator.commit(command)));
 
         assertEquals(0L, count("SELECT COUNT(*) FROM workflow_node_failure_operations"));
         assertEquals(0L, count("SELECT COUNT(*) FROM workflow_events"));
@@ -147,8 +147,8 @@ class PostgresNodeFailureTransitionIntegrationTest {
     void exactReplayReturnsDuplicateWithoutRepeatingSideEffects() {
         var command = command(0, event("event-duplicate"));
 
-        var first = coordinator.commit(command).await().indefinitely();
-        var replay = coordinator.commit(command).await().indefinitely();
+        var first = PostgresReactiveTestSupport.await(() -> coordinator.commit(command));
+        var replay = PostgresReactiveTestSupport.await(() -> coordinator.commit(command));
 
         assertEquals(PostgresNodeFailureTransitionCoordinator.TransitionStatus.APPLIED, first.status());
         assertEquals(PostgresNodeFailureTransitionCoordinator.TransitionStatus.DUPLICATE, replay.status());
@@ -162,10 +162,9 @@ class PostgresNodeFailureTransitionIntegrationTest {
     void concurrentFirstUseOfSameKeyAppliesOnlyOnce() {
         var command = command(0, event("event-concurrent"));
 
-        var results = Uni.combine().all()
+        var results = PostgresReactiveTestSupport.await(() -> Uni.combine().all()
                 .unis(coordinator.commit(command), coordinator.commit(command))
-                .asTuple()
-                .await().indefinitely();
+                .asTuple());
 
         var statuses = List.of(results.getItem1().status(), results.getItem2().status());
         assertEquals(1L, statuses.stream()
@@ -183,7 +182,7 @@ class PostgresNodeFailureTransitionIntegrationTest {
     @Test
     void reusingKeyWithDifferentFingerprintIsRejectedWithoutMutation() {
         var original = command(0, event("event-key-conflict"));
-        coordinator.commit(original).await().indefinitely();
+        PostgresReactiveTestSupport.await(() -> coordinator.commit(original));
 
         var changedRequest = new PostgresNodeFailureOperationLedger.OperationRequest(
                 new PostgresNodeFailureOperationLedger.OperationKey(TENANT_ID, RUN_ID, IDEMPOTENCY_KEY),
@@ -191,7 +190,7 @@ class PostgresNodeFailureTransitionIntegrationTest {
         var changed = command(changedRequest, 0, event("event-key-conflict-replay"));
 
         assertThrows(PostgresNodeFailureTransitionCoordinator.IdempotencyKeyReuseException.class,
-                () -> coordinator.commit(changed).await().indefinitely());
+                () -> PostgresReactiveTestSupport.await(() -> coordinator.commit(changed)));
 
         assertEquals(1L, count("SELECT COUNT(*) FROM workflow_node_failure_operations"));
         assertEquals(1L, count("SELECT COUNT(*) FROM workflow_events"));
@@ -204,8 +203,8 @@ class PostgresNodeFailureTransitionIntegrationTest {
         pgPool.query("UPDATE workflow_runs SET version = 1 WHERE run_id = '" + RUN_ID + "'")
                 .execute().await().indefinitely();
 
-        var result = coordinator.commit(command(0, event("event-stale"))).await().indefinitely();
-        var replay = coordinator.commit(command(0, event("event-stale"))).await().indefinitely();
+        var result = PostgresReactiveTestSupport.await(() -> coordinator.commit(command(0, event("event-stale"))));
+        var replay = PostgresReactiveTestSupport.await(() -> coordinator.commit(command(0, event("event-stale"))));
 
         assertEquals(PostgresNodeFailureTransitionCoordinator.TransitionStatus.STALE, result.status());
         assertEquals(PostgresNodeFailureTransitionCoordinator.TransitionStatus.DUPLICATE, replay.status());

@@ -51,6 +51,7 @@ import tech.kayys.gamelan.engine.workflow.WorkflowMode;
 import tech.kayys.gamelan.engine.workflow.WorkflowRun;
 import tech.kayys.gamelan.engine.workflow.WorkflowRunId;
 import tech.kayys.gamelan.scheduler.RetryManager;
+import tech.kayys.gamelan.repository.PostgresReactiveTestSupport;
 import tech.kayys.gamelan.repository.PostgresWorkflowRunRepositoryTestFactory;
 import tech.kayys.gamelan.repository.PostgresWorkflowRunRepositoryTestResource;
 
@@ -123,7 +124,7 @@ class PostgresRetryRecoveryIntegrationTest {
 
         WorkflowRecoveryService firstRecoveryService = newRecoveryService();
         WorkflowRecoveryService.RecoverySweepResult first =
-                firstRecoveryService.recoverActiveRuns().await().indefinitely();
+                PostgresReactiveTestSupport.await(() -> firstRecoveryService.recoverActiveRuns());
 
         assertEquals(2, first.scannedRuns());
         assertEquals(2, first.retryWakeups());
@@ -138,7 +139,7 @@ class PostgresRetryRecoveryIntegrationTest {
         // PostgreSQL and the definition repository remain shared across this restart boundary.
         WorkflowRecoveryService restartedRecoveryService = newRecoveryService();
         WorkflowRecoveryService.RecoverySweepResult restarted =
-                restartedRecoveryService.recoverActiveRuns().await().indefinitely();
+                PostgresReactiveTestSupport.await(() -> restartedRecoveryService.recoverActiveRuns());
 
         assertEquals(2, restarted.scannedRuns());
         assertEquals(2, restarted.retryWakeups());
@@ -173,7 +174,7 @@ class PostgresRetryRecoveryIntegrationTest {
         recoveryService.wakeupPublisher = wakeupPublisher;
 
         WorkflowRecoveryService.RecoverySweepResult result =
-                recoveryService.recoverActiveRuns().await().indefinitely();
+                PostgresReactiveTestSupport.await(() -> recoveryService.recoverActiveRuns());
 
         assertEquals(1, result.scannedRuns());
         assertEquals(1, result.dueRetries());
@@ -221,7 +222,7 @@ class PostgresRetryRecoveryIntegrationTest {
                 RetryPolicy.none(),
                 CompensationPolicy.disabled());
 
-        workflowDefinitionRepository.save(definition, tenantId).await().indefinitely();
+        PostgresReactiveTestSupport.await(() -> workflowDefinitionRepository.save(definition, tenantId));
 
         WorkflowRun run = WorkflowRun.create(tenantId, definition, Map.of());
         run.start();
@@ -233,11 +234,11 @@ class PostgresRetryRecoveryIntegrationTest {
                 Map.of("source", "postgres-retry-recovery-test")));
         run.getNodeExecution(NODE_ID).setRetryAt(retryAt);
         assertEquals(2, run.getNodeExecution(NODE_ID).getAttempt());
-        workflowRunRepository.persist(run).await().indefinitely();
+        PostgresReactiveTestSupport.await(() -> workflowRunRepository.persist(run));
     }
 
     private void assertPersistedRetry(TenantId tenantId, WorkflowRunId runId, Instant expectedRetryAt) {
-        WorkflowRun restored = workflowRunRepository.findById(runId, tenantId).await().indefinitely();
+        WorkflowRun restored = PostgresReactiveTestSupport.await(() -> workflowRunRepository.findById(runId, tenantId));
         assertNotNull(restored);
         assertEquals(2, restored.getNodeExecution(NODE_ID).getAttempt());
         assertEquals(expectedRetryAt, restored.getNodeExecution(NODE_ID).getRetryAt());
