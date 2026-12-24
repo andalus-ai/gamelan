@@ -188,9 +188,11 @@ class RedisRetryManagerTest {
         assertEquals(0, publisher.retryPublishCount.get());
         verify(redis).execute(eq("EVAL"), redisArgs.capture());
         String[] args = redisArgs.getValue();
+        assertEquals("3", args[1]);
         assertEquals(PROCESSING_ZSET, args[2]);
         assertEquals(RETRY_ZSET, args[3]);
-        assertEquals(entry, args[4]);
+        assertEquals("workflow:tasks:retry:claim-owners", args[4]);
+        assertEquals(entry, args[5]);
     }
 
     private static final class RecordingEventPublisher implements EventPublisher {
