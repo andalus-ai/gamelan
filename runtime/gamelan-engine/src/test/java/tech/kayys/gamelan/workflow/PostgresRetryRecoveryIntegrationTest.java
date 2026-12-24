@@ -30,7 +30,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.quarkus.test.common.QuarkusTestResource;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.InjectMock;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.core.instrument.Metrics;
 import io.smallrye.mutiny.Uni;
 import io.vertx.mutiny.sqlclient.Pool;
 import io.vertx.mutiny.sqlclient.Tuple;
@@ -272,7 +272,7 @@ class PostgresRetryRecoveryIntegrationTest {
                 pgPool, objectMapper, workflowDefinitionRepository);
         service.retryManager = retryManager;
         service.analyzer = new WorkflowRecoveryAnalyzer();
-        service.meterRegistry = new SimpleMeterRegistry();
+        service.meterRegistry = Metrics.globalRegistry;
         service.enabled = true;
         service.pageSize = 10;
         service.maxConcurrentRuns = 2;
