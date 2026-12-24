@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.UUID;
 
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.slf4j.Logger;
@@ -36,6 +37,7 @@ public class RedisRetryManager implements RetryManager {
     private static final Logger LOG = LoggerFactory.getLogger(RedisRetryManager.class);
     private static final String RETRY_ZSET = "workflow:tasks:retry:zset";
     private static final String PROCESSING_ZSET = "workflow:tasks:retry:processing:zset";
+    private static final String CLAIM_OWNERS_HASH = "workflow:tasks:retry:claim-owners";
     private static final int DEFAULT_BATCH_SIZE = 50;
     private static final Duration DEFAULT_CLAIM_TTL = Duration.ofSeconds(30);
     private static final String SCHEDULE_EARLIEST_SCRIPT = """
@@ -55,6 +57,7 @@ public class RedisRetryManager implements RetryManager {
             if score and tonumber(score) <= tonumber(ARGV[2]) then
               redis.call('ZREM', KEYS[1], ARGV[1])
               redis.call('ZADD', KEYS[2], tonumber(ARGV[3]), ARGV[1])
+              redis.call('HSET', KEYS[3], ARGV[1], ARGV[4])
               return 1
             end
             return 0
@@ -64,14 +67,29 @@ public class RedisRetryManager implements RetryManager {
             if score and tonumber(score) <= tonumber(ARGV[2]) then
               redis.call('ZREM', KEYS[1], ARGV[1])
               redis.call('ZADD', KEYS[2], tonumber(ARGV[2]), ARGV[1])
+              redis.call('HDEL', KEYS[3], ARGV[1])
+              return 1
+            end
+            return 0
+            """;
+    private static final String ACK_CLAIM_SCRIPT = """
+            local owner = redis.call('HGET', KEYS[2], ARGV[1])
+            if owner and owner == ARGV[2] and redis.call('ZSCORE', KEYS[1], ARGV[1]) then
+              redis.call('ZREM', KEYS[1], ARGV[1])
+              redis.call('HDEL', KEYS[2], ARGV[1])
               return 1
             end
             return 0
             """;
     private static final String REQUEUE_CLAIM_SCRIPT = """
-            redis.call('ZREM', KEYS[1], ARGV[1])
-            redis.call('ZADD', KEYS[2], tonumber(ARGV[2]), ARGV[1])
-            return 1
+            local owner = redis.call('HGET', KEYS[2], ARGV[1])
+            if owner and owner == ARGV[3] and redis.call('ZSCORE', KEYS[1], ARGV[1]) then
+              redis.call('ZREM', KEYS[1], ARGV[1])
+              redis.call('HDEL', KEYS[2], ARGV[1])
+              redis.call('ZADD', KEYS[3], tonumber(ARGV[2]), ARGV[1])
+              return 1
+            end
+            return 0
             """;
 
     private final Set<String> inFlight = ConcurrentHashMap.newKeySet();
@@ -184,9 +202,10 @@ public class RedisRetryManager implements RetryManager {
         return redis.execute(
                 "EVAL",
                 RESTORE_EXPIRED_CLAIM_SCRIPT,
-                "2",
+                "3",
                 PROCESSING_ZSET,
                 RETRY_ZSET,
+                CLAIM_OWNERS_HASH,
                 entry,
                 Long.toString(now))
                 .invoke(response -> {
@@ -223,14 +242,15 @@ public class RedisRetryManager implements RetryManager {
 
     private void claimAndPublish(String entry, RetryEntries.Entry decoded, long now) {
         long leaseUntil = now + effectiveClaimTtl().toMillis();
-        claimDueEntry(entry, now, leaseUntil)
+        String claimToken = UUID.randomUUID().toString();
+        claimDueEntry(entry, now, leaseUntil, claimToken)
                 .subscribe().with(claimed -> {
                     if (!claimed) {
                         inFlight.remove(entry);
                         LOG.debug("Skipping Redis retry entry already claimed by another runtime: {}", entry);
                         return;
                     }
-                    publishRetry(entry, decoded);
+                    publishRetry(entry, decoded, claimToken);
                 }, error -> {
                     inFlight.remove(entry);
                     LOG.warn("Failed to claim Redis retry entry {}: {}", entry, error.getMessage());
@@ -238,20 +258,22 @@ public class RedisRetryManager implements RetryManager {
                 });
     }
 
-    private Uni<Boolean> claimDueEntry(String entry, long now, long leaseUntil) {
+    private Uni<Boolean> claimDueEntry(String entry, long now, long leaseUntil, String claimToken) {
         return redis.execute(
                 "EVAL",
                 CLAIM_DUE_SCRIPT,
-                "2",
+                "3",
                 RETRY_ZSET,
                 PROCESSING_ZSET,
+                CLAIM_OWNERS_HASH,
                 entry,
                 Long.toString(now),
-                Long.toString(leaseUntil))
+                Long.toString(leaseUntil),
+                claimToken)
                 .map(RedisRetryManager::redisReturnedOne);
     }
 
-    private void publishRetry(String entry, RetryEntries.Entry decoded) {
+    private void publishRetry(String entry, RetryEntries.Entry decoded, String claimToken) {
         WorkflowRunId runId = decoded.runId();
         TenantId tenantId = decoded.tenantId();
         NodeId nodeId = decoded.nodeId();
@@ -260,13 +282,13 @@ public class RedisRetryManager implements RetryManager {
         LOG.info("Retrying node {} for run {} tenant={} attempt={}", nodeId.value(), runId.value(),
                 tenantValue(tenantId), attemptValue(attempt));
         publishRetryEvent(runId, tenantId, nodeId, attempt)
-                .call(() -> ackClaim(entry))
+                .call(() -> ackClaim(entry, claimToken))
                 .subscribe().with(
                         ignored -> {
                             inFlight.remove(entry);
                         },
                         error -> {
-                            requeueClaim(entry, Instant.now().toEpochMilli())
+                            requeueClaim(entry, Instant.now().toEpochMilli(), claimToken)
                                     .subscribe().with(
                                             ignored -> inFlight.remove(entry),
                                             requeueError -> {
@@ -284,22 +306,38 @@ public class RedisRetryManager implements RetryManager {
                         });
     }
 
-    private Uni<Void> ackClaim(String entry) {
-        return redis.sortedSet(String.class, String.class)
-                .zrem(PROCESSING_ZSET, entry)
-                .replaceWithVoid();
+    private Uni<Void> ackClaim(String entry, String claimToken) {
+        return redis.execute(
+                "EVAL",
+                ACK_CLAIM_SCRIPT,
+                "2",
+                PROCESSING_ZSET,
+                CLAIM_OWNERS_HASH,
+                entry,
+                claimToken)
+                .map(RedisRetryManager::redisReturnedOne)
+                .flatMap(acknowledged -> acknowledged
+                        ? Uni.createFrom().voidItem()
+                        : Uni.createFrom().failure(new IllegalStateException(
+                                "Redis retry acknowledgement rejected: claim ownership is stale")));
     }
 
-    private Uni<Void> requeueClaim(String entry, long now) {
+    private Uni<Void> requeueClaim(String entry, long now, String claimToken) {
         return redis.execute(
                 "EVAL",
                 REQUEUE_CLAIM_SCRIPT,
-                "2",
+                "3",
                 PROCESSING_ZSET,
+                CLAIM_OWNERS_HASH,
                 RETRY_ZSET,
                 entry,
-                Long.toString(now))
-                .replaceWithVoid();
+                Long.toString(now),
+                claimToken)
+                .map(RedisRetryManager::redisReturnedOne)
+                .flatMap(requeued -> requeued
+                        ? Uni.createFrom().voidItem()
+                        : Uni.createFrom().failure(new IllegalStateException(
+                                "Redis retry requeue rejected: claim ownership is stale")));
     }
 
     private int effectiveBatchSize() {
