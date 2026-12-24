@@ -31,7 +31,7 @@ import tech.kayys.gamelan.engine.tenant.TenantId;
 import tech.kayys.gamelan.engine.workflow.WorkflowRunId;
 
 @QuarkusTest
-@QuarkusTestResource(PostgresNodeFailureTransitionTestResource.class)
+@QuarkusTestResource(value = PostgresNodeFailureTransitionTestResource.class, restrictToAnnotatedClass = true)
 @Execution(ExecutionMode.SAME_THREAD)
 class PostgresNodeFailureTransitionIntegrationTest {
 

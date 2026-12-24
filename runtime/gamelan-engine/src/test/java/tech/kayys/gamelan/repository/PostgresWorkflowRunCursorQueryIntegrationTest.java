@@ -35,7 +35,7 @@ import tech.kayys.gamelan.engine.workflow.WorkflowRun;
 
 @QuarkusTest
 @io.quarkus.test.junit.TestProfile(PostgresWorkflowRunRepositoryTestProfile.class)
-@QuarkusTestResource(PostgresWorkflowRunCursorQueryTestResource.class)
+@QuarkusTestResource(value = PostgresWorkflowRunCursorQueryTestResource.class, restrictToAnnotatedClass = true)
 @Execution(ExecutionMode.SAME_THREAD)
 class PostgresWorkflowRunCursorQueryIntegrationTest {
 
