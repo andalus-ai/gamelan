@@ -1,6 +1,8 @@
 package tech.kayys.gamelan.repository;
 
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -56,6 +58,14 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
                 PanacheRepositoryBase<WorkflowRunEntity, String> {
 
         private static final Logger LOG = LoggerFactory.getLogger(PostgresWorkflowRunRepository.class);
+
+        /**
+         * The Vert.x PostgreSQL client binds a {@code timestamptz} parameter only as an
+         * {@link OffsetDateTime}; a plain {@link Instant} fails with "can not be coerced".
+         */
+        private static OffsetDateTime timestamptz(Instant value) {
+                return value == null ? null : OffsetDateTime.ofInstant(value, ZoneOffset.UTC);
+        }
 
         @Inject
         ObjectMapper objectMapper;
@@ -377,8 +387,8 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
                                                 .addValue(tenantId)
                                                 .addValue(token.nodeId().value())
                                                 .addValue(token.attempt())
-                                                .addValue(token.expiresAt())
-                                                .addValue(Instant.now()))
+                                                .addValue(timestamptz(token.expiresAt()))
+                                                .addValue(timestamptz(Instant.now())))
                                 .replaceWithVoid();
         }
 
@@ -407,7 +417,7 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
                                                 token.nodeId().value(),
                                                 token.attempt(),
                                                 token.tenantId() != null ? token.tenantId().value() : null,
-                                                Instant.now()))
+                                                timestamptz(Instant.now())))
                                 .map(RowSet::iterator)
                                 .map(iter -> iter.hasNext() && iter.next().getBoolean(0));
         }
@@ -428,8 +438,8 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
                                                 .addValue(tenantId)
                                                 .addValue(callback.nodeId().value())
                                                 .addValue(callback.callbackUrl())
-                                                .addValue(callback.expiresAt())
-                                                .addValue(Instant.now()))
+                                                .addValue(timestamptz(callback.expiresAt()))
+                                                .addValue(timestamptz(Instant.now())))
                                 .replaceWithVoid();
         }
 
@@ -449,7 +459,7 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
                                 """;
 
                 return pgPool.preparedQuery(sql)
-                                .execute(Tuple.of(runId.value(), BearerTokenHash.sha256(token), Instant.now()))
+                                .execute(Tuple.of(runId.value(), BearerTokenHash.sha256(token), timestamptz(Instant.now())))
                                 .map(RowSet::iterator)
                                 .map(iter -> iter.hasNext() && iter.next().getBoolean(0));
         }
@@ -475,7 +485,7 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
                                                 runId.value(),
                                                 BearerTokenHash.sha256(token),
                                                 tenantId != null ? tenantId.value() : null,
-                                                Instant.now()))
+                                                timestamptz(Instant.now())))
                                 .map(RowSet::iterator)
                                 .map(iter -> iter.hasNext() && iter.next().getBoolean(0));
         }

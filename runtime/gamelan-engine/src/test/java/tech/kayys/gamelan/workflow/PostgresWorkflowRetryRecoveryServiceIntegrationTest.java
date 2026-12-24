@@ -39,7 +39,7 @@ import tech.kayys.gamelan.repository.PostgresWorkflowRunCursorQueryTestResource;
 import tech.kayys.gamelan.scheduler.RetryManager;
 
 @QuarkusTest
-@QuarkusTestResource(PostgresWorkflowRunCursorQueryTestResource.class)
+@QuarkusTestResource(value = PostgresWorkflowRunCursorQueryTestResource.class, restrictToAnnotatedClass = true)
 class PostgresWorkflowRetryRecoveryServiceIntegrationTest {
 
     private static final String TENANT_ID = "retry-service-tenant";

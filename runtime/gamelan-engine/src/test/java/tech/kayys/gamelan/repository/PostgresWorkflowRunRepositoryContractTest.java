@@ -28,7 +28,7 @@ import tech.kayys.gamelan.engine.workflow.WorkflowMode;
 
 @QuarkusTest
 @io.quarkus.test.junit.TestProfile(PostgresWorkflowRunRepositoryTestProfile.class)
-@QuarkusTestResource(PostgresWorkflowRunRepositoryTestResource.class)
+@QuarkusTestResource(value = PostgresWorkflowRunRepositoryTestResource.class, restrictToAnnotatedClass = true)
 @Execution(ExecutionMode.SAME_THREAD)
 class PostgresWorkflowRunRepositoryContractTest implements WorkflowRunRepositoryContract {
 

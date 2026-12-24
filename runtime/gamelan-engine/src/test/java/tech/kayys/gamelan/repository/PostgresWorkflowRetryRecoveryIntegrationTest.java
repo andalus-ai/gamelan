@@ -35,7 +35,8 @@ import tech.kayys.gamelan.engine.workflow.WorkflowMode;
 import tech.kayys.gamelan.engine.workflow.WorkflowRun;
 
 @QuarkusTest
-@QuarkusTestResource(PostgresWorkflowRunCursorQueryTestResource.class)
+@io.quarkus.test.junit.TestProfile(PostgresWorkflowRunRepositoryTestProfile.class)
+@QuarkusTestResource(value = PostgresWorkflowRunCursorQueryTestResource.class, restrictToAnnotatedClass = true)
 class PostgresWorkflowRetryRecoveryIntegrationTest {
 
     private static final String TENANT_ID = "retry-recovery-tenant";

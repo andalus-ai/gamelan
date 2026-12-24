@@ -8,6 +8,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -34,7 +36,8 @@ import tech.kayys.gamelan.engine.workflow.WorkflowDefinition;
 import tech.kayys.gamelan.engine.workflow.WorkflowRun;
 
 @QuarkusTest
-@QuarkusTestResource(PostgresWorkflowRunCursorQueryTestResource.class)
+@io.quarkus.test.junit.TestProfile(PostgresWorkflowRunRepositoryTestProfile.class)
+@QuarkusTestResource(value = PostgresWorkflowRunCursorQueryTestResource.class, restrictToAnnotatedClass = true)
 @Execution(ExecutionMode.SAME_THREAD)
 class PostgresWorkflowRunCursorQueryIntegrationTest {
 
@@ -121,7 +124,7 @@ class PostgresWorkflowRunCursorQueryIntegrationTest {
                 VALUES ($1, $2, $3, '1.0.0', $4, '{}'::jsonb, '{}'::jsonb,
                         '[]'::jsonb, $5, $5, 0)
                 """)
-                .execute(Tuple.of(runId, tenantId, DEFINITION_ID, status, createdAt))
+                .execute(Tuple.of(runId, tenantId, DEFINITION_ID, status, OffsetDateTime.ofInstant(createdAt, ZoneOffset.UTC)))
                 .await().indefinitely();
     }
 }
