@@ -162,10 +162,9 @@ class PostgresNodeFailureTransitionIntegrationTest {
     void concurrentFirstUseOfSameKeyAppliesOnlyOnce() {
         var command = command(0, event("event-concurrent"));
 
-        var results = Uni.combine().all()
+        var results = PostgresReactiveTestSupport.await(() -> Uni.combine().all()
                 .unis(coordinator.commit(command), coordinator.commit(command))
-                .asTuple()
-                .await().indefinitely();
+                .asTuple());
 
         var statuses = List.of(results.getItem1().status(), results.getItem2().status());
         assertEquals(1L, statuses.stream()
