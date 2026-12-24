@@ -39,6 +39,7 @@ import tech.kayys.gamelan.scheduler.RetryEntries;
 class RedisRetryManagerTest {
     private static final String RETRY_ZSET = "workflow:tasks:retry:zset";
     private static final String PROCESSING_ZSET = "workflow:tasks:retry:processing:zset";
+    private static final String CLAIM_OWNERS_HASH = "workflow:tasks:retry:claim-owners";
 
     private RedisRetryManager manager;
     private ReactiveRedisDataSource redis;
@@ -100,8 +101,8 @@ class RedisRetryManagerTest {
         when(sortedSet.zrangebyscore(eq(RETRY_ZSET), any(ScoreRange.class), any(ZRangeArgs.class)))
                 .thenReturn(Uni.createFrom().item(List.of(entry)));
         Uni<Response> claimed = Uni.createFrom().item(redisResponse(1L));
-        when(redis.execute(eq("EVAL"), any(String[].class))).thenReturn(claimed);
-        when(sortedSet.zrem(PROCESSING_ZSET, entry)).thenReturn(Uni.createFrom().item(1));
+        when(redis.execute(eq("EVAL"), any(String[].class)))
+                .thenReturn(claimed, Uni.createFrom().item(redisResponse(1L)));
 
         manager.processRetryQueue();
         assertTrue(publisher.publishStarted.await(2, TimeUnit.SECONDS));
@@ -113,7 +114,7 @@ class RedisRetryManagerTest {
 
         publishGate.complete(null);
         assertTrue(publisher.publishCompleted.await(2, TimeUnit.SECONDS));
-        verify(sortedSet).zrem(PROCESSING_ZSET, entry);
+        verify(redis, org.mockito.Mockito.times(2)).execute(eq("EVAL"), any(String[].class));
     }
 
     @Test
@@ -129,12 +130,13 @@ class RedisRetryManagerTest {
         Uni<Response> firstClaim = Uni.createFrom().item(redisResponse(1L));
         Uni<Response> requeued = Uni.createFrom().item(redisResponse(1L));
         Uni<Response> secondClaim = Uni.createFrom().item(redisResponse(1L));
+        Uni<Response> acknowledged = Uni.createFrom().item(redisResponse(1L));
         when(redis.execute(eq("EVAL"), any(String[].class)))
                 .thenReturn(
                         firstClaim,
                         requeued,
-                        secondClaim);
-        when(sortedSet.zrem(PROCESSING_ZSET, entry)).thenReturn(Uni.createFrom().item(1));
+                        secondClaim,
+                        acknowledged);
 
         manager.processRetryQueue();
         assertTrue(publisher.publishCompleted.await(2, TimeUnit.SECONDS));
@@ -157,11 +159,12 @@ class RedisRetryManagerTest {
                 .thenReturn(Uni.createFrom().item(List.of(entry)));
         Uni<Response> alreadyClaimed = Uni.createFrom().item(redisResponse(0L));
         Uni<Response> claimed = Uni.createFrom().item(redisResponse(1L));
+        Uni<Response> acknowledged = Uni.createFrom().item(redisResponse(1L));
         when(redis.execute(eq("EVAL"), any(String[].class)))
                 .thenReturn(
                         alreadyClaimed,
-                        claimed);
-        when(sortedSet.zrem(PROCESSING_ZSET, entry)).thenReturn(Uni.createFrom().item(1));
+                        claimed,
+                        acknowledged);
 
         manager.processRetryQueue();
         assertEquals(0, publisher.retryPublishCount.get());
@@ -191,7 +194,7 @@ class RedisRetryManagerTest {
         assertEquals("3", args[1]);
         assertEquals(PROCESSING_ZSET, args[2]);
         assertEquals(RETRY_ZSET, args[3]);
-        assertEquals("workflow:tasks:retry:claim-owners", args[4]);
+        assertEquals(CLAIM_OWNERS_HASH, args[4]);
         assertEquals(entry, args[5]);
     }
 
