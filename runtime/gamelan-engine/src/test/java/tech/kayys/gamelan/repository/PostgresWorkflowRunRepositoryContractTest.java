@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 import jakarta.inject.Inject;
 
@@ -15,6 +16,8 @@ import org.junit.jupiter.api.parallel.ExecutionMode;
 
 import io.quarkus.test.common.QuarkusTestResource;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.vertx.VertxContextSupport;
+import io.smallrye.mutiny.Uni;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRepository;
 import tech.kayys.gamelan.engine.repository.contract.WorkflowRunRepositoryContract;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinition;
@@ -48,7 +51,7 @@ class PostgresWorkflowRunRepositoryContractTest implements WorkflowRunRepository
                                execution_tokens,
                                workflow_runs,
                                workflow_definitions
-                """).execute().await().indefinitely();
+                """)await(() -> .execute());
     }
 
     @Test
@@ -57,7 +60,7 @@ class PostgresWorkflowRunRepositoryContractTest implements WorkflowRunRepository
         prepareWorkflowDefinition(definition);
         WorkflowRun run = WorkflowRun.create(
                 WorkflowRunRepositoryContract.CONTRACT_TENANT, definition, java.util.Map.of());
-        workflowRunRepository.persist(run).await().indefinitely();
+        await(() -> workflowRunRepository.persist(run));
 
         long initialPersistenceRevision = run.getPersistenceRevision();
         run.start();
@@ -66,13 +69,13 @@ class PostgresWorkflowRunRepositoryContractTest implements WorkflowRunRepository
         run.markEventsAsCommitted();
         long committedEventSequence = run.getEventSequence();
 
-        workflowRunRepository.update(run).await().indefinitely();
+        await(() -> workflowRunRepository.update(run));
 
         assertEquals(initialPersistenceRevision + 1, run.getPersistenceRevision());
         assertEquals(committedEventSequence, run.getEventSequence());
 
-        WorkflowRun restored = workflowRunRepository.findById(run.getId(),
-                WorkflowRunRepositoryContract.CONTRACT_TENANT).await().indefinitely();
+        WorkflowRun restored = await(() -> workflowRunRepository.findById(run.getId(),
+                WorkflowRunRepositoryContract.CONTRACT_TENANT));
         assertEquals(committedEventSequence, restored.getEventSequence());
         assertEquals(initialPersistenceRevision + 1, restored.getPersistenceRevision());
     }
@@ -105,12 +108,23 @@ class PostgresWorkflowRunRepositoryContractTest implements WorkflowRunRepository
     }
 
     @Override
+    public <T> T await(Supplier<Uni<T>> operation) {
+        try {
+            return VertxContextSupport.subscribeAndAwait(operation);
+        } catch (RuntimeException | Error failure) {
+            throw failure;
+        } catch (Throwable failure) {
+            throw new IllegalStateException("Reactive repository test operation failed", failure);
+        }
+    }
+
+    @Override
     public WorkflowRunRepository newWorkflowRunRepository(WorkflowDefinition definition) {
         return workflowRunRepository;
     }
 
     @Override
     public void prepareWorkflowDefinition(WorkflowDefinition definition) {
-        workflowDefinitionRepository.save(definition, definition.tenantId()).await().indefinitely();
+        await(() -> workflowDefinitionRepository.save(definition, definition.tenantId()));
     }
 }
