@@ -94,8 +94,8 @@ class PostgresWorkflowRetryRecoveryServiceIntegrationTest {
                 .thenReturn(Uni.createFrom().item(definition));
 
         retryAt = Instant.now().plusSeconds(90);
-        pgPool.query("TRUNCATE TABLE workflow_runs").execute().await().indefinitely();
-        pgPool.preparedQuery("""
+        PostgresReactiveTestSupport.await(() -> pgPool.query("TRUNCATE TABLE workflow_runs").execute());
+        PostgresReactiveTestSupport.await(() -> pgPool.preparedQuery("""
                 INSERT INTO workflow_runs
                     (run_id, tenant_id, definition_id, definition_version, status,
                      context_variables, node_executions, execution_path,
@@ -115,7 +115,7 @@ class PostgresWorkflowRetryRecoveryServiceIntegrationTest {
                         '[]'::jsonb, NOW(), NOW(), NOW(), 0, 0)
                 """)
                 .execute(Tuple.of(RUN_ID, TENANT_ID, DEFINITION_ID, NODE_ID, retryAt.toString()))
-                .await().indefinitely();
+                );
 
         when(retryManager.scheduleRetry(
                 eq(WorkflowRunId.of(RUN_ID)),
