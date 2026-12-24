@@ -9,12 +9,12 @@ import io.smallrye.mutiny.Uni;
  * Runs Hibernate Reactive test operations on a duplicated Vert.x context while
  * keeping JUnit test methods synchronous and assertion-friendly.
  */
-final class PostgresReactiveTestSupport {
+public final class PostgresReactiveTestSupport {
 
     private PostgresReactiveTestSupport() {
     }
 
-    static <T> T await(Supplier<Uni<T>> operation) {
+    public static <T> T await(Supplier<Uni<T>> operation) {
         try {
             return VertxContextSupport.subscribeAndAwait(operation);
         } catch (RuntimeException | Error failure) {
