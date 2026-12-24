@@ -13,6 +13,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.NoSuchElementException;
 
 import org.junit.jupiter.api.Test;
@@ -51,6 +52,10 @@ public interface WorkflowRunRepositoryContract {
     TenantId OTHER_TENANT = TenantId.of("contract-other-tenant");
     NodeId CONTRACT_NODE = NodeId.of("contract-node");
 
+    default <T> T await(Supplier<Uni<T>> operation) {
+        return operation.get().await().indefinitely();
+    }
+
     WorkflowRunRepository newWorkflowRunRepository(WorkflowDefinition definition);
 
     /** Register a definition in backends that persist definitions separately from runs. */
@@ -71,15 +76,15 @@ public interface WorkflowRunRepositoryContract {
         completed.startNode(CONTRACT_NODE, 1);
         completed.completeNode(CONTRACT_NODE, 1, Map.of("result", "ok"));
 
-        repository.persist(running).await().indefinitely();
-        repository.persist(completed).await().indefinitely();
+        await(() -> repository.persist(running));
+        await(() -> repository.persist(completed));
 
-        WorkflowRun restored = repository.findById(running.getId(), CONTRACT_TENANT).await().indefinitely();
-        WorkflowRunSnapshot snapshot = repository.snapshot(running.getId(), CONTRACT_TENANT).await().indefinitely();
+        WorkflowRun restored = await(() -> repository.findById(running.getId(), CONTRACT_TENANT));
+        WorkflowRunSnapshot snapshot = await(() -> repository.snapshot(running.getId(), CONTRACT_TENANT));
         List<WorkflowRun> runningRuns = repository.query(CONTRACT_TENANT, definition.id(), RunStatus.RUNNING, 0, 10)
                 .await()
                 .indefinitely();
-        List<WorkflowRun> recoverableRuns = repository.queryActiveRunsForRecovery(0, 10).await().indefinitely();
+        List<WorkflowRun> recoverableRuns = await(() -> repository.queryActiveRunsForRecovery(0, 10));
 
         assertNotNull(restored);
         assertEquals(RunStatus.RUNNING, restored.getStatus());
@@ -90,8 +95,8 @@ public interface WorkflowRunRepositoryContract {
         assertEquals(List.of(running.getId()), runningRuns.stream().map(WorkflowRun::getId).toList());
         assertTrue(recoverableRuns.stream().map(WorkflowRun::getId).toList().contains(running.getId()));
         assertFalse(recoverableRuns.stream().map(WorkflowRun::getId).toList().contains(completed.getId()));
-        assertEquals(1, repository.countActiveRuns(CONTRACT_TENANT).await().indefinitely());
-        assertNull(repository.findById(running.getId(), OTHER_TENANT).await().indefinitely());
+        assertEquals(1, await(() -> repository.countActiveRuns(CONTRACT_TENANT)));
+        assertNull(await(() -> repository.findById(running.getId(), OTHER_TENANT)));
     }
 
     @Test
@@ -101,12 +106,12 @@ public interface WorkflowRunRepositoryContract {
         prepareWorkflowDefinition(definition);
         WorkflowRun run = WorkflowRun.create(CONTRACT_TENANT, definition, Map.of("initial", "value"));
         run.start();
-        repository.persist(run).await().indefinitely();
+        await(() -> repository.persist(run));
 
         Instant startedAt = Instant.now().minusSeconds(5);
         Instant completedAt = Instant.now();
-        repository.updateContextVariable(run.getId(), "next", 42).await().indefinitely();
-        repository.updateNodeExecution(run.getId(), CONTRACT_NODE, new NodeExecutionSnapshot(
+        await(() -> repository.updateContextVariable(run.getId(), "next", 42));
+        await(() -> repository.updateNodeExecution(run.getId(), CONTRACT_NODE, new NodeExecutionSnapshot(
                 CONTRACT_NODE.value(),
                 NodeExecutionStatus.COMPLETED.name(),
                 1,
@@ -114,9 +119,9 @@ public interface WorkflowRunRepositoryContract {
                 completedAt,
                 null,
                 Map.of("result", "ok"),
-                null)).await().indefinitely();
+                null)));
 
-        WorkflowRun restored = repository.findById(run.getId(), CONTRACT_TENANT).await().indefinitely();
+        WorkflowRun restored = await(() -> repository.findById(run.getId(), CONTRACT_TENANT));
 
         assertEquals("value", restored.getContext().getVariable("initial"));
         assertEquals(42, restored.getContext().getVariable("next"));
@@ -135,47 +140,47 @@ public interface WorkflowRunRepositoryContract {
 
         ExecutionToken expiredToken = new ExecutionToken("contract-expired-token", runId, CONTRACT_NODE, 1,
                 Instant.now().minusSeconds(1));
-        repository.storeToken(expiredToken).await().indefinitely();
-        assertFalse(repository.validateToken(expiredToken).await().indefinitely());
-        assertFalse(repository.validateToken(null).await().indefinitely());
+        await(() -> repository.storeToken(expiredToken));
+        assertFalse(await(() -> repository.validateToken(expiredToken)));
+        assertFalse(await(() -> repository.validateToken(null)));
 
         ExecutionToken legacyToken = new ExecutionToken("contract-legacy-token", runId, CONTRACT_NODE, 1,
                 Instant.now().plusSeconds(60));
-        repository.storeToken(legacyToken).await().indefinitely();
-        assertTrue(repository.validateToken(new ExecutionToken(
+        await(() -> repository.storeToken(legacyToken));
+        assertTrue(await(() -> repository.validateToken(new ExecutionToken(
                 legacyToken.value(),
                 runId,
                 OTHER_TENANT,
                 CONTRACT_NODE,
                 1,
-                legacyToken.expiresAt())).await().indefinitely());
+                legacyToken.expiresAt()))));
 
         ExecutionToken tenantToken = new ExecutionToken("contract-tenant-token", runId, CONTRACT_TENANT,
                 CONTRACT_NODE, 1, Instant.now().plusSeconds(60));
-        repository.storeToken(tenantToken).await().indefinitely();
+        await(() -> repository.storeToken(tenantToken));
 
-        assertTrue(repository.validateToken(tenantToken).await().indefinitely());
-        assertFalse(repository.validateToken(new ExecutionToken(
+        assertTrue(await(() -> repository.validateToken(tenantToken)));
+        assertFalse(await(() -> repository.validateToken(new ExecutionToken(
                 tenantToken.value(),
                 runId,
                 OTHER_TENANT,
                 CONTRACT_NODE,
                 1,
-                tenantToken.expiresAt())).await().indefinitely());
-        assertFalse(repository.validateToken(new ExecutionToken(
+                tenantToken.expiresAt()))));
+        assertFalse(await(() -> repository.validateToken(new ExecutionToken(
                 tenantToken.value(),
                 WorkflowRunId.of("other-run"),
                 CONTRACT_TENANT,
                 CONTRACT_NODE,
                 1,
-                tenantToken.expiresAt())).await().indefinitely());
-        assertFalse(repository.validateToken(new ExecutionToken(
+                tenantToken.expiresAt()))));
+        assertFalse(await(() -> repository.validateToken(new ExecutionToken(
                 tenantToken.value(),
                 runId,
                 CONTRACT_TENANT,
                 NodeId.of("other-node"),
                 1,
-                tenantToken.expiresAt())).await().indefinitely());
+                tenantToken.expiresAt()))));
     }
 
     @Test
@@ -186,14 +191,14 @@ public interface WorkflowRunRepositoryContract {
         WorkflowRunId runId = WorkflowRunId.of("contract-callback-run");
 
         CallbackRegistration expiredCallback = callback("contract-expired-callback", runId, -1);
-        repository.storeCallback(expiredCallback).await().indefinitely();
-        assertFalse(repository.validateCallback(runId, expiredCallback.callbackToken()).await().indefinitely());
-        assertFalse(repository.validateCallback(runId, null).await().indefinitely());
-        assertFalse(repository.validateCallback(runId, " ").await().indefinitely());
+        await(() -> repository.storeCallback(expiredCallback));
+        assertFalse(await(() -> repository.validateCallback(runId, expiredCallback.callbackToken())));
+        assertFalse(await(() -> repository.validateCallback(runId, null)));
+        assertFalse(await(() -> repository.validateCallback(runId, " ")));
 
         CallbackRegistration legacyCallback = callback("contract-legacy-callback", runId, 60);
-        repository.storeCallback(legacyCallback).await().indefinitely();
-        assertTrue(repository.validateCallback(runId, legacyCallback.callbackToken()).await().indefinitely());
+        await(() -> repository.storeCallback(legacyCallback));
+        assertTrue(await(() -> repository.validateCallback(runId, legacyCallback.callbackToken())));
         assertTrue(repository.validateCallback(runId, OTHER_TENANT, legacyCallback.callbackToken())
                 .await()
                 .indefinitely());
@@ -208,7 +213,7 @@ public interface WorkflowRunRepositoryContract {
                 CONTRACT_NODE,
                 "http://localhost/callback",
                 Instant.now().plusSeconds(60));
-        repository.storeCallback(tenantCallback).await().indefinitely();
+        await(() -> repository.storeCallback(tenantCallback));
 
         assertTrue(repository.validateCallback(runId, CONTRACT_TENANT, tenantCallback.callbackToken())
                 .await()
@@ -216,7 +221,7 @@ public interface WorkflowRunRepositoryContract {
         assertFalse(repository.validateCallback(runId, OTHER_TENANT, tenantCallback.callbackToken())
                 .await()
                 .indefinitely());
-        assertTrue(repository.validateCallback(runId, tenantCallback.callbackToken()).await().indefinitely());
+        assertTrue(await(() -> repository.validateCallback(runId, tenantCallback.callbackToken())));
     }
 
     @Test
@@ -249,24 +254,24 @@ public interface WorkflowRunRepositoryContract {
         WorkflowRun tenantDue = waitingRun(CONTRACT_TENANT, tenantDefinition, dueDeadline);
         WorkflowRun otherTenantDue = waitingRun(OTHER_TENANT, otherDefinition, dueDeadline);
         WorkflowRun tenantNotDue = waitingRun(CONTRACT_TENANT, tenantDefinition, futureDeadline);
-        repository.persist(tenantDue).await().indefinitely();
-        repository.persist(otherTenantDue).await().indefinitely();
-        repository.persist(tenantNotDue).await().indefinitely();
+        await(() -> repository.persist(tenantDue));
+        await(() -> repository.persist(otherTenantDue));
+        await(() -> repository.persist(tenantNotDue));
 
-        DueNodeWaitPage tenantPage = repository.scanDueNodeWaits(
-                CONTRACT_TENANT, now, DueNodeWaitCursor.start(), 10).await().indefinitely();
+        DueNodeWaitPage tenantPage = await(() -> repository.scanDueNodeWaits(
+                CONTRACT_TENANT, now, DueNodeWaitCursor.start(), 10));
         assertEquals(List.of(tenantDue.getId()), tenantPage.waits().stream()
                 .map(DueNodeWait::runId).toList());
         assertFalse(tenantPage.hasMore());
 
         WorkflowRun thirdTenantDue = waitingRun(thirdTenant, thirdDefinition, dueDeadline);
-        repository.persist(thirdTenantDue).await().indefinitely();
+        await(() -> repository.persist(thirdTenantDue));
 
         Set<WorkflowRunId> globallyScanned = new HashSet<>();
         GlobalDueNodeWaitCursor cursor = GlobalDueNodeWaitCursor.start();
         GlobalDueNodeWaitPage page;
         do {
-            page = repository.scanDueNodeWaits(now, cursor, 1).await().indefinitely();
+            page = await(() -> repository.scanDueNodeWaits(now, cursor, 1));
             page.waits().stream().map(DueNodeWait::runId).forEach(runId -> {
                 assertTrue(globallyScanned.add(runId),
                         "global keyset paging must not return a due wait more than once");
