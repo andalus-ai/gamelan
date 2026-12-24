@@ -51,6 +51,7 @@ import tech.kayys.gamelan.engine.workflow.WorkflowMode;
 import tech.kayys.gamelan.engine.workflow.WorkflowRun;
 import tech.kayys.gamelan.engine.workflow.WorkflowRunId;
 import tech.kayys.gamelan.scheduler.RetryManager;
+import tech.kayys.gamelan.repository.PostgresReactiveTestSupport;
 import tech.kayys.gamelan.repository.PostgresWorkflowRunRepositoryTestFactory;
 import tech.kayys.gamelan.repository.PostgresWorkflowRunRepositoryTestResource;
 
