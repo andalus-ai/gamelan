@@ -35,6 +35,7 @@ import tech.kayys.gamelan.engine.workflow.WorkflowMode;
 import tech.kayys.gamelan.engine.workflow.WorkflowRun;
 
 @QuarkusTest
+@io.quarkus.test.junit.TestProfile(PostgresWorkflowRunRepositoryTestProfile.class)
 @QuarkusTestResource(PostgresWorkflowRunCursorQueryTestResource.class)
 class PostgresWorkflowRetryRecoveryIntegrationTest {
 
