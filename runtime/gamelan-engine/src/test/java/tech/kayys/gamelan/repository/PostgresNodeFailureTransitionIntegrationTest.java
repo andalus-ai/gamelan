@@ -200,7 +200,7 @@ class PostgresNodeFailureTransitionIntegrationTest {
 
     @Test
     void staleVersionPersistsReplayableOutcomeWithoutOtherWrites() {
-        pgPool.query("UPDATE workflow_runs SET version = 1 WHERE run_id = '" + RUN_ID + "'").execute());
+        PostgresReactiveTestSupport.await(() -> pgPool.query("UPDATE workflow_runs SET version = 1 WHERE run_id = '" + RUN_ID + "'").execute());
 
         var result = PostgresReactiveTestSupport.await(() -> coordinator.commit(command(0, event("event-stale"))));
         var replay = PostgresReactiveTestSupport.await(() -> coordinator.commit(command(0, event("event-stale"))));
@@ -365,7 +365,7 @@ class PostgresNodeFailureTransitionIntegrationTest {
     }
 
     private long count(String sql) {
-        return pgPool.query(sql).execute()).iterator().next().getLong(0);
+        return PostgresReactiveTestSupport.await(() -> pgPool.query(sql).execute()).iterator().next().getLong(0);
     }
 
     private long runVersion() {
@@ -375,7 +375,7 @@ class PostgresNodeFailureTransitionIntegrationTest {
     }
 
     private long scalarLong(String sql) {
-        return pgPool.query(sql).execute()).iterator().next().getLong(0);
+        return PostgresReactiveTestSupport.await(() -> pgPool.query(sql).execute()).iterator().next().getLong(0);
     }
 
     private String scalarText(String sql) {
