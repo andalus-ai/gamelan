@@ -113,7 +113,11 @@
         <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-smallrye-jwt</artifactId></dependency>
         <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-config-yaml</artifactId></dependency>
         <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-micrometer</artifactId></dependency>
+        <!-- Production workflow admission and validation metrics use Micrometer's core API. -->
+        <dependency><groupId>io.micrometer</groupId><artifactId>micrometer-core</artifactId></dependency>
         <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-micrometer-registry-prometheus</artifactId></dependency>
+        <!-- SimpleMeterRegistry is used by manually constructed recovery-service integration tests. -->
+        <dependency><groupId>io.micrometer</groupId><artifactId>micrometer-core</artifactId><scope>test</scope></dependency>
         <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-smallrye-fault-tolerance</artifactId></dependency>
         <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-test-security</artifactId><scope>test</scope></dependency>
         <!-- Real Redis Lua contract tests; skipped automatically when Docker is unavailable. -->

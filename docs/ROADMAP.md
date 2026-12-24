@@ -566,3 +566,28 @@ instance is replaced. A separate test must restart Redis with persistence
 enabled and verify both retry and processing sorted-set state survive before
 claiming server-restart durability. The integration test has not yet passed CI;
 do not treat the behavior as verified until the Testcontainers job passes.
+
+
+## AB2.16d — Redis server-process restart with AOF
+
+**[test source added; CI pending]** Added
+`RedisRetryManagerPersistenceIntegrationTest`. The Redis test resource now
+starts Redis with append-only persistence and `appendfsync always`, retaining
+the same container data directory while restarting the Redis server process.
+The test leaves one due retry in the processing sorted set while its publish is
+unresolved, keeps a second retry scheduled in the retry sorted set, restarts the
+Redis server process, and verifies both members and their scores are restored.
+It then expires the processing lease and verifies a fresh manager redelivers
+the tenant/run/node/attempt identity while leaving the independent future retry
+unchanged.
+
+The test proves Redis process restart with AOF in the test fixture. It does not
+prove host/pod loss, storage-volume loss, Redis Cluster failover, or
+PostgreSQL-plus-Redis coordinated restart. Delivery remains at-least-once.
+
+The previous retry-recovery CI run exposed test compilation issues
+(`InjectMock` package mismatch in the original commit and missing explicit
+test-scope Micrometer core for `SimpleMeterRegistry`). The current mainline
+contains the corrected Quarkus 4 import; this branch adds the direct Micrometer
+test dependency. The full build and integration test remain unverified until
+this PR's CI completes.

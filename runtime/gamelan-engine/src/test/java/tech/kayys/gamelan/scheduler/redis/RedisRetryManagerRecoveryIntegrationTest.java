@@ -109,6 +109,58 @@ class RedisRetryManagerRecoveryIntegrationTest {
         firstPublish.complete(null);
     }
 
+    @Test
+    void duplicateSchedulesCoalesceAndKeepEarliestDeadlineInRedis() {
+        WorkflowRunId runId = WorkflowRunId.of("redis-retry-dedupe-run");
+        TenantId tenantId = TenantId.of("redis-retry-dedupe-tenant");
+        NodeId nodeId = NodeId.of("redis-retry-dedupe-node");
+        int attempt = 3;
+        String entry = tech.kayys.gamelan.scheduler.RetryEntries.encode(runId, tenantId, nodeId, attempt);
+        long startedAt = System.currentTimeMillis();
+
+        RedisRetryManager manager = newManager(Duration.ofSeconds(1));
+        manager.scheduleRetry(runId, tenantId, nodeId, attempt, Duration.ofSeconds(5))
+                .await().atMost(Duration.ofSeconds(5));
+        manager.scheduleRetry(runId, tenantId, nodeId, attempt, Duration.ofSeconds(1))
+                .await().atMost(Duration.ofSeconds(5));
+        manager.scheduleRetry(runId, tenantId, nodeId, attempt, Duration.ofSeconds(3))
+                .await().atMost(Duration.ofSeconds(5));
+
+        assertEquals(1L, sortedSetCardinality(RETRY_ZSET),
+                "the same retry identity must occupy one Redis sorted-set member");
+        assertEquals(0L, sortedSetCardinality(PROCESSING_ZSET));
+
+        var dueBeforeLaterSchedules = redis.sortedSet(String.class, String.class)
+                .zrangebyscore(RETRY_ZSET,
+                        io.quarkus.redis.datasource.sortedset.ScoreRange.from(
+                                0.0, (double) startedAt + Duration.ofSeconds(2).toMillis()),
+                        new io.quarkus.redis.datasource.sortedset.ZRangeArgs().limit(0, 10))
+                .await().atMost(Duration.ofSeconds(5));
+        assertEquals(java.util.List.of(entry), dueBeforeLaterSchedules,
+                "a later duplicate must not postpone the earliest scheduled deadline");
+    }
+
+    @Test
+    void schedulingSameRetryWhileClaimIsProcessingDoesNotCreateSecondQueueEntry() {
+        WorkflowRunId runId = WorkflowRunId.of("redis-retry-processing-run");
+        TenantId tenantId = TenantId.of("redis-retry-processing-tenant");
+        NodeId nodeId = NodeId.of("redis-retry-processing-node");
+        int attempt = 5;
+        String entry = tech.kayys.gamelan.scheduler.RetryEntries.encode(runId, tenantId, nodeId, attempt);
+
+        redis.execute("ZADD", PROCESSING_ZSET,
+                Long.toString(System.currentTimeMillis() + Duration.ofMinutes(1).toMillis()),
+                entry).await().atMost(Duration.ofSeconds(5));
+
+        newManager(Duration.ofSeconds(1))
+                .scheduleRetry(runId, tenantId, nodeId, attempt, Duration.ZERO)
+                .await().atMost(Duration.ofSeconds(5));
+
+        assertEquals(1L, sortedSetCardinality(PROCESSING_ZSET));
+        assertEquals(0L, sortedSetCardinality(RETRY_ZSET),
+                "a retry already claimed by a worker must not be enqueued a second time");
+    }
+
     private RedisRetryManager newManager(Duration claimTtl) {
         RedisRetryManager manager = new RedisRetryManager();
         manager.redis = redis;

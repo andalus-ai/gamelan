@@ -12,6 +12,11 @@
     <packaging>pom</packaging>
     <name>Gamelan Runtime Parent</name>
 
+    <properties>
+        <!-- Keep the runtime reactor independently resolvable when built from this parent. -->
+        <testcontainers.version>1.21.4</testcontainers.version>
+    </properties>
+
     <dependencyManagement>
         <dependencies>
             <dependency>

@@ -153,3 +153,8 @@ The cross-project capability inventory and consolidation register is maintained 
 - Keep legacy Jackson 2 compatibility local to the module that owns the Jackson 2 consumer and declares `jackson-databind` dependencies. Quarkus 4's Jackson 3 extension does not by itself provide `com.fasterxml.jackson.databind.ObjectMapper`.
 - Keep the mapper's `JavaTimeModule` support and a focused round-trip test for `Instant` and `Duration`. Verify that the protocol module's Jandex index exposes the CDI producer to downstream Quarkus applications.
 - Do not add `gamelan-engine` to an SDK/example application just to satisfy `GrpcMapper` injection; that would invert the dependency boundary.
+
+
+- Redis retry durability tests must distinguish manager-instance replacement from Redis-server restart. For the latter, run Redis with AOF enabled and force a server-process restart while preserving its data directory; assert both retry and processing sorted-set members/scores survive before testing expired-claim recovery. A test that only replaces `RedisRetryManager` while Redis remains alive is not server-restart persistence evidence.
+- Keep the Redis retry contract explicit: delivery is at-least-once across the publish/ack crash window. Never describe the queue as exactly-once; consumers must tolerate duplicate retry notifications.
+- When adding integration-test fixtures, compile the complete Maven test source set. Quarkus 4's `@InjectMock` import is `io.quarkus.test.InjectMock`; add direct test-scope dependencies for test-only utility classes rather than relying on incidental transitive dependencies.
