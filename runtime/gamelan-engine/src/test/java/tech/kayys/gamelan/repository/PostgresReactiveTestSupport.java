@@ -2,6 +2,7 @@ package tech.kayys.gamelan.repository;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.util.function.Supplier;
 
 import io.quarkus.vertx.VertxContextSupport;
 import io.smallrye.mutiny.Uni;
@@ -20,7 +21,24 @@ public final class PostgresReactiveTestSupport {
     }
 
     public static <T> T await(Uni<T> operation) {
-        return VertxContextSupport.subscribeAndAwait(() -> operation);
+        return subscribeAndAwait(() -> operation);
+    }
+
+    /**
+     * Same as {@link #await(Uni)}, but builds the {@code Uni} inside the Vert.x context, which
+     * is the safer shape when creating it already touches the reactive client.
+     */
+    public static <T> T await(Supplier<Uni<T>> operation) {
+        return subscribeAndAwait(operation);
+    }
+
+    /** VertxContextSupport.subscribeAndAwait declares {@code throws Throwable}; surface it unchecked. */
+    private static <T> T subscribeAndAwait(Supplier<Uni<T>> operation) {
+        try {
+            return VertxContextSupport.subscribeAndAwait(operation);
+        } catch (Throwable failure) {
+            throw propagate(failure);
+        }
     }
 
     public static WorkflowRunRepository withVertxContext(WorkflowRunRepository delegate) {
