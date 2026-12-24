@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import io.quarkus.test.InjectMock;
 import io.quarkus.test.common.QuarkusTestResource;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.junit.TestProfile;
 import io.smallrye.mutiny.Uni;
 import io.vertx.mutiny.sqlclient.Pool;
 import io.vertx.mutiny.sqlclient.Tuple;
@@ -40,6 +41,7 @@ import tech.kayys.gamelan.repository.PostgresWorkflowRunCursorQueryTestResource;
 import tech.kayys.gamelan.scheduler.RetryManager;
 
 @QuarkusTest
+@TestProfile(tech.kayys.gamelan.repository.PostgresWorkflowRunRepositoryTestProfile.class)
 @QuarkusTestResource(value = PostgresWorkflowRunCursorQueryTestResource.class, restrictToAnnotatedClass = true)
 class PostgresWorkflowRetryRecoveryServiceIntegrationTest {
 
