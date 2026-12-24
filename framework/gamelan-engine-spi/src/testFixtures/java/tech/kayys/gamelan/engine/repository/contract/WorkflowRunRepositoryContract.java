@@ -265,7 +265,8 @@ public interface WorkflowRunRepositoryContract {
         GlobalDueNodeWaitCursor cursor = GlobalDueNodeWaitCursor.start();
         GlobalDueNodeWaitPage page;
         do {
-            page = await(() -> repository.scanDueNodeWaits(now, cursor, 1));
+            GlobalDueNodeWaitCursor currentCursor = cursor;
+            page = await(() -> repository.scanDueNodeWaits(now, currentCursor, 1));
             page.waits().stream().map(DueNodeWait::runId).forEach(runId -> {
                 assertTrue(globallyScanned.add(runId),
                         "global keyset paging must not return a due wait more than once");
