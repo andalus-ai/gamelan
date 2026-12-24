@@ -1,26 +1,75 @@
 package tech.kayys.gamelan.repository;
 
-import java.util.function.Supplier;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 
 import io.quarkus.vertx.VertxContextSupport;
 import io.smallrye.mutiny.Uni;
+import tech.kayys.gamelan.engine.repository.WorkflowRunRepository;
 
 /**
- * Runs Hibernate Reactive test operations on a duplicated Vert.x context while
- * keeping JUnit test methods synchronous and assertion-friendly.
+ * Bridges blocking JUnit contract tests to Hibernate Reactive's required Vert.x context.
+ *
+ * <p>The contract deliberately remains synchronous and backend-neutral. This adapter
+ * moves each repository Uni subscription onto a duplicated Vert.x context while
+ * preserving the contract's existing blocking assertions.</p>
  */
 public final class PostgresReactiveTestSupport {
 
     private PostgresReactiveTestSupport() {
     }
 
-    public static <T> T await(Supplier<Uni<T>> operation) {
+    public static <T> T await(Uni<T> operation) {
+        return VertxContextSupport.subscribeAndAwait(() -> operation);
+    }
+
+    public static WorkflowRunRepository withVertxContext(WorkflowRunRepository delegate) {
+        return (WorkflowRunRepository) Proxy.newProxyInstance(
+                WorkflowRunRepository.class.getClassLoader(),
+                new Class<?>[] { WorkflowRunRepository.class },
+                (proxy, method, arguments) -> {
+                    if (method.getDeclaringClass() == Object.class) {
+                        return method.invoke(delegate, arguments);
+                    }
+                    if (!Uni.class.isAssignableFrom(method.getReturnType())) {
+                        return invoke(delegate, method, arguments);
+                    }
+                    return Uni.createFrom().deferred(() -> {
+                        Object item = VertxContextSupport.subscribeAndAwait(
+                                () -> invokeUni(delegate, method, arguments));
+                        return Uni.createFrom().item(item);
+                    });
+                });
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Uni<Object> invokeUni(
+            WorkflowRunRepository delegate,
+            java.lang.reflect.Method method,
+            Object[] arguments) {
+        return (Uni<Object>) invoke(delegate, method, arguments);
+    }
+
+    private static Object invoke(
+            WorkflowRunRepository delegate,
+            java.lang.reflect.Method method,
+            Object[] arguments) {
         try {
-            return VertxContextSupport.subscribeAndAwait(operation);
-        } catch (RuntimeException | Error failure) {
-            throw failure;
-        } catch (Throwable failure) {
-            throw new IllegalStateException("PostgreSQL reactive test operation failed", failure);
+            return method.invoke(delegate, arguments);
+        } catch (InvocationTargetException exception) {
+            throw propagate(exception.getCause());
+        } catch (ReflectiveOperationException exception) {
+            throw new IllegalStateException("Unable to invoke workflow repository test delegate", exception);
         }
+    }
+
+    private static RuntimeException propagate(Throwable cause) {
+        if (cause instanceof RuntimeException runtimeException) {
+            return runtimeException;
+        }
+        if (cause instanceof Error error) {
+            throw error;
+        }
+        return new IllegalStateException(cause);
     }
 }
