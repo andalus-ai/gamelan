@@ -57,7 +57,7 @@ class PostgresWorkflowRunRepositoryContractTest implements WorkflowRunRepository
         prepareWorkflowDefinition(definition);
         WorkflowRun run = WorkflowRun.create(
                 WorkflowRunRepositoryContract.CONTRACT_TENANT, definition, java.util.Map.of());
-        workflowRunRepository.persist(run).await().indefinitely();
+        PostgresReactiveTestSupport.await(workflowRunRepository.persist(run));
 
         long initialPersistenceRevision = run.getPersistenceRevision();
         run.start();
@@ -66,13 +66,13 @@ class PostgresWorkflowRunRepositoryContractTest implements WorkflowRunRepository
         run.markEventsAsCommitted();
         long committedEventSequence = run.getEventSequence();
 
-        workflowRunRepository.update(run).await().indefinitely();
+        PostgresReactiveTestSupport.await(workflowRunRepository.update(run));
 
         assertEquals(initialPersistenceRevision + 1, run.getPersistenceRevision());
         assertEquals(committedEventSequence, run.getEventSequence());
 
-        WorkflowRun restored = workflowRunRepository.findById(run.getId(),
-                WorkflowRunRepositoryContract.CONTRACT_TENANT).await().indefinitely();
+        WorkflowRun restored = PostgresReactiveTestSupport.await(workflowRunRepository.findById(run.getId(),
+                WorkflowRunRepositoryContract.CONTRACT_TENANT));
         assertEquals(committedEventSequence, restored.getEventSequence());
         assertEquals(initialPersistenceRevision + 1, restored.getPersistenceRevision());
     }
@@ -106,11 +106,11 @@ class PostgresWorkflowRunRepositoryContractTest implements WorkflowRunRepository
 
     @Override
     public WorkflowRunRepository newWorkflowRunRepository(WorkflowDefinition definition) {
-        return workflowRunRepository;
+        return PostgresReactiveTestSupport.withVertxContext(workflowRunRepository);
     }
 
     @Override
     public void prepareWorkflowDefinition(WorkflowDefinition definition) {
-        workflowDefinitionRepository.save(definition, definition.tenantId()).await().indefinitely();
+        PostgresReactiveTestSupport.await(workflowDefinitionRepository.save(definition, definition.tenantId()));
     }
 }
