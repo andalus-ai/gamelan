@@ -128,3 +128,21 @@ passed for this change. Redis remains running during manager replacement, so
 this is not Redis-server restart or AOF/RDB persistence proof. Add a separate
 server-restart test with persistence enabled before describing Redis server
 restart durability as verified.
+
+
+## Redis AOF server-process restart evidence
+
+`RedisRetryManagerPersistenceIntegrationTest` adds a real Redis Testcontainers
+scenario with append-only persistence and `appendfsync always`. It verifies
+that a due retry already claimed into the processing sorted set and a separate
+future retry in the retry sorted set both survive a Redis server-process
+shutdown/restart against the same data directory. A newly constructed retry
+manager then recovers the expired processing claim, publishes the same
+tenant/run/node/attempt identity, and acknowledges it without altering the
+independent future retry.
+
+**Verification status:** source and fixture changes are staged; CI has not yet
+passed. This is Redis process restart using AOF in a persistent container
+filesystem, not proof against loss of the underlying host/volume, cluster
+failover, or coordinated PostgreSQL/Redis restart. Retry notification delivery
+remains at-least-once.
