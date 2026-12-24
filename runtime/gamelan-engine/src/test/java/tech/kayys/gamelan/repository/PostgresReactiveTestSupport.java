@@ -2,6 +2,7 @@ package tech.kayys.gamelan.repository;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.util.function.Supplier;
 
 import io.quarkus.vertx.VertxContextSupport;
 import io.smallrye.mutiny.Uni;
@@ -21,6 +22,15 @@ public final class PostgresReactiveTestSupport {
 
     public static <T> T await(Uni<T> operation) {
         return VertxContextSupport.subscribeAndAwait(() -> operation);
+    }
+
+    /**
+     * Subscribes to an operation created inside the duplicated Vert.x context.
+     * Use this overload when invoking a reactive repository or coordinator method,
+     * because Hibernate Reactive requires even Uni creation to occur in-context.
+     */
+    public static <T> T await(Supplier<Uni<T>> operation) {
+        return VertxContextSupport.subscribeAndAwait(operation);
     }
 
     public static WorkflowRunRepository withVertxContext(WorkflowRunRepository delegate) {
