@@ -95,6 +95,17 @@
             </exclusions>
         </dependency>
 
+        <!-- gamelan-engine ships generated gRPC stubs (executor.proto) and this embedded-only runtime
+             excludes quarkus-grpc, which also drops grpc-stub. Arc still indexes the stub classes and
+             needs their superclass (io.grpc.stub.AbstractBlockingStub) on the classpath, otherwise the
+             Quarkus build stops with "Superclass ... was not found in the Jandex index". Only the stub
+             library is added here, not the Quarkus gRPC server (see the remote-grpc profile for that).
+             The version comes from the Quarkus BOM. -->
+        <dependency>
+            <groupId>io.grpc</groupId>
+            <artifactId>grpc-stub</artifactId>
+        </dependency>
+
         <!-- Quarkus Extensions -->
         <dependency>
             <groupId>io.quarkus</groupId>
