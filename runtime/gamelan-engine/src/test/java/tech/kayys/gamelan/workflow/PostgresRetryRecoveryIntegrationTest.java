@@ -56,6 +56,7 @@ import tech.kayys.gamelan.repository.PostgresWorkflowRunRepositoryTestFactory;
 import tech.kayys.gamelan.repository.PostgresWorkflowRunRepositoryTestResource;
 
 @QuarkusTest
+@io.quarkus.test.junit.TestProfile(tech.kayys.gamelan.repository.PostgresWorkflowRunRepositoryTestProfile.class)
 @QuarkusTestResource(value = PostgresWorkflowRunRepositoryTestResource.class, restrictToAnnotatedClass = true)
 @Execution(ExecutionMode.SAME_THREAD)
 class PostgresRetryRecoveryIntegrationTest {
