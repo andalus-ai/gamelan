@@ -35,6 +35,7 @@ import tech.kayys.gamelan.engine.workflow.WorkflowDefinition;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinitionId;
 import tech.kayys.gamelan.engine.workflow.WorkflowMode;
 import tech.kayys.gamelan.engine.workflow.WorkflowRunId;
+import tech.kayys.gamelan.repository.PostgresReactiveTestSupport;
 import tech.kayys.gamelan.repository.PostgresWorkflowRunCursorQueryTestResource;
 import tech.kayys.gamelan.scheduler.RetryManager;
 
@@ -132,7 +133,7 @@ class PostgresWorkflowRetryRecoveryServiceIntegrationTest {
     @Test
     void recoverActiveRunsSchedulesRetryReloadedFromPostgresWithoutOutbox() {
         WorkflowRecoveryService.RecoverySweepResult result =
-                recoveryService.recoverActiveRuns().await().indefinitely();
+                PostgresReactiveTestSupport.await(() -> recoveryService.recoverActiveRuns());
 
         assertEquals(1, result.scannedRuns());
         assertEquals(1, result.retryWakeups());
@@ -148,8 +149,8 @@ class PostgresWorkflowRetryRecoveryServiceIntegrationTest {
 
     @Test
     void repeatedRecoverySchedulesSameRetryIdentityForIdempotentRetryManager() {
-        recoveryService.recoverActiveRuns().await().indefinitely();
-        recoveryService.recoverActiveRuns().await().indefinitely();
+        PostgresReactiveTestSupport.await(() -> recoveryService.recoverActiveRuns());
+        PostgresReactiveTestSupport.await(() -> recoveryService.recoverActiveRuns());
 
         // Recovery is intentionally at-least-once. The durable retry identity is
         // run + tenant + node + attempt; RetryManager implementations must coalesce it.
