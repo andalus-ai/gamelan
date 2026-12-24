@@ -152,16 +152,16 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
 
         @Override
         public Uni<WorkflowRun> findById(WorkflowRunId id) {
-                return find("runId", id.value())
+                return Panache.withSession(() -> find("runId", id.value())
                                 .firstResult()
-                                .flatMap(this::toDomain);
+                                .flatMap(this::toDomain));
         }
 
         @Override
         public Uni<WorkflowRun> findById(WorkflowRunId id, TenantId tenantId) {
-                return find("runId = ?1 and tenantId = ?2", id.value(), tenantId.value())
+                return Panache.withSession(() -> find("runId = ?1 and tenantId = ?2", id.value(), tenantId.value())
                                 .firstResult()
-                                .flatMap(this::toDomain);
+                                .flatMap(this::toDomain));
         }
 
         @Override
@@ -186,10 +186,10 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
                         params.add(status);
                 }
 
-                return find(query.toString(), params.toArray())
+                return Panache.withSession(() -> find(query.toString(), params.toArray())
                                 .page(page, size)
                                 .list()
-                                .flatMap(this::toDomains);
+                                .flatMap(this::toDomains));
         }
 
         @Override
@@ -226,7 +226,7 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
                         params.add(cursor.afterRunId());
                 }
 
-                return find(query.append(" order by createdAt desc, runId desc").toString(), params.toArray())
+                return Panache.withSession(() -> find(query.append(" order by createdAt desc, runId desc").toString(), params.toArray())
                                 .page(0, size + 1)
                                 .list()
                                 .flatMap(this::toDomains)
@@ -239,34 +239,36 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
                                                                         page.getLast().getId().value())
                                                         : null;
                                         return new WorkflowRunQueryPage(page, next, hasMore);
-                                });
+                                }));
         }
 
         @Override
         public Uni<List<WorkflowRun>> queryActiveRunsForRecovery(int page, int size) {
                 int safePage = Math.max(0, page);
                 int safeSize = size > 0 ? size : 100;
-                return find("status in ?1 order by runId", RunStatus.activeStatuses())
+                return Panache.withSession(() -> find("status in ?1 order by runId", RunStatus.activeStatuses())
                                 .page(safePage, safeSize)
                                 .list()
-                                .flatMap(this::toDomains);
+                                .flatMap(this::toDomains));
         }
 
         @Override
         public Uni<WorkflowRunRecoveryPage> scanActiveRunsForRecovery(WorkflowRunRecoveryCursor cursor, int size) {
                 WorkflowRunRecoveryCursor safeCursor = cursor != null ? cursor : WorkflowRunRecoveryCursor.start();
                 int safeSize = size > 0 ? size : 100;
-                Uni<List<WorkflowRunEntity>> page = safeCursor.hasAfterRunId()
-                                ? find("status in ?1 and runId > ?2 order by runId",
-                                                RunStatus.activeStatuses(),
-                                                safeCursor.afterRunId())
-                                                .page(0, safeSize + 1)
-                                                .list()
-                                : find("status in ?1 order by runId", RunStatus.activeStatuses())
-                                                .page(0, safeSize + 1)
-                                                .list();
-                return page.flatMap(this::toDomains)
-                                .map(runs -> WorkflowRunRecoveryPage.keyset(runs, safeSize));
+                return Panache.withSession(() -> {
+                        Uni<List<WorkflowRunEntity>> page = safeCursor.hasAfterRunId()
+                                        ? find("status in ?1 and runId > ?2 order by runId",
+                                                        RunStatus.activeStatuses(),
+                                                        safeCursor.afterRunId())
+                                                        .page(0, safeSize + 1)
+                                                        .list()
+                                        : find("status in ?1 order by runId", RunStatus.activeStatuses())
+                                                        .page(0, safeSize + 1)
+                                                        .list();
+                        return page.flatMap(this::toDomains)
+                                        .map(runs -> WorkflowRunRecoveryPage.keyset(runs, safeSize));
+                });
         }
 
         @Override
@@ -277,7 +279,7 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
                 }
                 int safePage = Math.max(0, page);
                 int safeSize = size > 0 ? size : 100;
-                return find("tenantId = ?1 and status in ?2 order by runId",
+                return Panache.withSession(() -> find("tenantId = ?1 and status in ?2 order by runId",
                                 tenantId.value(), RunStatus.activeStatuses())
                                 .page(safePage, safeSize)
                                 .list()
@@ -287,7 +289,7 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
                                                                 WorkflowRunId.of(entity.getRunId()),
                                                                 entity.getNodeExecutions(),
                                                                 now).stream())
-                                                .toList());
+                                                .toList()));
         }
 
         @Override
@@ -299,6 +301,7 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
                 }
                 DueNodeWaitCursor safeCursor = cursor != null ? cursor : DueNodeWaitCursor.start();
                 int safeSize = size > 0 ? size : 100;
+                return Panache.withSession(() -> {
                 Uni<List<WorkflowRunEntity>> query = safeCursor.hasAfterRunId()
                                 ? find("tenantId = ?1 and status in ?2 and runId > ?3 order by runId",
                                                 tenantId.value(), RunStatus.activeStatuses(), safeCursor.afterRunId())
@@ -323,6 +326,7 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
                                         : scanned.getLast().getRunId();
                         return DueNodeWaitPage.keyset(waits, lastRunId, hasMore);
                 });
+                });
         }
 
         @Override
@@ -334,6 +338,7 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
                 }
                 GlobalDueNodeWaitCursor safeCursor = cursor != null ? cursor : GlobalDueNodeWaitCursor.start();
                 int safeSize = size > 0 ? size : 100;
+                return Panache.withSession(() -> {
                 Uni<List<WorkflowRunEntity>> query = safeCursor.hasPosition()
                                 ? find("(tenantId > ?1 or (tenantId = ?1 and runId > ?2)) and status in ?3 order by tenantId, runId",
                                                 safeCursor.afterTenantId(), safeCursor.afterRunId(),
@@ -361,13 +366,14 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
                                                         scanned.getLast().getRunId());
                         return new GlobalDueNodeWaitPage(waits, next, hasMore);
                 });
+                });
         }
 
         @Override
         public Uni<Long> countActiveRuns(TenantId tenantId) {
-                return count("tenantId = ?1 and status in ?2",
+                return Panache.withSession(() -> count("tenantId = ?1 and status in ?2",
                                 tenantId.value(),
-                                RunStatus.activeStatuses());
+                                RunStatus.activeStatuses()));
         }
 
         @Override
