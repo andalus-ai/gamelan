@@ -63,7 +63,7 @@ class PostgresWorkflowRunCursorQueryIntegrationTest {
         when(definitionRepository.findByIdIncludingInactive(any(), any()))
                 .thenReturn(Uni.createFrom().item(definition));
 
-        PostgresReactiveTestSupport.await(() -> PostgresReactiveTestSupport.await(() -> pgPool.query("TRUNCATE TABLE workflow_runs").execute());
+        PostgresReactiveTestSupport.awaitInContext(() -> pgPool.query("TRUNCATE TABLE workflow_runs").execute());
         insertRun("cursor-run-a", TENANT_ID, "RUNNING", SHARED_CREATED_AT);
         insertRun("cursor-run-b", TENANT_ID, "RUNNING", SHARED_CREATED_AT);
         insertRun("cursor-run-c", TENANT_ID, "RUNNING", SHARED_CREATED_AT);

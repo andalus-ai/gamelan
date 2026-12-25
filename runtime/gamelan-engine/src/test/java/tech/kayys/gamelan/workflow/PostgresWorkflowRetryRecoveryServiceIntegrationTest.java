@@ -94,8 +94,8 @@ class PostgresWorkflowRetryRecoveryServiceIntegrationTest {
                 .thenReturn(Uni.createFrom().item(definition));
 
         retryAt = Instant.now().plusSeconds(90);
-        PostgresReactiveTestSupport.await(() -> PostgresReactiveTestSupport.await(() -> pgPool.query("TRUNCATE TABLE workflow_runs").execute());
-        pgPool.preparedQuery("""
+        PostgresReactiveTestSupport.awaitInContext(() -> pgPool.query("TRUNCATE TABLE workflow_runs").execute());
+        PostgresReactiveTestSupport.awaitInContext(() -> pgPool.preparedQuery("""
                 INSERT INTO workflow_runs
                     (run_id, tenant_id, definition_id, definition_version, status,
                      context_variables, node_executions, execution_path,
