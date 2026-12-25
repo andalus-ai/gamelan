@@ -117,7 +117,7 @@ class PostgresWorkflowRunCursorQueryIntegrationTest {
     }
 
     private void insertRun(String runId, String tenantId, String status, Instant createdAt) {
-        PostgresReactiveTestSupport.await(() -> pgPool.preparedQuery("""
+        PostgresReactiveTestSupport.awaitInContext(() -> pgPool.preparedQuery("""
                 INSERT INTO workflow_runs
                     (run_id, tenant_id, definition_id, definition_version, status,
                      context_variables, node_executions, execution_path,
