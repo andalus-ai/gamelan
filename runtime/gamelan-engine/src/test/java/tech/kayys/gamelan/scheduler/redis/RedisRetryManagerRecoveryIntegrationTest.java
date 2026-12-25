@@ -41,6 +41,7 @@ class RedisRetryManagerRecoveryIntegrationTest {
 
     private static final String RETRY_ZSET = "workflow:tasks:retry:zset";
     private static final String PROCESSING_ZSET = "workflow:tasks:retry:processing:zset";
+    private static final String CLAIM_OWNERS_HASH = "workflow:tasks:retry:claim-owners";
 
     @Inject
     ReactiveRedisDataSource redis;
@@ -63,6 +64,7 @@ class RedisRetryManagerRecoveryIntegrationTest {
         String entry = tech.kayys.gamelan.scheduler.RetryEntries.encode(runId, tenantId, nodeId, attempt);
 
         CompletableFuture<Void> firstPublish = new CompletableFuture<>();
+        CompletableFuture<Void> redeliveryPublish = new CompletableFuture<>();
         CountDownLatch firstPublishStarted = new CountDownLatch(1);
         CountDownLatch redeliveryStarted = new CountDownLatch(1);
         AtomicInteger publishCount = new AtomicInteger();
@@ -76,7 +78,7 @@ class RedisRetryManagerRecoveryIntegrationTest {
                 return Uni.createFrom().completionStage(firstPublish);
             }
             redeliveryStarted.countDown();
-            return Uni.createFrom().voidItem();
+            return Uni.createFrom().completionStage(redeliveryPublish);
         }).when(eventPublisher).publishRetry(eq(runId), eq(tenantId), eq(nodeId), eq(attempt));
 
         RedisRetryManager firstManager = newManager(Duration.ofMillis(150));
@@ -97,16 +99,22 @@ class RedisRetryManagerRecoveryIntegrationTest {
 
         assertTrue(redeliveryStarted.await(5, TimeUnit.SECONDS),
                 "the fresh manager should restore the expired claim and redeliver it");
+        // Keep the replacement publish unresolved so its claim remains active. The old
+        // manager now completes late; its stale acknowledgement must not remove the
+        // replacement manager's processing claim.
+        firstPublish.complete(null);
+        Thread.sleep(50);
+        assertEquals(1L, sortedSetCardinality(PROCESSING_ZSET),
+                "a stale acknowledgement must not remove a newer manager's claim");
+
+        redeliveryPublish.complete(null);
         awaitProcessingQueueDrained();
 
         assertEquals(2, publishCount.get(),
                 "delivery is at-least-once when a process fails after claim and before acknowledgement");
         assertEquals(0L, sortedSetCardinality(PROCESSING_ZSET));
         assertEquals(0L, sortedSetCardinality(RETRY_ZSET));
-
-        // Release the abandoned invocation only after observing successful redelivery.
-        // Its late acknowledgement is harmless because the processing member is gone.
-        firstPublish.complete(null);
+        assertEquals(0L, hashCardinality(CLAIM_OWNERS_HASH));
     }
 
     @Test
@@ -168,6 +176,11 @@ class RedisRetryManagerRecoveryIntegrationTest {
         manager.claimTtl = claimTtl;
         manager.batchSize = 10;
         return manager;
+    }
+
+    private long hashCardinality(String key) {
+        Response response = redis.execute("HLEN", key).await().atMost(Duration.ofSeconds(5));
+        return response.toLong();
     }
 
     private long sortedSetCardinality(String key) {

@@ -79,7 +79,7 @@ class PostgresWorkflowRunCursorQueryIntegrationTest {
 
         do {
             WorkflowRunQueryCursor currentCursor = cursor;
-            WorkflowRunQueryPage page = PostgresReactiveTestSupport.await(() -> repository.query(
+            WorkflowRunQueryPage page = PostgresReactiveTestSupport.awaitInContext(() -> repository.query(
                     TenantId.of(TENANT_ID),
                     definition.id(),
                     RunStatus.RUNNING,
@@ -104,10 +104,10 @@ class PostgresWorkflowRunCursorQueryIntegrationTest {
 
     @Test
     void queryCursorAppliesTenantAndStatusFiltersInPostgres() {
-        WorkflowRunQueryPage tenantPage = PostgresReactiveTestSupport.await(() -> repository.query(
+        WorkflowRunQueryPage tenantPage = PostgresReactiveTestSupport.awaitInContext(() -> repository.query(
                 TenantId.of(TENANT_ID), definition.id(), RunStatus.RUNNING, null, 10)
                 );
-        WorkflowRunQueryPage otherTenantPage = PostgresReactiveTestSupport.await(() -> repository.query(
+        WorkflowRunQueryPage otherTenantPage = PostgresReactiveTestSupport.awaitInContext(() -> repository.query(
                 TenantId.of(OTHER_TENANT_ID), definition.id(), RunStatus.RUNNING, null, 10)
                 );
 
@@ -117,7 +117,7 @@ class PostgresWorkflowRunCursorQueryIntegrationTest {
     }
 
     private void insertRun(String runId, String tenantId, String status, Instant createdAt) {
-        pgPool.preparedQuery("""
+        PostgresReactiveTestSupport.await(() -> pgPool.preparedQuery("""
                 INSERT INTO workflow_runs
                     (run_id, tenant_id, definition_id, definition_version, status,
                      context_variables, node_executions, execution_path,
@@ -126,6 +126,6 @@ class PostgresWorkflowRunCursorQueryIntegrationTest {
                         '[]'::jsonb, $5, $5, 0)
                 """)
                 .execute(Tuple.of(runId, tenantId, DEFINITION_ID, status, OffsetDateTime.ofInstant(createdAt, ZoneOffset.UTC)))
-                .await().indefinitely();
+                );
     }
 }
