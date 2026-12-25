@@ -48,18 +48,18 @@ class PostgresNodeFailureTransitionIntegrationTest {
 
     @BeforeEach
     void resetDatabase() {
-        pgPool.query("""
+        PostgresReactiveTestSupport.await(() -> pgPool.query("""
                 TRUNCATE TABLE workflow_node_failure_operations,
                                workflow_run_wakeup_outbox,
                                workflow_events,
                                workflow_runs
-                """).execute().await().indefinitely();
+                """).execute());
         seedRun(0);
     }
 
     @Test
     void appliedTransitionCommitsSnapshotHistoryLedgerAndWakeupTogether() {
-        var result = PostgresReactiveTestSupport.await(() -> coordinator.commit(command(0, event("event-applied"))));
+        var result = PostgresReactiveTestSupport.awaitInContext(() -> coordinator.commit(command(0, event("event-applied"))));
 
         assertEquals(PostgresNodeFailureTransitionCoordinator.TransitionStatus.APPLIED, result.status());
         assertEquals(1L, count("SELECT COUNT(*) FROM workflow_node_failure_operations"));
@@ -76,7 +76,7 @@ class PostgresNodeFailureTransitionIntegrationTest {
     void multiEventTransitionAdvancesEventWatermarkByCommittedEventCountButRevisionOnce() {
         var command = command(0, List.of(event("event-multi-1"), event("event-multi-2")), "node-failed");
 
-        var result = PostgresReactiveTestSupport.await(() -> coordinator.commit(command));
+        var result = PostgresReactiveTestSupport.awaitInContext(() -> coordinator.commit(command));
 
         assertEquals(PostgresNodeFailureTransitionCoordinator.TransitionStatus.APPLIED, result.status());
         assertEquals(2L, count("SELECT COUNT(*) FROM workflow_events"));
@@ -87,7 +87,7 @@ class PostgresNodeFailureTransitionIntegrationTest {
     @Test
     void persistedRetryDueTimeSurvivesAcknowledgedWakeupOutbox() {
         Instant retryAt = Instant.parse("2026-12-21T12:00:00Z");
-        var result = PostgresReactiveTestSupport.await(() -> coordinator.commit(command(
+        var result = PostgresReactiveTestSupport.awaitInContext(() -> coordinator.commit(command(
                 0,
                 List.of(event("event-retry-persisted")),
                 "retry-scheduled",
@@ -96,21 +96,21 @@ class PostgresNodeFailureTransitionIntegrationTest {
         assertEquals(PostgresNodeFailureTransitionCoordinator.TransitionStatus.APPLIED, result.status());
         assertEquals(1L, count("SELECT COUNT(*) FROM workflow_run_wakeup_outbox"));
 
-        pgPool.preparedQuery("""
+        PostgresReactiveTestSupport.await(() -> pgPool.preparedQuery("""
                 DELETE FROM workflow_run_wakeup_outbox
                 WHERE run_id = $1 AND tenant_id = $2
                 """)
                 .execute(Tuple.of(RUN_ID, TENANT_ID))
-                .await().indefinitely();
+                );
 
         assertEquals(0L, count("SELECT COUNT(*) FROM workflow_run_wakeup_outbox"));
-        String persistedRetryAt = pgPool.preparedQuery("""
+        String persistedRetryAt = PostgresReactiveTestSupport.await(() -> pgPool.preparedQuery("""
                 SELECT node_executions -> 'node-1' ->> 'retryAt'
                 FROM workflow_runs
                 WHERE run_id = $1 AND tenant_id = $2
                 """)
                 .execute(Tuple.of(RUN_ID, TENANT_ID))
-                .await().indefinitely()
+                )
                 .iterator().next().getString(0);
 
         assertEquals(retryAt, Instant.parse(persistedRetryAt),
@@ -122,7 +122,7 @@ class PostgresNodeFailureTransitionIntegrationTest {
         insertExistingEvent("event-conflict");
 
         assertThrows(RuntimeException.class,
-                () -> PostgresReactiveTestSupport.await(() -> coordinator.commit(command(0, event("event-conflict")))));
+                () -> PostgresReactiveTestSupport.awaitInContext(() -> coordinator.commit(command(0, event("event-conflict")))));
 
         assertEquals(0L, count("SELECT COUNT(*) FROM workflow_node_failure_operations"));
         assertEquals(1L, count("SELECT COUNT(*) FROM workflow_events"));
@@ -135,7 +135,7 @@ class PostgresNodeFailureTransitionIntegrationTest {
         var command = command(0, event("event-outbox-failure"), "x".repeat(129));
 
         assertThrows(RuntimeException.class,
-                () -> PostgresReactiveTestSupport.await(() -> coordinator.commit(command)));
+                () -> PostgresReactiveTestSupport.awaitInContext(() -> coordinator.commit(command)));
 
         assertEquals(0L, count("SELECT COUNT(*) FROM workflow_node_failure_operations"));
         assertEquals(0L, count("SELECT COUNT(*) FROM workflow_events"));
@@ -147,8 +147,8 @@ class PostgresNodeFailureTransitionIntegrationTest {
     void exactReplayReturnsDuplicateWithoutRepeatingSideEffects() {
         var command = command(0, event("event-duplicate"));
 
-        var first = PostgresReactiveTestSupport.await(() -> coordinator.commit(command));
-        var replay = PostgresReactiveTestSupport.await(() -> coordinator.commit(command));
+        var first = PostgresReactiveTestSupport.awaitInContext(() -> coordinator.commit(command));
+        var replay = PostgresReactiveTestSupport.awaitInContext(() -> coordinator.commit(command));
 
         assertEquals(PostgresNodeFailureTransitionCoordinator.TransitionStatus.APPLIED, first.status());
         assertEquals(PostgresNodeFailureTransitionCoordinator.TransitionStatus.DUPLICATE, replay.status());
@@ -162,7 +162,7 @@ class PostgresNodeFailureTransitionIntegrationTest {
     void concurrentFirstUseOfSameKeyAppliesOnlyOnce() {
         var command = command(0, event("event-concurrent"));
 
-        var results = PostgresReactiveTestSupport.await(() -> Uni.combine().all()
+        var results = PostgresReactiveTestSupport.awaitInContext(() -> Uni.combine().all()
                 .unis(coordinator.commit(command), coordinator.commit(command))
                 .asTuple());
 
@@ -182,7 +182,7 @@ class PostgresNodeFailureTransitionIntegrationTest {
     @Test
     void reusingKeyWithDifferentFingerprintIsRejectedWithoutMutation() {
         var original = command(0, event("event-key-conflict"));
-        PostgresReactiveTestSupport.await(() -> coordinator.commit(original));
+        PostgresReactiveTestSupport.awaitInContext(() -> coordinator.commit(original));
 
         var changedRequest = new PostgresNodeFailureOperationLedger.OperationRequest(
                 new PostgresNodeFailureOperationLedger.OperationKey(TENANT_ID, RUN_ID, IDEMPOTENCY_KEY),
@@ -190,7 +190,7 @@ class PostgresNodeFailureTransitionIntegrationTest {
         var changed = command(changedRequest, 0, event("event-key-conflict-replay"));
 
         assertThrows(PostgresNodeFailureTransitionCoordinator.IdempotencyKeyReuseException.class,
-                () -> PostgresReactiveTestSupport.await(() -> coordinator.commit(changed)));
+                () -> PostgresReactiveTestSupport.awaitInContext(() -> coordinator.commit(changed)));
 
         assertEquals(1L, count("SELECT COUNT(*) FROM workflow_node_failure_operations"));
         assertEquals(1L, count("SELECT COUNT(*) FROM workflow_events"));
@@ -200,11 +200,11 @@ class PostgresNodeFailureTransitionIntegrationTest {
 
     @Test
     void staleVersionPersistsReplayableOutcomeWithoutOtherWrites() {
-        pgPool.query("UPDATE workflow_runs SET version = 1 WHERE run_id = '" + RUN_ID + "'")
-                .execute().await().indefinitely();
+        PostgresReactiveTestSupport.await(() -> pgPool.query("UPDATE workflow_runs SET version = 1 WHERE run_id = '" + RUN_ID + "'")
+                .execute());
 
-        var result = PostgresReactiveTestSupport.await(() -> coordinator.commit(command(0, event("event-stale"))));
-        var replay = PostgresReactiveTestSupport.await(() -> coordinator.commit(command(0, event("event-stale"))));
+        var result = PostgresReactiveTestSupport.awaitInContext(() -> coordinator.commit(command(0, event("event-stale"))));
+        var replay = PostgresReactiveTestSupport.awaitInContext(() -> coordinator.commit(command(0, event("event-stale"))));
 
         assertEquals(PostgresNodeFailureTransitionCoordinator.TransitionStatus.STALE, result.status());
         assertEquals(PostgresNodeFailureTransitionCoordinator.TransitionStatus.DUPLICATE, replay.status());
@@ -345,41 +345,41 @@ class PostgresNodeFailureTransitionIntegrationTest {
     }
 
     private void seedRun(long version) {
-        pgPool.preparedQuery("""
+        PostgresReactiveTestSupport.await(() -> pgPool.preparedQuery("""
                 INSERT INTO workflow_runs
                     (run_id, tenant_id, definition_id, status, version)
                 VALUES ($1, $2, 'definition-1', 'RUNNING', $3)
                 """)
                 .execute(Tuple.of(RUN_ID, TENANT_ID, version))
-                .await().indefinitely();
+                );
     }
 
     private void insertExistingEvent(String eventId) {
-        pgPool.preparedQuery("""
+        PostgresReactiveTestSupport.await(() -> pgPool.preparedQuery("""
                 INSERT INTO workflow_events
                     (event_id, run_id, tenant_id, event_type, sequence_number,
                      event_data, occurred_at, metadata)
                 VALUES ($1, $2, $3, 'NodeFailed', 1, '{}'::jsonb, NOW(), '{}'::jsonb)
                 """)
                 .execute(Tuple.of(eventId, RUN_ID, TENANT_ID))
-                .await().indefinitely();
+                );
     }
 
     private long count(String sql) {
-        return pgPool.query(sql).execute().await().indefinitely().iterator().next().getLong(0);
+        return PostgresReactiveTestSupport.await(() -> pgPool.query(sql).execute()).iterator().next().getLong(0);
     }
 
     private long runVersion() {
-        return pgPool.preparedQuery("SELECT version FROM workflow_runs WHERE run_id = $1")
+        return PostgresReactiveTestSupport.await(() -> pgPool.preparedQuery("SELECT version FROM workflow_runs WHERE run_id = $1")
                 .execute(Tuple.of(RUN_ID))
-                .await().indefinitely().iterator().next().getLong(0);
+                ).iterator().next().getLong(0);
     }
 
     private long scalarLong(String sql) {
-        return pgPool.query(sql).execute().await().indefinitely().iterator().next().getLong(0);
+        return PostgresReactiveTestSupport.await(() -> pgPool.query(sql).execute()).iterator().next().getLong(0);
     }
 
     private String scalarText(String sql) {
-        return pgPool.query(sql).execute().await().indefinitely().iterator().next().getString(0);
+        return PostgresReactiveTestSupport.await(() -> pgPool.query(sql).execute()).iterator().next().getString(0);
     }
 }

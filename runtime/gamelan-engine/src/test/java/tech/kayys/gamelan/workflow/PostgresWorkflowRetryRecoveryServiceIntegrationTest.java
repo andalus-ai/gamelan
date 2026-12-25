@@ -94,7 +94,7 @@ class PostgresWorkflowRetryRecoveryServiceIntegrationTest {
                 .thenReturn(Uni.createFrom().item(definition));
 
         retryAt = Instant.now().plusSeconds(90);
-        pgPool.query("TRUNCATE TABLE workflow_runs").execute().await().indefinitely();
+        PostgresReactiveTestSupport.await(() -> PostgresReactiveTestSupport.await(() -> pgPool.query("TRUNCATE TABLE workflow_runs").execute());
         pgPool.preparedQuery("""
                 INSERT INTO workflow_runs
                     (run_id, tenant_id, definition_id, definition_version, status,
@@ -115,7 +115,7 @@ class PostgresWorkflowRetryRecoveryServiceIntegrationTest {
                         '[]'::jsonb, NOW(), NOW(), NOW(), 0, 0)
                 """)
                 .execute(Tuple.of(RUN_ID, TENANT_ID, DEFINITION_ID, NODE_ID, retryAt.toString()))
-                .await().indefinitely();
+                );
 
         when(retryManager.scheduleRetry(
                 eq(WorkflowRunId.of(RUN_ID)),
@@ -135,7 +135,7 @@ class PostgresWorkflowRetryRecoveryServiceIntegrationTest {
     @Test
     void recoverActiveRunsSchedulesRetryReloadedFromPostgresWithoutOutbox() {
         WorkflowRecoveryService.RecoverySweepResult result =
-                PostgresReactiveTestSupport.await(() -> recoveryService.recoverActiveRuns());
+                PostgresReactiveTestSupport.awaitInContext(() -> recoveryService.recoverActiveRuns());
 
         assertEquals(1, result.scannedRuns());
         assertEquals(1, result.retryWakeups());
@@ -151,8 +151,8 @@ class PostgresWorkflowRetryRecoveryServiceIntegrationTest {
 
     @Test
     void repeatedRecoverySchedulesSameRetryIdentityForIdempotentRetryManager() {
-        PostgresReactiveTestSupport.await(() -> recoveryService.recoverActiveRuns());
-        PostgresReactiveTestSupport.await(() -> recoveryService.recoverActiveRuns());
+        PostgresReactiveTestSupport.awaitInContext(() -> recoveryService.recoverActiveRuns());
+        PostgresReactiveTestSupport.awaitInContext(() -> recoveryService.recoverActiveRuns());
 
         // Recovery is intentionally at-least-once. The durable retry identity is
         // run + tenant + node + attempt; RetryManager implementations must coalesce it.

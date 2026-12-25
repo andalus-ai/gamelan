@@ -80,7 +80,7 @@ class PostgresRetryRecoveryIntegrationTest {
 
     @BeforeEach
     void resetDatabaseAndRetryManager() {
-        pgPool.query("""
+        PostgresReactiveTestSupport.await(() -> pgPool.query("""
                 CREATE TABLE IF NOT EXISTS workflow_run_wakeup_outbox (
                     wakeup_key VARCHAR(256) PRIMARY KEY,
                     intent_id VARCHAR(64) NOT NULL UNIQUE,
@@ -89,14 +89,14 @@ class PostgresRetryRecoveryIntegrationTest {
                     reason VARCHAR(128) NOT NULL,
                     event_payload JSONB NOT NULL
                 )
-                """).execute().await().indefinitely();
-        pgPool.query("""
+                """).execute());
+        PostgresReactiveTestSupport.await(() -> pgPool.query("""
                 TRUNCATE TABLE workflow_run_wakeup_outbox,
                                workflow_callbacks,
                                execution_tokens,
                                workflow_runs,
                                workflow_definitions
-                """).execute().await().indefinitely();
+                """).execute());
         reset(retryManager);
         when(retryManager.scheduleRetry(any(), any(), any(), anyInt(), any(Duration.class)))
                 .thenReturn(Uni.createFrom().voidItem());
@@ -125,7 +125,7 @@ class PostgresRetryRecoveryIntegrationTest {
 
         WorkflowRecoveryService firstRecoveryService = newRecoveryService();
         WorkflowRecoveryService.RecoverySweepResult first =
-                io.quarkus.vertx.VertxContextSupport.subscribeAndAwait(
+                PostgresReactiveTestSupport.awaitInContext(
                         () -> firstRecoveryService.recoverActiveRuns());
 
         assertEquals(2, first.scannedRuns());
@@ -141,7 +141,7 @@ class PostgresRetryRecoveryIntegrationTest {
         // PostgreSQL and the definition repository remain shared across this restart boundary.
         WorkflowRecoveryService restartedRecoveryService = newRecoveryService();
         WorkflowRecoveryService.RecoverySweepResult restarted =
-                io.quarkus.vertx.VertxContextSupport.subscribeAndAwait(
+                PostgresReactiveTestSupport.awaitInContext(
                         () -> restartedRecoveryService.recoverActiveRuns());
 
         assertEquals(2, restarted.scannedRuns());
@@ -177,7 +177,7 @@ class PostgresRetryRecoveryIntegrationTest {
         recoveryService.wakeupPublisher = wakeupPublisher;
 
         WorkflowRecoveryService.RecoverySweepResult result =
-                io.quarkus.vertx.VertxContextSupport.subscribeAndAwait(
+                PostgresReactiveTestSupport.awaitInContext(
                         () -> recoveryService.recoverActiveRuns());
 
         assertEquals(1, result.scannedRuns());
@@ -226,7 +226,7 @@ class PostgresRetryRecoveryIntegrationTest {
                 RetryPolicy.none(),
                 CompensationPolicy.disabled());
 
-        io.quarkus.vertx.VertxContextSupport.subscribeAndAwait(
+        PostgresReactiveTestSupport.awaitInContext(
                 () -> workflowDefinitionRepository.save(definition, tenantId));
 
         WorkflowRun run = WorkflowRun.create(tenantId, definition, Map.of());
@@ -239,11 +239,11 @@ class PostgresRetryRecoveryIntegrationTest {
                 Map.of("source", "postgres-retry-recovery-test")));
         run.getNodeExecution(NODE_ID).setRetryAt(retryAt);
         assertEquals(2, run.getNodeExecution(NODE_ID).getAttempt());
-        io.quarkus.vertx.VertxContextSupport.subscribeAndAwait(() -> workflowRunRepository.persist(run));
+        PostgresReactiveTestSupport.awaitInContext(() -> workflowRunRepository.persist(run));
     }
 
     private void assertPersistedRetry(TenantId tenantId, WorkflowRunId runId, Instant expectedRetryAt) {
-        WorkflowRun restored = io.quarkus.vertx.VertxContextSupport.subscribeAndAwait(
+        WorkflowRun restored = PostgresReactiveTestSupport.awaitInContext(
                 () -> workflowRunRepository.findById(runId, tenantId));
         assertNotNull(restored);
         assertEquals(2, restored.getNodeExecution(NODE_ID).getAttempt());
@@ -251,7 +251,7 @@ class PostgresRetryRecoveryIntegrationTest {
     }
 
     private void insertWakeup(WorkflowRunId runId, TenantId tenantId) {
-        pgPool.preparedQuery("""
+        PostgresReactiveTestSupport.await(() -> pgPool.preparedQuery("""
                 INSERT INTO workflow_run_wakeup_outbox
                     (wakeup_key, intent_id, run_id, tenant_id, reason, event_payload)
                 VALUES ($1, $2, $3, $4, 'node-failed', '{}'::jsonb)
@@ -261,16 +261,15 @@ class PostgresRetryRecoveryIntegrationTest {
                         UUID.randomUUID().toString(),
                         runId.value(),
                         tenantId.value()))
-                .await().indefinitely();
+                );
     }
 
     private void acknowledgeWakeups() {
-        pgPool.query("DELETE FROM workflow_run_wakeup_outbox")
-                .execute().await().indefinitely();
+        PostgresReactiveTestSupport.await(() -> pgPool.query("DELETE FROM workflow_run_wakeup_outbox").execute());
     }
 
     private long scalarLong(String sql) {
-        return pgPool.query(sql).execute().await().indefinitely().iterator().next().getLong(0);
+        return PostgresReactiveTestSupport.await(() -> pgPool.query(sql).execute()).iterator().next().getLong(0);
     }
 
     private WorkflowRecoveryService newRecoveryService() {
