@@ -80,7 +80,7 @@ class PostgresRetryRecoveryIntegrationTest {
 
     @BeforeEach
     void resetDatabaseAndRetryManager() {
-        PostgresReactiveTestSupport.await(() -> pgPool.query("""
+        PostgresReactiveTestSupport.awaitInContext(() -> pgPool.query("""
                 CREATE TABLE IF NOT EXISTS workflow_run_wakeup_outbox (
                     wakeup_key VARCHAR(256) PRIMARY KEY,
                     intent_id VARCHAR(64) NOT NULL UNIQUE,
@@ -90,7 +90,7 @@ class PostgresRetryRecoveryIntegrationTest {
                     event_payload JSONB NOT NULL
                 )
                 """).execute());
-        PostgresReactiveTestSupport.await(() -> pgPool.query("""
+        PostgresReactiveTestSupport.awaitInContext(() -> pgPool.query("""
                 TRUNCATE TABLE workflow_run_wakeup_outbox,
                                workflow_callbacks,
                                execution_tokens,
@@ -251,7 +251,7 @@ class PostgresRetryRecoveryIntegrationTest {
     }
 
     private void insertWakeup(WorkflowRunId runId, TenantId tenantId) {
-        PostgresReactiveTestSupport.await(() -> pgPool.preparedQuery("""
+        PostgresReactiveTestSupport.awaitInContext(() -> pgPool.preparedQuery("""
                 INSERT INTO workflow_run_wakeup_outbox
                     (wakeup_key, intent_id, run_id, tenant_id, reason, event_payload)
                 VALUES ($1, $2, $3, $4, 'node-failed', '{}'::jsonb)
@@ -265,11 +265,11 @@ class PostgresRetryRecoveryIntegrationTest {
     }
 
     private void acknowledgeWakeups() {
-        PostgresReactiveTestSupport.await(() -> pgPool.query("DELETE FROM workflow_run_wakeup_outbox").execute());
+        PostgresReactiveTestSupport.awaitInContext(() -> pgPool.query("DELETE FROM workflow_run_wakeup_outbox").execute());
     }
 
     private long scalarLong(String sql) {
-        return PostgresReactiveTestSupport.await(() -> pgPool.query(sql).execute()).iterator().next().getLong(0);
+        return PostgresReactiveTestSupport.awaitInContext(() -> pgPool.query(sql).execute()).iterator().next().getLong(0);
     }
 
     private WorkflowRecoveryService newRecoveryService() {
