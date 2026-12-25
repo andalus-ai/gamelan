@@ -59,6 +59,19 @@ public final class PostgresReactiveTestSupport {
                 });
     }
 
+    private static <T> T subscribeAndAwait(Supplier<Uni<T>> operation) {
+        try {
+            return VertxContextSupport.subscribeAndAwait(operation);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while awaiting a reactive test operation", exception);
+        } catch (RuntimeException | Error exception) {
+            throw exception;
+        } catch (Throwable exception) {
+            throw new IllegalStateException("Reactive test operation failed", exception);
+        }
+    }
+
     @SuppressWarnings("unchecked")
     private static Uni<Object> invokeUni(
             WorkflowRunRepository delegate,
