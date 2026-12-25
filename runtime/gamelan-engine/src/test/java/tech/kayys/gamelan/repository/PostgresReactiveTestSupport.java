@@ -9,11 +9,11 @@ import io.smallrye.mutiny.Uni;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRepository;
 
 /**
- * Bridges blocking JUnit contract tests to Hibernate Reactive's required Vert.x context.
+ * Bridges blocking JUnit tests to Hibernate Reactive's required Vert.x context.
  *
- * <p>The contract deliberately remains synchronous and backend-neutral. This adapter
- * moves each repository Uni subscription onto a duplicated Vert.x context while
- * preserving the contract's existing blocking assertions.</p>
+ * <p>Use {@link #await(Uni)} when the operation has already been created and
+ * {@link #awaitInContext(Supplier)} when creating it may itself touch the
+ * reactive client. Both methods block only the calling JUnit thread.</p>
  */
 public final class PostgresReactiveTestSupport {
 
@@ -24,17 +24,6 @@ public final class PostgresReactiveTestSupport {
         return subscribeAndAwait(() -> operation);
     }
 
-    /**
-     * Builds the reactive operation inside the duplicated Vert.x context.
-     * This is the safer shape when creating the Uni already touches the reactive client.
-     */
-    public static <T> T await(Supplier<Uni<T>> operation) {
-        return awaitInContext(operation);
-    }
-
-    /**
-     * Explicit supplier-based entry point used by PostgreSQL integration tests.
-     */
     public static <T> T awaitInContext(Supplier<Uni<T>> operation) {
         return subscribeAndAwait(operation);
     }
@@ -63,9 +52,6 @@ public final class PostgresReactiveTestSupport {
                     if (!Uni.class.isAssignableFrom(method.getReturnType())) {
                         return invoke(delegate, method, arguments);
                     }
-                    // The contract caller already subscribes through await(), which
-                    // establishes the duplicated Vert.x context. Do not block and create
-                    // a second context from inside this deferred subscription.
                     return Uni.createFrom().deferred(() -> invokeUni(delegate, method, arguments));
                 });
     }
