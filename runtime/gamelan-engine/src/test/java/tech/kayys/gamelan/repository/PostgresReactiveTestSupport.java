@@ -25,36 +25,31 @@ public final class PostgresReactiveTestSupport {
     }
 
     /**
-     * Same as {@link #await(Uni)}, but builds the {@code Uni} inside the Vert.x context, which
-     * is the safer shape when creating it already touches the reactive client.
+     * Builds the reactive operation inside the duplicated Vert.x context.
+     * This is the safer shape when creating the Uni already touches the reactive client.
      */
     public static <T> T await(Supplier<Uni<T>> operation) {
         return awaitInContext(operation);
     }
 
     /**
-     * Same as {@link #await(Supplier)} under the name the Postgres integration tests call it by
-     * (it cannot be confused with {@link #await(Uni)} when the argument is a lambda).
+     * Explicit supplier-based entry point used by PostgreSQL integration tests.
      */
     public static <T> T awaitInContext(Supplier<Uni<T>> operation) {
         return subscribeAndAwait(operation);
     }
 
-    /** VertxContextSupport.subscribeAndAwait declares {@code throws Throwable}; surface it unchecked. */
     private static <T> T subscribeAndAwait(Supplier<Uni<T>> operation) {
         try {
             return VertxContextSupport.subscribeAndAwait(operation);
-        } catch (Throwable failure) {
-            throw propagate(failure);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while awaiting a reactive test operation", exception);
+        } catch (RuntimeException | Error exception) {
+            throw exception;
+        } catch (Throwable exception) {
+            throw new IllegalStateException("Reactive test operation failed", exception);
         }
-    }
-
-    /**
-     * Creates the reactive operation inside the duplicated Vert.x context.
-     * Prefer this overload for operations whose Uni must be constructed on-context.
-     */
-    public static <T> T await(java.util.function.Supplier<Uni<T>> operation) {
-        return VertxContextSupport.subscribeAndAwait(operation);
     }
 
     public static WorkflowRunRepository withVertxContext(WorkflowRunRepository delegate) {
@@ -73,19 +68,6 @@ public final class PostgresReactiveTestSupport {
                     // a second context from inside this deferred subscription.
                     return Uni.createFrom().deferred(() -> invokeUni(delegate, method, arguments));
                 });
-    }
-
-    private static <T> T subscribeAndAwait(Supplier<Uni<T>> operation) {
-        try {
-            return VertxContextSupport.subscribeAndAwait(operation);
-        } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("Interrupted while awaiting a reactive test operation", exception);
-        } catch (RuntimeException | Error exception) {
-            throw exception;
-        } catch (Throwable exception) {
-            throw new IllegalStateException("Reactive test operation failed", exception);
-        }
     }
 
     @SuppressWarnings("unchecked")
