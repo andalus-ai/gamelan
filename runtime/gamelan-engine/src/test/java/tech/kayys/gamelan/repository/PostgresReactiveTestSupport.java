@@ -25,9 +25,8 @@ public final class PostgresReactiveTestSupport {
     }
 
     /**
-     * Subscribes to an operation created inside the duplicated Vert.x context.
-     * Use this overload when invoking a reactive repository or coordinator method,
-     * because Hibernate Reactive requires even Uni creation to occur in-context.
+     * Same as {@link #await(Uni)}, but builds the {@code Uni} inside the Vert.x context, which
+     * is the safer shape when creating it already touches the reactive client.
      */
     public static <T> T await(Supplier<Uni<T>> operation) {
         return awaitInContext(operation);
@@ -41,6 +40,23 @@ public final class PostgresReactiveTestSupport {
         return subscribeAndAwait(operation);
     }
 
+    /** VertxContextSupport.subscribeAndAwait declares {@code throws Throwable}; surface it unchecked. */
+    private static <T> T subscribeAndAwait(Supplier<Uni<T>> operation) {
+        try {
+            return VertxContextSupport.subscribeAndAwait(operation);
+        } catch (Throwable failure) {
+            throw propagate(failure);
+        }
+    }
+
+    /**
+     * Creates the reactive operation inside the duplicated Vert.x context.
+     * Prefer this overload for operations whose Uni must be constructed on-context.
+     */
+    public static <T> T await(java.util.function.Supplier<Uni<T>> operation) {
+        return VertxContextSupport.subscribeAndAwait(operation);
+    }
+
     public static WorkflowRunRepository withVertxContext(WorkflowRunRepository delegate) {
         return (WorkflowRunRepository) Proxy.newProxyInstance(
                 WorkflowRunRepository.class.getClassLoader(),
@@ -52,11 +68,10 @@ public final class PostgresReactiveTestSupport {
                     if (!Uni.class.isAssignableFrom(method.getReturnType())) {
                         return invoke(delegate, method, arguments);
                     }
-                    return Uni.createFrom().deferred(() -> {
-                        Object item = subscribeAndAwait(
-                                () -> invokeUni(delegate, method, arguments));
-                        return Uni.createFrom().item(item);
-                    });
+                    // The contract caller already subscribes through await(), which
+                    // establishes the duplicated Vert.x context. Do not block and create
+                    // a second context from inside this deferred subscription.
+                    return Uni.createFrom().deferred(() -> invokeUni(delegate, method, arguments));
                 });
     }
 

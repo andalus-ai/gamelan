@@ -48,12 +48,12 @@ class PostgresNodeFailureTransitionIntegrationTest {
 
     @BeforeEach
     void resetDatabase() {
-        pgPool.query("""
+        PostgresReactiveTestSupport.await(() -> pgPool.query("""
                 TRUNCATE TABLE workflow_node_failure_operations,
                                workflow_run_wakeup_outbox,
                                workflow_events,
                                workflow_runs
-                """).execute().await().indefinitely();
+                """).execute());
         seedRun(0);
     }
 
@@ -96,21 +96,21 @@ class PostgresNodeFailureTransitionIntegrationTest {
         assertEquals(PostgresNodeFailureTransitionCoordinator.TransitionStatus.APPLIED, result.status());
         assertEquals(1L, count("SELECT COUNT(*) FROM workflow_run_wakeup_outbox"));
 
-        pgPool.preparedQuery("""
+        PostgresReactiveTestSupport.await(() -> pgPool.preparedQuery("""
                 DELETE FROM workflow_run_wakeup_outbox
                 WHERE run_id = $1 AND tenant_id = $2
                 """)
                 .execute(Tuple.of(RUN_ID, TENANT_ID))
-                .await().indefinitely();
+                );
 
         assertEquals(0L, count("SELECT COUNT(*) FROM workflow_run_wakeup_outbox"));
-        String persistedRetryAt = pgPool.preparedQuery("""
+        String persistedRetryAt = PostgresReactiveTestSupport.await(() -> pgPool.preparedQuery("""
                 SELECT node_executions -> 'node-1' ->> 'retryAt'
                 FROM workflow_runs
                 WHERE run_id = $1 AND tenant_id = $2
                 """)
                 .execute(Tuple.of(RUN_ID, TENANT_ID))
-                .await().indefinitely()
+                )
                 .iterator().next().getString(0);
 
         assertEquals(retryAt, Instant.parse(persistedRetryAt),
@@ -200,8 +200,8 @@ class PostgresNodeFailureTransitionIntegrationTest {
 
     @Test
     void staleVersionPersistsReplayableOutcomeWithoutOtherWrites() {
-        pgPool.query("UPDATE workflow_runs SET version = 1 WHERE run_id = '" + RUN_ID + "'")
-                .execute().await().indefinitely();
+        PostgresReactiveTestSupport.await(() -> pgPool.query("UPDATE workflow_runs SET version = 1 WHERE run_id = '" + RUN_ID + "'")
+                .execute());
 
         var result = PostgresReactiveTestSupport.awaitInContext(() -> coordinator.commit(command(0, event("event-stale"))));
         var replay = PostgresReactiveTestSupport.awaitInContext(() -> coordinator.commit(command(0, event("event-stale"))));
@@ -345,41 +345,41 @@ class PostgresNodeFailureTransitionIntegrationTest {
     }
 
     private void seedRun(long version) {
-        pgPool.preparedQuery("""
+        PostgresReactiveTestSupport.await(() -> pgPool.preparedQuery("""
                 INSERT INTO workflow_runs
                     (run_id, tenant_id, definition_id, status, version)
                 VALUES ($1, $2, 'definition-1', 'RUNNING', $3)
                 """)
                 .execute(Tuple.of(RUN_ID, TENANT_ID, version))
-                .await().indefinitely();
+                );
     }
 
     private void insertExistingEvent(String eventId) {
-        pgPool.preparedQuery("""
+        PostgresReactiveTestSupport.await(() -> pgPool.preparedQuery("""
                 INSERT INTO workflow_events
                     (event_id, run_id, tenant_id, event_type, sequence_number,
                      event_data, occurred_at, metadata)
                 VALUES ($1, $2, $3, 'NodeFailed', 1, '{}'::jsonb, NOW(), '{}'::jsonb)
                 """)
                 .execute(Tuple.of(eventId, RUN_ID, TENANT_ID))
-                .await().indefinitely();
+                );
     }
 
     private long count(String sql) {
-        return pgPool.query(sql).execute().await().indefinitely().iterator().next().getLong(0);
+        return PostgresReactiveTestSupport.await(() -> pgPool.query(sql).execute()).iterator().next().getLong(0);
     }
 
     private long runVersion() {
-        return pgPool.preparedQuery("SELECT version FROM workflow_runs WHERE run_id = $1")
+        return PostgresReactiveTestSupport.await(() -> pgPool.preparedQuery("SELECT version FROM workflow_runs WHERE run_id = $1")
                 .execute(Tuple.of(RUN_ID))
-                .await().indefinitely().iterator().next().getLong(0);
+                ).iterator().next().getLong(0);
     }
 
     private long scalarLong(String sql) {
-        return pgPool.query(sql).execute().await().indefinitely().iterator().next().getLong(0);
+        return PostgresReactiveTestSupport.await(() -> pgPool.query(sql).execute()).iterator().next().getLong(0);
     }
 
     private String scalarText(String sql) {
-        return pgPool.query(sql).execute().await().indefinitely().iterator().next().getString(0);
+        return PostgresReactiveTestSupport.await(() -> pgPool.query(sql).execute()).iterator().next().getString(0);
     }
 }
