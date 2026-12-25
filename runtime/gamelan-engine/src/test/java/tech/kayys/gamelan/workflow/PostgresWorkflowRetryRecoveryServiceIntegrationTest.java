@@ -135,7 +135,7 @@ class PostgresWorkflowRetryRecoveryServiceIntegrationTest {
     @Test
     void recoverActiveRunsSchedulesRetryReloadedFromPostgresWithoutOutbox() {
         WorkflowRecoveryService.RecoverySweepResult result =
-                PostgresReactiveTestSupport.await(() -> recoveryService.recoverActiveRuns());
+                PostgresReactiveTestSupport.awaitInContext(() -> recoveryService.recoverActiveRuns());
 
         assertEquals(1, result.scannedRuns());
         assertEquals(1, result.retryWakeups());
@@ -151,8 +151,8 @@ class PostgresWorkflowRetryRecoveryServiceIntegrationTest {
 
     @Test
     void repeatedRecoverySchedulesSameRetryIdentityForIdempotentRetryManager() {
-        PostgresReactiveTestSupport.await(() -> recoveryService.recoverActiveRuns());
-        PostgresReactiveTestSupport.await(() -> recoveryService.recoverActiveRuns());
+        PostgresReactiveTestSupport.awaitInContext(() -> recoveryService.recoverActiveRuns());
+        PostgresReactiveTestSupport.awaitInContext(() -> recoveryService.recoverActiveRuns());
 
         // Recovery is intentionally at-least-once. The durable retry identity is
         // run + tenant + node + attempt; RetryManager implementations must coalesce it.
