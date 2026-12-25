@@ -265,8 +265,7 @@ class PostgresRetryRecoveryIntegrationTest {
     }
 
     private void acknowledgeWakeups() {
-        PostgresReactiveTestSupport.await(() -> pgPool.query("DELETE FROM workflow_run_wakeup_outbox")
-                .execute());
+        PostgresReactiveTestSupport.await(() -> pgPool.query("DELETE FROM workflow_run_wakeup_outbox").execute());
     }
 
     private long scalarLong(String sql) {
