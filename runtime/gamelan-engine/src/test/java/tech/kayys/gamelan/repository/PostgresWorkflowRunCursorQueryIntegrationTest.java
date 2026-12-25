@@ -63,7 +63,7 @@ class PostgresWorkflowRunCursorQueryIntegrationTest {
         when(definitionRepository.findByIdIncludingInactive(any(), any()))
                 .thenReturn(Uni.createFrom().item(definition));
 
-        pgPool.query("TRUNCATE TABLE workflow_runs").execute().await().indefinitely();
+        PostgresReactiveTestSupport.await(() -> PostgresReactiveTestSupport.await(() -> pgPool.query("TRUNCATE TABLE workflow_runs").execute());
         insertRun("cursor-run-a", TENANT_ID, "RUNNING", SHARED_CREATED_AT);
         insertRun("cursor-run-b", TENANT_ID, "RUNNING", SHARED_CREATED_AT);
         insertRun("cursor-run-c", TENANT_ID, "RUNNING", SHARED_CREATED_AT);
@@ -117,7 +117,7 @@ class PostgresWorkflowRunCursorQueryIntegrationTest {
     }
 
     private void insertRun(String runId, String tenantId, String status, Instant createdAt) {
-        pgPool.preparedQuery("""
+        PostgresReactiveTestSupport.await(() -> pgPool.preparedQuery("""
                 INSERT INTO workflow_runs
                     (run_id, tenant_id, definition_id, definition_version, status,
                      context_variables, node_executions, execution_path,
@@ -126,6 +126,6 @@ class PostgresWorkflowRunCursorQueryIntegrationTest {
                         '[]'::jsonb, $5, $5, 0)
                 """)
                 .execute(Tuple.of(runId, tenantId, DEFINITION_ID, status, OffsetDateTime.ofInstant(createdAt, ZoneOffset.UTC)))
-                .await().indefinitely();
+                );
     }
 }

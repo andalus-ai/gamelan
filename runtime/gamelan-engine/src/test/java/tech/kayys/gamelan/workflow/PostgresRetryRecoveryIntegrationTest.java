@@ -80,7 +80,7 @@ class PostgresRetryRecoveryIntegrationTest {
 
     @BeforeEach
     void resetDatabaseAndRetryManager() {
-        pgPool.query("""
+        PostgresReactiveTestSupport.await(() -> pgPool.query("""
                 CREATE TABLE IF NOT EXISTS workflow_run_wakeup_outbox (
                     wakeup_key VARCHAR(256) PRIMARY KEY,
                     intent_id VARCHAR(64) NOT NULL UNIQUE,
@@ -89,14 +89,14 @@ class PostgresRetryRecoveryIntegrationTest {
                     reason VARCHAR(128) NOT NULL,
                     event_payload JSONB NOT NULL
                 )
-                """).execute().await().indefinitely();
-        pgPool.query("""
+                """).execute());
+        PostgresReactiveTestSupport.await(() -> pgPool.query("""
                 TRUNCATE TABLE workflow_run_wakeup_outbox,
                                workflow_callbacks,
                                execution_tokens,
                                workflow_runs,
                                workflow_definitions
-                """).execute().await().indefinitely();
+                """).execute());
         reset(retryManager);
         when(retryManager.scheduleRetry(any(), any(), any(), anyInt(), any(Duration.class)))
                 .thenReturn(Uni.createFrom().voidItem());
@@ -251,7 +251,7 @@ class PostgresRetryRecoveryIntegrationTest {
     }
 
     private void insertWakeup(WorkflowRunId runId, TenantId tenantId) {
-        pgPool.preparedQuery("""
+        PostgresReactiveTestSupport.await(() -> pgPool.preparedQuery("""
                 INSERT INTO workflow_run_wakeup_outbox
                     (wakeup_key, intent_id, run_id, tenant_id, reason, event_payload)
                 VALUES ($1, $2, $3, $4, 'node-failed', '{}'::jsonb)
@@ -261,16 +261,15 @@ class PostgresRetryRecoveryIntegrationTest {
                         UUID.randomUUID().toString(),
                         runId.value(),
                         tenantId.value()))
-                .await().indefinitely();
+                );
     }
 
     private void acknowledgeWakeups() {
-        pgPool.query("DELETE FROM workflow_run_wakeup_outbox")
-                .execute().await().indefinitely();
+        PostgresReactiveTestSupport.await(() -> pgPool.query("DELETE FROM workflow_run_wakeup_outbox").execute());
     }
 
     private long scalarLong(String sql) {
-        return pgPool.query(sql).execute().await().indefinitely().iterator().next().getLong(0);
+        return PostgresReactiveTestSupport.await(() -> pgPool.query(sql).execute()).iterator().next().getLong(0);
     }
 
     private WorkflowRecoveryService newRecoveryService() {
