@@ -41,6 +41,14 @@ public final class PostgresReactiveTestSupport {
         }
     }
 
+    /**
+     * Creates the reactive operation inside the duplicated Vert.x context.
+     * Prefer this overload for operations whose Uni must be constructed on-context.
+     */
+    public static <T> T await(java.util.function.Supplier<Uni<T>> operation) {
+        return VertxContextSupport.subscribeAndAwait(operation);
+    }
+
     public static WorkflowRunRepository withVertxContext(WorkflowRunRepository delegate) {
         return (WorkflowRunRepository) Proxy.newProxyInstance(
                 WorkflowRunRepository.class.getClassLoader(),
