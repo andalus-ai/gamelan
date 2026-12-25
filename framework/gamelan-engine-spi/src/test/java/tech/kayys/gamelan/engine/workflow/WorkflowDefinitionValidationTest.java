@@ -160,6 +160,110 @@ class WorkflowDefinitionValidationTest {
                 "Node start has invalid executor selection: __executor_selection__ must be an object or strategy string"));
     }
 
+
+    @Test
+    void validate_rejectsBindingToUnknownNode() {
+        WorkflowDefinition definition = workflowWithBindings(
+                WorkflowMode.FLOW,
+                List.of(nodeWithPorts("source", List.of(), List.of(), List.of(),
+                                List.of(new OutputDefinition("result", "string", null))),
+                        nodeWithPorts("target", List.of(NodeId.of("source")), List.of(), List.of(
+                                new InputDefinition("payload", "string", true, null, null)), List.of())),
+                List.of(new DataBinding(NodeId.of("missing"), "result", NodeId.of("target"), "payload")));
+
+        ValidationResult result = definition.validate();
+
+        assertFalse(result.isValid());
+        assertTrue(result.errors().contains("Data binding references unknown source or target node"));
+    }
+
+    @Test
+    void validate_rejectsUnknownSourceAndTargetPorts() {
+        WorkflowDefinition unknownSource = workflowWithBindings(
+                WorkflowMode.FLOW,
+                List.of(nodeWithPorts("source", List.of(), List.of(), List.of(),
+                                List.of(new OutputDefinition("result", "string", null))),
+                        nodeWithPorts("target", List.of(NodeId.of("source")), List.of(), List.of(
+                                new InputDefinition("payload", "string", true, null, null)), List.of())),
+                List.of(new DataBinding(NodeId.of("source"), "missing", NodeId.of("target"), "payload")));
+        WorkflowDefinition unknownTarget = workflowWithBindings(
+                WorkflowMode.FLOW,
+                List.of(nodeWithPorts("source", List.of(), List.of(), List.of(),
+                                List.of(new OutputDefinition("result", "string", null))),
+                        nodeWithPorts("target", List.of(NodeId.of("source")), List.of(), List.of(
+                                new InputDefinition("payload", "string", true, null, null)), List.of())),
+                List.of(new DataBinding(NodeId.of("source"), "result", NodeId.of("target"), "missing")));
+
+        assertTrue(unknownSource.validate().errors().stream()
+                .anyMatch(error -> error.contains("unknown output port source:missing")));
+        assertTrue(unknownTarget.validate().errors().stream()
+                .anyMatch(error -> error.contains("unknown input port target:missing")));
+    }
+
+    @Test
+    void validate_rejectsIncompatibleBindingTypes() {
+        WorkflowDefinition definition = workflowWithBindings(
+                WorkflowMode.FLOW,
+                List.of(nodeWithPorts("source", List.of(), List.of(), List.of(),
+                                List.of(new OutputDefinition("result", "string", null))),
+                        nodeWithPorts("target", List.of(NodeId.of("source")), List.of(), List.of(
+                                new InputDefinition("payload", "integer", true, null, null)), List.of())),
+                List.of(new DataBinding(NodeId.of("source"), "result", NodeId.of("target"), "payload")));
+
+        ValidationResult result = definition.validate();
+
+        assertFalse(result.isValid());
+        assertTrue(result.errors().stream().anyMatch(error -> error.contains("Data binding type mismatch")));
+    }
+
+    @Test
+    void validate_rejectsMultipleBindingsToSameInputPort() {
+        WorkflowDefinition definition = workflowWithBindings(
+                WorkflowMode.FLOW,
+                List.of(nodeWithPorts("source-a", List.of(), List.of(), List.of(),
+                                List.of(new OutputDefinition("result", "string", null))),
+                        nodeWithPorts("source-b", List.of(), List.of(), List.of(),
+                                List.of(new OutputDefinition("result", "string", null))),
+                        nodeWithPorts("target", List.of(NodeId.of("source-a"), NodeId.of("source-b")), List.of(),
+                                List.of(new InputDefinition("payload", "string", true, null, null)), List.of())),
+                List.of(
+                        new DataBinding(NodeId.of("source-a"), "result", NodeId.of("target"), "payload"),
+                        new DataBinding(NodeId.of("source-b"), "result", NodeId.of("target"), "payload")));
+
+        ValidationResult result = definition.validate();
+
+        assertFalse(result.isValid());
+        assertTrue(result.errors().contains(
+                "Node target input port payload has multiple bindings"));
+    }
+
+    @Test
+    void validate_rejectsRequiredInputWithoutBindingOrDefault() {
+        WorkflowDefinition definition = workflowWithBindings(
+                WorkflowMode.FLOW,
+                List.of(node("anchor"),
+                        nodeWithPorts("target", List.of(), List.of(), List.of(
+                                new InputDefinition("payload", "string", true, null, null)), List.of())),
+                List.of());
+
+        ValidationResult result = definition.validate();
+
+        assertFalse(result.isValid());
+        assertTrue(result.errors().contains("Required input port is not bound: target:payload"));
+    }
+
+    @Test
+    void validate_acceptsRequiredInputWithDefaultValue() {
+        WorkflowDefinition definition = workflowWithBindings(
+                WorkflowMode.FLOW,
+                List.of(node("anchor"),
+                        nodeWithPorts("target", List.of(), List.of(), List.of(
+                                new InputDefinition("payload", "string", true, "fallback", null)), List.of())),
+                List.of());
+
+        assertTrue(definition.validate().isValid());
+    }
+
     @Test
     void buildAndValidate_throwsWithActionableMessage() {
         GamelanException exception = assertThrows(GamelanException.class, () -> WorkflowDefinition.builder()
@@ -209,6 +313,48 @@ class WorkflowDefinitionValidationTest {
                 null,
                 RetryPolicy.none(),
                 CompensationPolicy.disabled());
+    }
+
+
+    private static WorkflowDefinition workflowWithBindings(
+            WorkflowMode mode,
+            List<NodeDefinition> nodes,
+            List<DataBinding> bindings) {
+        return new WorkflowDefinition(
+                WorkflowDefinitionId.of("wf"),
+                TENANT,
+                "wf",
+                "1",
+                "test",
+                mode,
+                nodes,
+                Map.of(),
+                Map.of(),
+                null,
+                RetryPolicy.none(),
+                CompensationPolicy.disabled(),
+                bindings);
+    }
+
+    private static NodeDefinition nodeWithPorts(
+            String id,
+            List<NodeId> dependencies,
+            List<Transition> transitions,
+            List<InputDefinition> inputs,
+            List<OutputDefinition> outputs) {
+        return new NodeDefinition(
+                NodeId.of(id),
+                id,
+                NodeType.TASK,
+                "local",
+                Map.of(),
+                dependencies,
+                transitions,
+                RetryPolicy.none(),
+                Duration.ZERO,
+                false,
+                inputs,
+                outputs);
     }
 
     private static NodeDefinition node(String id) {
