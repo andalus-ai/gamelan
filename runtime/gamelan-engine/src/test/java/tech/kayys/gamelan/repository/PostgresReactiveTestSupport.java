@@ -30,6 +30,14 @@ public final class PostgresReactiveTestSupport {
      * because Hibernate Reactive requires even Uni creation to occur in-context.
      */
     public static <T> T await(Supplier<Uni<T>> operation) {
+        return awaitInContext(operation);
+    }
+
+    /**
+     * Same as {@link #await(Supplier)} under the name the Postgres integration tests call it by
+     * (it cannot be confused with {@link #await(Uni)} when the argument is a lambda).
+     */
+    public static <T> T awaitInContext(Supplier<Uni<T>> operation) {
         return subscribeAndAwait(operation);
     }
 

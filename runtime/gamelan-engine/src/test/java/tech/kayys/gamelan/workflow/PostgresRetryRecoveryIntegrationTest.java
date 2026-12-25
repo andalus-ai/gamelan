@@ -125,7 +125,7 @@ class PostgresRetryRecoveryIntegrationTest {
 
         WorkflowRecoveryService firstRecoveryService = newRecoveryService();
         WorkflowRecoveryService.RecoverySweepResult first =
-                io.quarkus.vertx.VertxContextSupport.subscribeAndAwait(
+                PostgresReactiveTestSupport.awaitInContext(
                         () -> firstRecoveryService.recoverActiveRuns());
 
         assertEquals(2, first.scannedRuns());
@@ -141,7 +141,7 @@ class PostgresRetryRecoveryIntegrationTest {
         // PostgreSQL and the definition repository remain shared across this restart boundary.
         WorkflowRecoveryService restartedRecoveryService = newRecoveryService();
         WorkflowRecoveryService.RecoverySweepResult restarted =
-                io.quarkus.vertx.VertxContextSupport.subscribeAndAwait(
+                PostgresReactiveTestSupport.awaitInContext(
                         () -> restartedRecoveryService.recoverActiveRuns());
 
         assertEquals(2, restarted.scannedRuns());
@@ -177,7 +177,7 @@ class PostgresRetryRecoveryIntegrationTest {
         recoveryService.wakeupPublisher = wakeupPublisher;
 
         WorkflowRecoveryService.RecoverySweepResult result =
-                io.quarkus.vertx.VertxContextSupport.subscribeAndAwait(
+                PostgresReactiveTestSupport.awaitInContext(
                         () -> recoveryService.recoverActiveRuns());
 
         assertEquals(1, result.scannedRuns());
@@ -226,7 +226,7 @@ class PostgresRetryRecoveryIntegrationTest {
                 RetryPolicy.none(),
                 CompensationPolicy.disabled());
 
-        io.quarkus.vertx.VertxContextSupport.subscribeAndAwait(
+        PostgresReactiveTestSupport.awaitInContext(
                 () -> workflowDefinitionRepository.save(definition, tenantId));
 
         WorkflowRun run = WorkflowRun.create(tenantId, definition, Map.of());
@@ -239,11 +239,11 @@ class PostgresRetryRecoveryIntegrationTest {
                 Map.of("source", "postgres-retry-recovery-test")));
         run.getNodeExecution(NODE_ID).setRetryAt(retryAt);
         assertEquals(2, run.getNodeExecution(NODE_ID).getAttempt());
-        io.quarkus.vertx.VertxContextSupport.subscribeAndAwait(() -> workflowRunRepository.persist(run));
+        PostgresReactiveTestSupport.awaitInContext(() -> workflowRunRepository.persist(run));
     }
 
     private void assertPersistedRetry(TenantId tenantId, WorkflowRunId runId, Instant expectedRetryAt) {
-        WorkflowRun restored = io.quarkus.vertx.VertxContextSupport.subscribeAndAwait(
+        WorkflowRun restored = PostgresReactiveTestSupport.awaitInContext(
                 () -> workflowRunRepository.findById(runId, tenantId));
         assertNotNull(restored);
         assertEquals(2, restored.getNodeExecution(NODE_ID).getAttempt());
