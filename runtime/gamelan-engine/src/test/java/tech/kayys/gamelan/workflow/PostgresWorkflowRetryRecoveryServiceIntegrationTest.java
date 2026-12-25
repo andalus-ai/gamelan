@@ -115,7 +115,7 @@ class PostgresWorkflowRetryRecoveryServiceIntegrationTest {
                         '[]'::jsonb, NOW(), NOW(), NOW(), 0, 0)
                 """)
                 .execute(Tuple.of(RUN_ID, TENANT_ID, DEFINITION_ID, NODE_ID, retryAt.toString()))
-                ));
+                );
 
         when(retryManager.scheduleRetry(
                 eq(WorkflowRunId.of(RUN_ID)),
