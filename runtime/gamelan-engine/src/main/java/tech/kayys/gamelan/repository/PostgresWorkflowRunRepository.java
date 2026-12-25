@@ -79,6 +79,10 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
         @Override
         public Uni<WorkflowRun> persist(WorkflowRun run) {
                 WorkflowRunEntity entity = WorkflowRunEntityMapper.toEntity(run);
+                // A new run has an assigned id and the domain's initial revision 0. With a non-null @Version
+                // Hibernate treats the entity as detached and rejects persist ("detached entity passed to
+                // persist"); clear it so the entity is transient and the insert seeds the version.
+                entity.setPersistenceRevision(null);
                 return Panache.withTransaction(() -> persist(entity))
                                 .map(saved -> run)
                                 .onFailure()
