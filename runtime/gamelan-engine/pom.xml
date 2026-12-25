@@ -113,7 +113,9 @@
         <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-smallrye-jwt</artifactId></dependency>
         <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-config-yaml</artifactId></dependency>
         <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-micrometer</artifactId></dependency>
-        <!-- Production workflow admission, validation, and recovery metrics use Micrometer core. -->
+        <!-- Production workflow admission and validation metrics use Micrometer's core API; the recovery-service
+             integration tests also use SimpleMeterRegistry from it. Declare it once, at compile scope: a second,
+             test-scoped declaration of the same artifact silently wins in Maven and hides it from production code. -->
         <dependency><groupId>io.micrometer</groupId><artifactId>micrometer-core</artifactId></dependency>
         <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-micrometer-registry-prometheus</artifactId></dependency>
         <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-smallrye-fault-tolerance</artifactId></dependency>
