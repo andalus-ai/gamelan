@@ -1,5 +1,10 @@
 package tech.kayys.gamelan.repository;
 
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -7,6 +12,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import io.quarkus.arc.properties.IfBuildProperty;
 import io.smallrye.mutiny.Uni;
+import io.vertx.core.json.JsonArray;
+import io.vertx.core.json.JsonObject;
 import io.vertx.mutiny.sqlclient.SqlClient;
 import io.vertx.mutiny.sqlclient.Tuple;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -77,14 +84,14 @@ class PostgresWorkflowRunSnapshotWriter {
                     .addValue(snapshot.getTenantId())
                     .addValue(expectedPersistenceRevision)
                     .addValue(snapshot.getStatus().name())
-                    .addValue(writeJson(snapshot.getContextVariables()))
-                    .addValue(writeJson(snapshot.getNodeExecutions()))
-                    .addValue(writeJson(snapshot.getExecutionPath()))
-                    .addValue(writeJson(snapshot.getSuspensionInfo()))
-                    .addValue(writeJson(snapshot.getPendingSignals()))
-                    .addValue(writeJson(snapshot.getCompensationState()))
-                    .addValue(snapshot.getStartedAt())
-                    .addValue(snapshot.getCompletedAt())
+                    .addValue(toJsonParameter(snapshot.getContextVariables()))
+                    .addValue(toJsonParameter(snapshot.getNodeExecutions()))
+                    .addValue(toJsonParameter(snapshot.getExecutionPath()))
+                    .addValue(toJsonParameter(snapshot.getSuspensionInfo()))
+                    .addValue(toJsonParameter(snapshot.getPendingSignals()))
+                    .addValue(toJsonParameter(snapshot.getCompensationState()))
+                    .addValue(timestamptz(snapshot.getStartedAt()))
+                    .addValue(timestamptz(snapshot.getCompletedAt()))
                     .addValue(snapshot.getEventSequence());
 
             return client.preparedQuery(UPDATE_SQL)
@@ -97,8 +104,38 @@ class PostgresWorkflowRunSnapshotWriter {
         }
     }
 
-    private String writeJson(Object value) throws JsonProcessingException {
-        return value == null ? null : objectMapper.writeValueAsString(value);
+    /**
+     * Converts a snapshot column value into a parameter the PostgreSQL client encodes as a
+     * JSON document for a {@code ::jsonb} placeholder.
+     *
+     * <p>A Java {@code String} bound to a {@code jsonb} parameter is stored as a JSON
+     * <em>string scalar</em> (the text, quoted), so {@code node_executions -> 'node-1'}
+     * and similar operators then find nothing. The value is therefore serialized with the
+     * injected mapper (keeping its module configuration), re-read as plain maps and lists,
+     * and bound as a {@link JsonObject} or {@link JsonArray}. A {@code null} value stays a
+     * SQL {@code NULL}.
+     */
+    @SuppressWarnings("unchecked")
+    private Object toJsonParameter(Object value) throws JsonProcessingException {
+        if (value == null) {
+            return null;
+        }
+        Object tree = objectMapper.readValue(objectMapper.writeValueAsString(value), Object.class);
+        if (tree instanceof Map<?, ?> map) {
+            return new JsonObject((Map<String, Object>) map);
+        }
+        if (tree instanceof List<?> list) {
+            return new JsonArray((List<Object>) list);
+        }
+        return tree;
+    }
+
+    /**
+     * The Vert.x PostgreSQL client binds a {@code timestamptz} parameter only as an
+     * {@link OffsetDateTime}; a plain {@link Instant} fails with "can not be coerced".
+     */
+    private static OffsetDateTime timestamptz(Instant value) {
+        return value == null ? null : OffsetDateTime.ofInstant(value, ZoneOffset.UTC);
     }
 
     enum SnapshotWriteResult {

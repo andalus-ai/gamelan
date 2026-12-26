@@ -1,6 +1,8 @@
 package tech.kayys.gamelan.repository;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -10,6 +12,10 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -19,6 +25,8 @@ import org.mockito.ArgumentCaptor;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import io.smallrye.mutiny.Uni;
+import io.vertx.core.json.JsonArray;
+import io.vertx.core.json.JsonObject;
 import io.vertx.mutiny.sqlclient.PreparedQuery;
 import io.vertx.mutiny.sqlclient.RowSet;
 import io.vertx.mutiny.sqlclient.SqlClient;
@@ -80,9 +88,58 @@ class PostgresWorkflowRunSnapshotWriterTest {
         assertEquals("tenant-1", tuple.getString(1));
         assertEquals(7L, tuple.getLong(2));
         assertEquals("RUNNING", tuple.getString(3));
-        assertTrue(tuple.getString(4).contains("\"account\":\"demo\""));
-        assertEquals("{}", tuple.getString(5));
+        assertEquals("demo", assertInstanceOf(JsonObject.class, tuple.getValue(4)).getString("account"));
+        assertEquals(new JsonObject(), tuple.getValue(5));
         assertEquals(0L, tuple.getLong(12));
+    }
+
+    @Test
+    void jsonColumnsAreBoundAsJsonDocumentsNotAsJsonStrings() {
+        WorkflowRunEntity snapshot = snapshot();
+        snapshot.setContextVariables(Map.of(
+                "account", "demo",
+                "nested", Map.of("count", 2, "tags", List.of("a", "b"))));
+
+        Tuple tuple = writeAndCaptureParameters(snapshot);
+
+        // A String bound to a jsonb parameter would be stored as a quoted JSON scalar and
+        // `node_executions -> 'node-1'` style lookups would then return NULL.
+        JsonObject context = assertInstanceOf(JsonObject.class, tuple.getValue(4));
+        assertEquals("demo", context.getString("account"));
+        JsonObject nested = context.getJsonObject("nested");
+        assertEquals(2, nested.getInteger("count"));
+        assertEquals(new JsonArray().add("a").add("b"), nested.getJsonArray("tags"));
+
+        assertEquals(new JsonObject(), assertInstanceOf(JsonObject.class, tuple.getValue(5)));
+        assertEquals(new JsonArray().add("start").add("node-1"),
+                assertInstanceOf(JsonArray.class, tuple.getValue(6)));
+        assertEquals(new JsonObject(), assertInstanceOf(JsonObject.class, tuple.getValue(8)));
+    }
+
+    @Test
+    void absentOptionalColumnsAreBoundAsNull() {
+        Tuple tuple = writeAndCaptureParameters(snapshot());
+
+        assertNull(tuple.getValue(7), "suspension_info");
+        assertNull(tuple.getValue(9), "compensation_state");
+        assertNull(tuple.getValue(10), "started_at");
+        assertNull(tuple.getValue(11), "completed_at");
+    }
+
+    @Test
+    void timestampsAreBoundAsOffsetDateTimeBecauseTheClientRejectsInstant() {
+        Instant started = Instant.parse("2026-12-26T01:02:03Z");
+        Instant completed = Instant.parse("2026-12-26T01:05:06Z");
+        WorkflowRunEntity snapshot = snapshot();
+        snapshot.setStartedAt(started);
+        snapshot.setCompletedAt(completed);
+
+        Tuple tuple = writeAndCaptureParameters(snapshot);
+
+        assertEquals(OffsetDateTime.ofInstant(started, ZoneOffset.UTC),
+                assertInstanceOf(OffsetDateTime.class, tuple.getValue(10)));
+        assertEquals(OffsetDateTime.ofInstant(completed, ZoneOffset.UTC),
+                assertInstanceOf(OffsetDateTime.class, tuple.getValue(11)));
     }
 
     @Test
@@ -101,6 +158,13 @@ class PostgresWorkflowRunSnapshotWriterTest {
         writer.update(client, snapshot(), 7).await().indefinitely();
 
         verify(client, times(1)).preparedQuery(anyString());
+    }
+
+    private Tuple writeAndCaptureParameters(WorkflowRunEntity snapshot) {
+        writer.update(client, snapshot, 7).await().indefinitely();
+        ArgumentCaptor<Tuple> parameters = ArgumentCaptor.forClass(Tuple.class);
+        verify(preparedQuery).execute(parameters.capture());
+        return parameters.getValue();
     }
 
     private WorkflowRunEntity snapshot() {
