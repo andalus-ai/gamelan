@@ -101,8 +101,9 @@ class RedisRetryManagerTest {
         when(sortedSet.zrangebyscore(eq(RETRY_ZSET), any(ScoreRange.class), any(ZRangeArgs.class)))
                 .thenReturn(Uni.createFrom().item(List.of(entry)));
         Uni<Response> claimed = Uni.createFrom().item(redisResponse(1L));
+        Uni<Response> acknowledged = Uni.createFrom().item(redisResponse(1L));
         when(redis.execute(eq("EVAL"), any(String[].class)))
-                .thenReturn(claimed, Uni.createFrom().item(redisResponse(1L)));
+                .thenReturn(claimed, acknowledged);
 
         manager.processRetryQueue();
         assertTrue(publisher.publishStarted.await(2, TimeUnit.SECONDS));
