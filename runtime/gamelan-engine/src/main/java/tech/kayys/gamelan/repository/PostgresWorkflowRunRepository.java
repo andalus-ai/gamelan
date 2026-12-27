@@ -502,12 +502,14 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
 
         @Override
         public Uni<Void> updateContextVariable(WorkflowRunId runId, String key, Object value) {
+                // $2 is cast through text: a String bound straight to a jsonb parameter is stored as a
+                // quoted JSON string scalar, which would nest the value as a string inside the document.
                 String sql = """
                                 UPDATE workflow_runs
                                 SET context_variables = jsonb_set(
                                     COALESCE(context_variables, '{}'::jsonb),
                                     ARRAY[$1],
-                                    $2::jsonb,
+                                    $2::text::jsonb,
                                     true
                                 ),
                                 last_updated_at = NOW()
@@ -532,7 +534,7 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
                                 SET node_executions = jsonb_set(
                                     COALESCE(node_executions, '{}'::jsonb),
                                     ARRAY[$1],
-                                    $2::jsonb,
+                                    $2::text::jsonb,
                                     true
                                 ),
                                 last_updated_at = NOW()
