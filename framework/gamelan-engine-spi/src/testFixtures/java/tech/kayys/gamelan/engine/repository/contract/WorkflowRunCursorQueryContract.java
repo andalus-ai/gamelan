@@ -41,11 +41,16 @@ public interface WorkflowRunCursorQueryContract {
     WorkflowRunRepository newWorkflowRunRepository(WorkflowDefinition definition);
 
     static WorkflowDefinition cursorQueryDefinition() {
+        return cursorQueryDefinition(CURSOR_QUERY_TENANT);
+    }
+
+    /** The same definition (identical id and shape) owned by {@code tenant}. */
+    static WorkflowDefinition cursorQueryDefinition(TenantId tenant) {
         NodeId nodeId = NodeId.of("cursor-contract-node");
         NodeDefinition node = new NodeDefinition(nodeId, "cursor contract node", NodeType.TASK, "local",
                 Map.of(), List.of(), List.of(), RetryPolicy.none(), Duration.ZERO, false);
         return new WorkflowDefinition(WorkflowDefinitionId.of("cursor-contract-definition"),
-                CURSOR_QUERY_TENANT, "cursor-contract-definition", "1.0.0", null, WorkflowMode.FLOW,
+                tenant, "cursor-contract-definition", "1.0.0", null, WorkflowMode.FLOW,
                 List.of(node), Map.of(), Map.of(), null, RetryPolicy.none(), CompensationPolicy.disabled());
     }
 
