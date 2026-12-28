@@ -3,8 +3,8 @@ package tech.kayys.gamelan.repository;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
@@ -62,6 +62,13 @@ class PostgresWorkflowRunCursorQueryIntegrationTest {
         definition = WorkflowRunCursorQueryContract.cursorQueryDefinition();
         when(definitionRepository.findByIdIncludingInactive(any(), any()))
                 .thenReturn(Uni.createFrom().item(definition));
+        // Each tenant owns its copy of the definition; a run is never materialised against another
+        // tenant's definition (WorkflowRunEntityMapper.toDomain rejects that), so the other tenant's
+        // run needs a definition of its own to be loadable at all.
+        when(definitionRepository.findByIdIncludingInactive(any(),
+                eq(WorkflowRunCursorQueryContract.CURSOR_QUERY_OTHER_TENANT)))
+                .thenReturn(Uni.createFrom().item(WorkflowRunCursorQueryContract
+                        .cursorQueryDefinition(WorkflowRunCursorQueryContract.CURSOR_QUERY_OTHER_TENANT)));
 
         PostgresReactiveTestSupport.awaitInContext(() -> pgPool.query("TRUNCATE TABLE workflow_runs").execute());
         insertRun("cursor-run-a", TENANT_ID, "RUNNING", SHARED_CREATED_AT);
@@ -113,7 +120,9 @@ class PostgresWorkflowRunCursorQueryIntegrationTest {
 
         assertEquals(List.of("cursor-run-c", "cursor-run-b", "cursor-run-a"),
                 tenantPage.runs().stream().map(run -> run.getId().value()).toList());
-        assertTrue(otherTenantPage.runs().isEmpty());
+        // the other tenant sees exactly its own run, never this tenant's
+        assertEquals(List.of("cursor-run-other-tenant"),
+                otherTenantPage.runs().stream().map(run -> run.getId().value()).toList());
     }
 
     private void insertRun(String runId, String tenantId, String status, Instant createdAt) {

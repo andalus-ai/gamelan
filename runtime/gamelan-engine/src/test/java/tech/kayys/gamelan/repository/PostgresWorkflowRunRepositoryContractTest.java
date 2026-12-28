@@ -60,7 +60,7 @@ class PostgresWorkflowRunRepositoryContractTest implements WorkflowRunRepository
         prepareWorkflowDefinition(definition);
         WorkflowRun run = WorkflowRun.create(
                 WorkflowRunRepositoryContract.CONTRACT_TENANT, definition, java.util.Map.of());
-        PostgresReactiveTestSupport.await(workflowRunRepository.persist(run));
+        PostgresReactiveTestSupport.awaitInContext(() -> workflowRunRepository.persist(run));
 
         long initialPersistenceRevision = run.getPersistenceRevision();
         run.start();
@@ -69,12 +69,12 @@ class PostgresWorkflowRunRepositoryContractTest implements WorkflowRunRepository
         run.markEventsAsCommitted();
         long committedEventSequence = run.getEventSequence();
 
-        PostgresReactiveTestSupport.await(workflowRunRepository.update(run));
+        PostgresReactiveTestSupport.awaitInContext(() -> workflowRunRepository.update(run));
 
         assertEquals(initialPersistenceRevision + 1, run.getPersistenceRevision());
         assertEquals(committedEventSequence, run.getEventSequence());
 
-        WorkflowRun restored = PostgresReactiveTestSupport.await(workflowRunRepository.findById(run.getId(),
+        WorkflowRun restored = PostgresReactiveTestSupport.awaitInContext(() -> workflowRunRepository.findById(run.getId(),
                 WorkflowRunRepositoryContract.CONTRACT_TENANT));
         assertEquals(committedEventSequence, restored.getEventSequence());
         assertEquals(initialPersistenceRevision + 1, restored.getPersistenceRevision());
@@ -125,6 +125,6 @@ class PostgresWorkflowRunRepositoryContractTest implements WorkflowRunRepository
 
     @Override
     public void prepareWorkflowDefinition(WorkflowDefinition definition) {
-        PostgresReactiveTestSupport.await(workflowDefinitionRepository.save(definition, definition.tenantId()));
+        PostgresReactiveTestSupport.awaitInContext(() -> workflowDefinitionRepository.save(definition, definition.tenantId()));
     }
 }

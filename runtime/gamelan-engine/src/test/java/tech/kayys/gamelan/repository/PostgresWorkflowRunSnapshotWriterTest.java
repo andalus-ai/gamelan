@@ -1,6 +1,7 @@
 package tech.kayys.gamelan.repository;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -12,6 +13,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -25,8 +27,6 @@ import org.mockito.ArgumentCaptor;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import io.smallrye.mutiny.Uni;
-import io.vertx.core.json.JsonArray;
-import io.vertx.core.json.JsonObject;
 import io.vertx.mutiny.sqlclient.PreparedQuery;
 import io.vertx.mutiny.sqlclient.RowSet;
 import io.vertx.mutiny.sqlclient.SqlClient;
@@ -77,8 +77,11 @@ class PostgresWorkflowRunSnapshotWriterTest {
         assertTrue(statement.contains("AND version = $3"));
         assertTrue(statement.contains("event_sequence = $13"));
         assertTrue(statement.contains("RETURNING version"));
-        assertTrue(statement.contains("context_variables = $5::jsonb"));
-        assertTrue(statement.contains("node_executions = $6::jsonb"));
+        assertTrue(statement.contains("context_variables = $5::text::jsonb"));
+        assertTrue(statement.contains("node_executions = $6::text::jsonb"));
+        // a String bound straight to a jsonb parameter is stored as a quoted JSON scalar
+        assertFalse(statement.replace("::text::jsonb", "").contains("::jsonb"),
+                "every jsonb placeholder must cast through text");
         assertTrue(!statement.contains("metadata ="));
         assertTrue(!statement.contains("labels ="));
         assertTrue(!statement.contains("parent_run_id ="));
@@ -88,13 +91,13 @@ class PostgresWorkflowRunSnapshotWriterTest {
         assertEquals("tenant-1", tuple.getString(1));
         assertEquals(7L, tuple.getLong(2));
         assertEquals("RUNNING", tuple.getString(3));
-        assertEquals("demo", assertInstanceOf(JsonObject.class, tuple.getValue(4)).getString("account"));
-        assertEquals(new JsonObject(), tuple.getValue(5));
+        assertTrue(tuple.getString(4).contains("\"account\":\"demo\""));
+        assertEquals("{}", tuple.getString(5));
         assertEquals(0L, tuple.getLong(12));
     }
 
     @Test
-    void jsonColumnsAreBoundAsJsonDocumentsNotAsJsonStrings() {
+    void jsonColumnsAreBoundAsJsonTextOfTheWholeValue() {
         WorkflowRunEntity snapshot = snapshot();
         snapshot.setContextVariables(Map.of(
                 "account", "demo",
@@ -102,26 +105,45 @@ class PostgresWorkflowRunSnapshotWriterTest {
 
         Tuple tuple = writeAndCaptureParameters(snapshot);
 
-        // A String bound to a jsonb parameter would be stored as a quoted JSON scalar and
-        // `node_executions -> 'node-1'` style lookups would then return NULL.
-        JsonObject context = assertInstanceOf(JsonObject.class, tuple.getValue(4));
-        assertEquals("demo", context.getString("account"));
-        JsonObject nested = context.getJsonObject("nested");
-        assertEquals(2, nested.getInteger("count"));
-        assertEquals(new JsonArray().add("a").add("b"), nested.getJsonArray("tags"));
+        // the bound text is the document itself, never a JSON string wrapping it
+        String context = tuple.getString(4);
+        assertTrue(context.startsWith("{") && context.endsWith("}"), context);
+        assertTrue(context.contains("\"account\":\"demo\""), context);
+        assertTrue(context.contains("\"tags\":[\"a\",\"b\"]"), context);
+        assertEquals("{}", tuple.getString(5));
+        assertEquals("[\"start\",\"node-1\"]", tuple.getString(6));
+        assertEquals("{}", tuple.getString(8));
+    }
 
-        assertEquals(new JsonObject(), assertInstanceOf(JsonObject.class, tuple.getValue(5)));
-        assertEquals(new JsonArray().add("start").add("node-1"),
-                assertInstanceOf(JsonArray.class, tuple.getValue(6)));
-        assertEquals(new JsonObject(), assertInstanceOf(JsonObject.class, tuple.getValue(8)));
+    @Test
+    void numbersKeepEveryDigitBecauseTheTextIsNotReparsedIntoDoubles() {
+        WorkflowRunEntity snapshot = snapshot();
+        snapshot.setContextVariables(Map.of("deadline", new BigDecimal("1797854400.123456789")));
+
+        String context = writeAndCaptureParameters(snapshot).getString(4);
+
+        assertTrue(context.contains("1797854400.123456789"), context);
+    }
+
+    @Test
+    void datesAndDurationsAreWrittenAsIso8601TextNotEpochNumbers() {
+        WorkflowRunEntity snapshot = snapshot();
+        snapshot.setContextVariables(Map.of(
+                "retryAt", Instant.parse("2026-12-21T12:00:00Z"),
+                "timeout", java.time.Duration.ofSeconds(30)));
+
+        String context = writeAndCaptureParameters(snapshot).getString(4);
+
+        assertTrue(context.contains("\"retryAt\":\"2026-12-21T12:00:00Z\""), context);
+        assertTrue(context.contains("\"timeout\":\"PT30S\""), context);
     }
 
     @Test
     void absentOptionalColumnsAreBoundAsNull() {
         Tuple tuple = writeAndCaptureParameters(snapshot());
 
-        assertNull(tuple.getValue(7), "suspension_info");
-        assertNull(tuple.getValue(9), "compensation_state");
+        assertNull(tuple.getString(7), "suspension_info");
+        assertNull(tuple.getString(9), "compensation_state");
         assertNull(tuple.getValue(10), "started_at");
         assertNull(tuple.getValue(11), "completed_at");
     }
