@@ -106,13 +106,11 @@ class PostgresRetryRecoveryIntegrationTest {
     void reconstructsFutureRetriesFromPostgresAfterWakeupAcknowledgementAcrossFreshRecoveryServices() {
         TenantId tenantA = TenantId.of("retry-tenant-a");
         TenantId tenantB = TenantId.of("retry-tenant-b");
-        WorkflowRunId runA = WorkflowRunId.of("retry-run-a");
-        WorkflowRunId runB = WorkflowRunId.of("retry-run-b");
         Instant retryAtA = Instant.now().plus(RETRY_DELAY);
         Instant retryAtB = retryAtA.plusSeconds(15);
 
-        persistRetryableRun(tenantA, runA, "retry-definition-a", retryAtA);
-        persistRetryableRun(tenantB, runB, "retry-definition-b", retryAtB);
+        WorkflowRunId runA = persistRetryableRun(tenantA, "retry-definition-a", retryAtA);
+        WorkflowRunId runB = persistRetryableRun(tenantB, "retry-definition-b", retryAtB);
 
         assertPersistedRetry(tenantA, runA, retryAtA);
         assertPersistedRetry(tenantB, runB, retryAtB);
@@ -162,10 +160,9 @@ class PostgresRetryRecoveryIntegrationTest {
     @Test
     void publishesWakeupForDueRetryFromPostgresAfterWakeupAcknowledgement() {
         TenantId tenant = TenantId.of("due-retry-tenant");
-        WorkflowRunId runId = WorkflowRunId.of("due-retry-run");
         Instant retryAt = Instant.now().minusSeconds(5);
 
-        persistRetryableRun(tenant, runId, "due-retry-definition", retryAt);
+        WorkflowRunId runId = persistRetryableRun(tenant, "due-retry-definition", retryAt);
         insertWakeup(runId, tenant);
         acknowledgeWakeups();
 
@@ -196,9 +193,12 @@ class PostgresRetryRecoveryIntegrationTest {
         assertPersistedRetry(tenant, runId, retryAt);
     }
 
-    private void persistRetryableRun(
+    /**
+     * Persists a run whose node is waiting to retry and returns the id the run was given.
+     * {@link WorkflowRun#create} generates the id, so callers must use the returned value.
+     */
+    private WorkflowRunId persistRetryableRun(
             TenantId tenantId,
-            WorkflowRunId runId,
             String definitionId,
             Instant retryAt) {
         NodeDefinition node = new NodeDefinition(
@@ -240,6 +240,7 @@ class PostgresRetryRecoveryIntegrationTest {
         run.getNodeExecution(NODE_ID).setRetryAt(retryAt);
         assertEquals(2, run.getNodeExecution(NODE_ID).getAttempt());
         PostgresReactiveTestSupport.awaitInContext(() -> workflowRunRepository.persist(run));
+        return run.getId();
     }
 
     private void assertPersistedRetry(TenantId tenantId, WorkflowRunId runId, Instant expectedRetryAt) {

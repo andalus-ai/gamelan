@@ -18,6 +18,7 @@ import jakarta.inject.Inject;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import io.micrometer.core.instrument.Metrics;
 import io.quarkus.test.InjectMock;
 import io.quarkus.test.common.QuarkusTestResource;
 import io.quarkus.test.junit.QuarkusTest;
@@ -29,6 +30,7 @@ import tech.kayys.gamelan.engine.node.NodeDefinition;
 import tech.kayys.gamelan.engine.node.NodeId;
 import tech.kayys.gamelan.engine.node.NodeType;
 import tech.kayys.gamelan.engine.repository.WorkflowDefinitionRepository;
+import tech.kayys.gamelan.engine.repository.WorkflowRunRepository;
 import tech.kayys.gamelan.engine.run.RetryPolicy;
 import tech.kayys.gamelan.engine.saga.CompensationPolicy;
 import tech.kayys.gamelan.engine.tenant.TenantId;
@@ -51,7 +53,13 @@ class PostgresWorkflowRetryRecoveryServiceIntegrationTest {
     private static final String NODE_ID = "retry-service-node";
 
     @Inject
-    WorkflowRecoveryService recoveryService;
+    WorkflowRunRepository workflowRunRepository;
+
+    // Built per test rather than injected: WorkflowRecoveryService is @ApplicationScoped, so an
+    // injected reference is a client proxy and writing its fields (enabled, retryManager) would
+    // never reach the real bean, which stays disabled in this profile. A private instance also
+    // keeps the scheduled sweep out of the test.
+    private WorkflowRecoveryService recoveryService;
 
     @Inject
     Pool pgPool;
@@ -127,9 +135,23 @@ class PostgresWorkflowRetryRecoveryServiceIntegrationTest {
 
         // Keep this test focused on the PostgreSQL snapshot -> recovery -> retry
         // scheduling path; event replay consistency has its own contract tests.
-        recoveryService.enabled = true;
-        recoveryService.replayConsistencyMode = "disabled";
-        recoveryService.retryManager = retryManager;
+        recoveryService = newRecoveryService();
+    }
+
+    private WorkflowRecoveryService newRecoveryService() {
+        WorkflowRecoveryService service = new WorkflowRecoveryService();
+        service.runRepository = workflowRunRepository;
+        service.retryManager = retryManager;
+        service.analyzer = new WorkflowRecoveryAnalyzer();
+        service.meterRegistry = Metrics.globalRegistry;
+        service.enabled = true;
+        service.pageSize = 10;
+        service.maxConcurrentRuns = 2;
+        service.maxScanRuns = 100;
+        service.timeoutGrace = Duration.ZERO;
+        service.replayConsistencyMode = "disabled";
+        service.distributedLeaseEnabled = false;
+        return service;
     }
 
     @Test
