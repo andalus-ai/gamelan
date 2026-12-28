@@ -13,6 +13,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
 
 import io.quarkus.hibernate.reactive.panache.Panache;
 import io.quarkus.hibernate.reactive.panache.PanacheRepositoryBase;
@@ -69,6 +70,27 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
 
         @Inject
         ObjectMapper objectMapper;
+
+        private volatile ObjectMapper isoObjectMapper;
+
+        /**
+         * A copy of the injected mapper that writes dates and durations as ISO-8601 text. The
+         * surgical {@code jsonb_set} updates store values inside an existing document, and a
+         * numeric epoch such as {@code 1798365877.691970023} comes back from the Vert.x JSON
+         * read path with only microsecond precision, while a string token keeps every digit.
+         * Readers accept both forms. Created on first use because the injected mapper is
+         * assigned after construction.
+         */
+        private ObjectMapper isoObjectMapper() {
+                ObjectMapper mapper = isoObjectMapper;
+                if (mapper == null) {
+                        mapper = objectMapper.copy()
+                                        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+                                        .disable(SerializationFeature.WRITE_DURATIONS_AS_TIMESTAMPS);
+                        isoObjectMapper = mapper;
+                }
+                return mapper;
+        }
 
         @Inject
         Pool pgPool;
@@ -517,7 +539,7 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
                                 """;
 
                 try {
-                        String jsonValue = objectMapper.writeValueAsString(value);
+                        String jsonValue = isoObjectMapper().writeValueAsString(value);
                         return pgPool.preparedQuery(sql)
                                         .execute(Tuple.of(key, jsonValue, runId.value()))
                                         .replaceWithVoid();
@@ -542,7 +564,7 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
                                 """;
 
                 try {
-                        String jsonValue = objectMapper.writeValueAsString(snapshot);
+                        String jsonValue = isoObjectMapper().writeValueAsString(snapshot);
                         return pgPool.preparedQuery(sql)
                                         .execute(Tuple.of(nodeId.value(), jsonValue, runId.value()))
                                         .replaceWithVoid();
