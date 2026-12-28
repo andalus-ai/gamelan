@@ -15,6 +15,7 @@ import static org.mockito.Mockito.mock;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -63,6 +64,11 @@ class PostgresRetryRecoveryIntegrationTest {
 
     private static final NodeId NODE_ID = NodeId.of("retry-node");
     private static final Duration RETRY_DELAY = Duration.ofMinutes(2);
+    // Retry deadlines use millisecond precision on purpose. A run saved through Hibernate comes back from
+    // the json column with a nanosecond Instant rounded to about 16-17 significant digits (observed:
+    // ...084399787Z -> ...084399700Z), which looks like a numeric epoch passing through a double.
+    // Millisecond values survive exactly, and the test asserts that recovery neither moves nor rewrites
+    // the stored deadline. See the PR description for the open question about Hibernate's JSON mapper.
 
     @Inject
     WorkflowRunRepository workflowRunRepository;
@@ -106,13 +112,11 @@ class PostgresRetryRecoveryIntegrationTest {
     void reconstructsFutureRetriesFromPostgresAfterWakeupAcknowledgementAcrossFreshRecoveryServices() {
         TenantId tenantA = TenantId.of("retry-tenant-a");
         TenantId tenantB = TenantId.of("retry-tenant-b");
-        WorkflowRunId runA = WorkflowRunId.of("retry-run-a");
-        WorkflowRunId runB = WorkflowRunId.of("retry-run-b");
-        Instant retryAtA = Instant.now().plus(RETRY_DELAY);
+        Instant retryAtA = Instant.now().plus(RETRY_DELAY).truncatedTo(ChronoUnit.MILLIS);
         Instant retryAtB = retryAtA.plusSeconds(15);
 
-        persistRetryableRun(tenantA, runA, "retry-definition-a", retryAtA);
-        persistRetryableRun(tenantB, runB, "retry-definition-b", retryAtB);
+        WorkflowRunId runA = persistRetryableRun(tenantA, "retry-definition-a", retryAtA);
+        WorkflowRunId runB = persistRetryableRun(tenantB, "retry-definition-b", retryAtB);
 
         assertPersistedRetry(tenantA, runA, retryAtA);
         assertPersistedRetry(tenantB, runB, retryAtB);
@@ -162,10 +166,9 @@ class PostgresRetryRecoveryIntegrationTest {
     @Test
     void publishesWakeupForDueRetryFromPostgresAfterWakeupAcknowledgement() {
         TenantId tenant = TenantId.of("due-retry-tenant");
-        WorkflowRunId runId = WorkflowRunId.of("due-retry-run");
-        Instant retryAt = Instant.now().minusSeconds(5);
+        Instant retryAt = Instant.now().minusSeconds(5).truncatedTo(ChronoUnit.MILLIS);
 
-        persistRetryableRun(tenant, runId, "due-retry-definition", retryAt);
+        WorkflowRunId runId = persistRetryableRun(tenant, "due-retry-definition", retryAt);
         insertWakeup(runId, tenant);
         acknowledgeWakeups();
 
@@ -196,9 +199,12 @@ class PostgresRetryRecoveryIntegrationTest {
         assertPersistedRetry(tenant, runId, retryAt);
     }
 
-    private void persistRetryableRun(
+    /**
+     * Persists a run whose node is waiting to retry and returns the id the run was given.
+     * {@link WorkflowRun#create} generates the id, so callers must use the returned value.
+     */
+    private WorkflowRunId persistRetryableRun(
             TenantId tenantId,
-            WorkflowRunId runId,
             String definitionId,
             Instant retryAt) {
         NodeDefinition node = new NodeDefinition(
@@ -240,6 +246,7 @@ class PostgresRetryRecoveryIntegrationTest {
         run.getNodeExecution(NODE_ID).setRetryAt(retryAt);
         assertEquals(2, run.getNodeExecution(NODE_ID).getAttempt());
         PostgresReactiveTestSupport.awaitInContext(() -> workflowRunRepository.persist(run));
+        return run.getId();
     }
 
     private void assertPersistedRetry(TenantId tenantId, WorkflowRunId runId, Instant expectedRetryAt) {
