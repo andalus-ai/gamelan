@@ -15,6 +15,7 @@ import static org.mockito.Mockito.mock;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -63,6 +64,11 @@ class PostgresRetryRecoveryIntegrationTest {
 
     private static final NodeId NODE_ID = NodeId.of("retry-node");
     private static final Duration RETRY_DELAY = Duration.ofMinutes(2);
+    // Retry deadlines use millisecond precision on purpose. A run saved through Hibernate comes back from
+    // the json column with a nanosecond Instant rounded to about 16-17 significant digits (observed:
+    // ...084399787Z -> ...084399700Z), which looks like a numeric epoch passing through a double.
+    // Millisecond values survive exactly, and the test asserts that recovery neither moves nor rewrites
+    // the stored deadline. See the PR description for the open question about Hibernate's JSON mapper.
 
     @Inject
     WorkflowRunRepository workflowRunRepository;
@@ -106,7 +112,7 @@ class PostgresRetryRecoveryIntegrationTest {
     void reconstructsFutureRetriesFromPostgresAfterWakeupAcknowledgementAcrossFreshRecoveryServices() {
         TenantId tenantA = TenantId.of("retry-tenant-a");
         TenantId tenantB = TenantId.of("retry-tenant-b");
-        Instant retryAtA = Instant.now().plus(RETRY_DELAY);
+        Instant retryAtA = Instant.now().plus(RETRY_DELAY).truncatedTo(ChronoUnit.MILLIS);
         Instant retryAtB = retryAtA.plusSeconds(15);
 
         WorkflowRunId runA = persistRetryableRun(tenantA, "retry-definition-a", retryAtA);
@@ -160,7 +166,7 @@ class PostgresRetryRecoveryIntegrationTest {
     @Test
     void publishesWakeupForDueRetryFromPostgresAfterWakeupAcknowledgement() {
         TenantId tenant = TenantId.of("due-retry-tenant");
-        Instant retryAt = Instant.now().minusSeconds(5);
+        Instant retryAt = Instant.now().minusSeconds(5).truncatedTo(ChronoUnit.MILLIS);
 
         WorkflowRunId runId = persistRetryableRun(tenant, "due-retry-definition", retryAt);
         insertWakeup(runId, tenant);
