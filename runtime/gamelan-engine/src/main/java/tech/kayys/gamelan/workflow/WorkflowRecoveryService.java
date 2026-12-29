@@ -98,6 +98,13 @@ public class WorkflowRecoveryService {
     @ConfigProperty(name = "gamelan.recovery.page-size", defaultValue = "100")
     int pageSize;
 
+    /**
+     * Number of runs recovered between two recovery-lease renewals. Runs inside
+     * one chunk are recovered one after another, never in parallel: every run
+     * recovery opens its own locked transaction, and concurrent ones started
+     * from the same Vert.x context share a single Hibernate Reactive session,
+     * which corrupts the session state and makes recoveries fail.
+     */
     @ConfigProperty(name = "gamelan.recovery.max-concurrent-runs", defaultValue = "4")
     int maxConcurrentRuns;
 
@@ -346,17 +353,15 @@ public class WorkflowRecoveryService {
         if (runs == null || runs.isEmpty()) {
             return Uni.createFrom().item(RecoverySweepResult.empty());
         }
-        return Uni.combine().all().unis(
-                runs.stream()
-                        .map(this::recoverRunSafely)
-                        .toList())
-                .with(results -> {
-                    List<RecoveryRunResult> runResults = new ArrayList<>(results.size());
-                    for (Object result : results) {
-                        runResults.add((RecoveryRunResult) result);
-                    }
-                    return RecoverySweepResult.fromRunResults(runResults);
-                });
+        // Sequential on purpose: see the maxConcurrentRuns field documentation.
+        Uni<List<RecoveryRunResult>> recovered = Uni.createFrom().item(new ArrayList<>(runs.size()));
+        for (WorkflowRun run : runs) {
+            recovered = recovered.chain(results -> recoverRunSafely(run).map(result -> {
+                results.add(result);
+                return results;
+            }));
+        }
+        return recovered.map(RecoverySweepResult::fromRunResults);
     }
 
     private Uni<RecoveryRunResult> recoverRunSafely(WorkflowRun run) {
