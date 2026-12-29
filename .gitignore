@@ -140,3 +140,9 @@ apidocs/
 **/gamelan-config/
 **/gamelan-cache/
 **/certs/
+
+# Signing keys must never be committed or packaged into a jar.
+*private*.pem
+*private*.key
+*.p12
+*.jks
