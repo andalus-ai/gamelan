@@ -437,6 +437,8 @@ public class NotificationPlugin implements EngineExtension {
    gamelan.recovery.timeout-grace=30s
    ```
 
+   `gamelan.recovery.max-concurrent-runs` is the number of runs recovered between two recovery-lease renewals. Runs inside a chunk are recovered one after another, not in parallel, because parallel per-run transactions started from one Vert.x context share a single Hibernate Reactive session.
+
 5. **Keep Planner Outputs Immutable And Normalized**: `ExecutionPlan` defensively snapshots ready nodes and outputs. The default planner also de-duplicates scheduler output, ignores nodes that were not computed as ready, and appends omitted ready nodes so DAG scheduler extensions cannot accidentally stall ready work.
 
 6. **Coalesce And Batch Run Drive Events**: Treat run update events as level-triggered signals, not a one-event-one-drive contract. Only one drive cycle should be active per run; duplicate events should collapse into a single follow-up cycle, planner ready nodes should be de-duplicated and validated against the workflow definition before dispatch, large fan-outs should be capped with `gamelan.orchestrator.max-ready-nodes-per-cycle`, and in-flight dispatches should be bounded with `gamelan.orchestrator.max-concurrent-dispatches` to reduce redundant planning, locking, and dispatch bursts. The default fail-fast executor policy reserves a node before executor selection so stale planner output skips registry and token work; `gamelan.orchestrator.no-executor-policy=wait` resolves first so ready nodes remain pending while executors are unavailable.

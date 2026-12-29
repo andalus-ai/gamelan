@@ -438,12 +438,12 @@ class WorkflowRecoveryServiceTest {
     }
 
     @Test
-    void recoverActiveRuns_limitsConcurrentRunRecovery() throws Exception {
+    void recoverActiveRuns_recoversRunsOneAtATime() throws Exception {
         WorkflowRun first = dueRetryRun();
         WorkflowRun second = dueRetryRun();
         WorkflowRun third = dueRetryRun();
         RecordingWorkflowRunRepository repository = new RecordingWorkflowRunRepository(List.of(first, second, third));
-        CountDownLatch lockEntered = new CountDownLatch(2);
+        CountDownLatch lockEntered = new CountDownLatch(1);
         CompletableFuture<Void> lockGate = new CompletableFuture<>();
         repository.blockLocks(lockEntered, lockGate);
 
@@ -455,8 +455,9 @@ class WorkflowRecoveryServiceTest {
                 .toCompletableFuture();
 
         assertTrue(lockEntered.await(2, TimeUnit.SECONDS));
-        assertEquals(2, repository.activeLocks.get());
-        assertEquals(2, repository.maxActiveLocks.get());
+        // The second run of the chunk must not start while the first still holds its lock.
+        assertEquals(1, repository.activeLocks.get());
+        assertEquals(1, repository.lockCount.get());
         assertFalse(sweep.isDone());
 
         lockGate.complete(null);
@@ -465,7 +466,8 @@ class WorkflowRecoveryServiceTest {
         assertEquals(3, result.scannedRuns());
         assertEquals(3, result.dueRetries());
         assertEquals(0, result.failedRuns());
-        assertEquals(2, repository.maxActiveLocks.get());
+        assertEquals(3, repository.lockCount.get());
+        assertEquals(1, repository.maxActiveLocks.get());
     }
 
     @Test
