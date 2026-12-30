@@ -164,3 +164,8 @@ The cross-project capability inventory and consolidation register is maintained 
 
 - Apply `@AuthenticatedRequestContext` to each authenticated gRPC RPC method, never to the service class. Quarkus-generated `bindService()` setup is not an authenticated request and must not invoke request-scoped `SecurityIdentity` access.
 - The annotation target must include `TYPE` because the CDI interceptor class itself carries the interceptor binding; application services must apply it to RPC methods only, never to the service class. Quarkus-generated `bindService()` setup is not an authenticated request and must not invoke request-scoped `SecurityIdentity` access. Preserve request-context propagation and independent executor-role/ownership checks.
+## Optional runtime owner identities
+
+- Configuration values that intentionally fall back to a generated per-process owner ID must be injected as `Optional<String>` without an empty-string `defaultValue`; do not inject them as required `String` fields with `defaultValue = ""`.
+- Normalize absent, empty, or whitespace-only values before use, then retain the existing generated per-process fallback. Never replace a unique per-process fallback with a fixed shared default: replicas must not accidentally claim the same lease identity.
+- Cover both configured and absent/blank values in unit tests, and verify Quarkus startup with the relevant runtime profiles. A test-only property value does not establish production configuration safety.

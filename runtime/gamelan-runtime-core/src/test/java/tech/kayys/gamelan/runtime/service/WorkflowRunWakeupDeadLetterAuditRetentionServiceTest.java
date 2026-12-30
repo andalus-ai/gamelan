@@ -120,7 +120,7 @@ class WorkflowRunWakeupDeadLetterAuditRetentionServiceTest {
                 "owner-a");
         WorkflowRunWakeupDeadLetterAuditRetentionService service = service(sink);
         service.leaseRepository = leaseRepository;
-        service.leaseOwnerId = "owner-a";
+        service.leaseOwnerId = Optional.of("owner-a");
         service.enabled = true;
         service.olderThan = Optional.of(Duration.ofDays(1));
 
@@ -335,7 +335,7 @@ class WorkflowRunWakeupDeadLetterAuditRetentionServiceTest {
         service.runId = Optional.empty();
         service.tenantId = Optional.empty();
         service.dryRunFilter = Optional.empty();
-        service.leaseOwnerId = "";
+        service.leaseOwnerId = Optional.of("");
         service.leaseTtl = Duration.ofMinutes(5);
         return service;
     }
