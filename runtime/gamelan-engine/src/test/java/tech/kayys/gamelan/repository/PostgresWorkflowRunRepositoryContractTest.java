@@ -100,7 +100,7 @@ class PostgresWorkflowRunRepositoryContractTest implements WorkflowRunRepository
         assertNull(
                 await(() -> workflowRunRepository.findById(runA.getId(), tenantB)),
                 "a tenant-B lookup must not return tenant-A's run");
-        org.junit.jupiter.api.Assertions.assertNull(
+        assertNull(
                 await(() -> workflowRunRepository.snapshot(runA.getId(), tenantB)),
                 "a tenant-B snapshot lookup must not return tenant-A's snapshot");
 
