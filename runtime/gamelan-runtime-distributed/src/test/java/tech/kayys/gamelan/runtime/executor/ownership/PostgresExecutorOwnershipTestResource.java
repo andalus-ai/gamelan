@@ -23,7 +23,6 @@ public class PostgresExecutorOwnershipTestResource implements QuarkusTestResourc
         postgres.start();
         createSchema();
         return Map.of(
-                "quarkus.datasource.db-kind", "postgresql",
                 "quarkus.datasource.username", postgres.getUsername(),
                 "quarkus.datasource.password", postgres.getPassword(),
                 "quarkus.datasource.reactive.url", "postgresql://" + postgres.getHost() + ":"

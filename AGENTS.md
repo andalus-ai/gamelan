@@ -158,3 +158,18 @@ The cross-project capability inventory and consolidation register is maintained 
 - Redis retry durability tests must distinguish manager-instance replacement from Redis-server restart. For the latter, run Redis with AOF enabled and force a server-process restart while preserving its data directory; assert both retry and processing sorted-set members/scores survive before testing expired-claim recovery. A test that only replaces `RedisRetryManager` while Redis remains alive is not server-restart persistence evidence.
 - Keep the Redis retry contract explicit: delivery is at-least-once across the publish/ack crash window. Never describe the queue as exactly-once; consumers must tolerate duplicate retry notifications.
 - When adding integration-test fixtures, compile the complete Maven test source set. Quarkus 4's `@InjectMock` import is `io.quarkus.test.InjectMock`; add direct test-scope dependencies for test-only utility classes rather than relying on incidental transitive dependencies.
+
+
+## Quarkus integration-test configuration
+
+- Put Quarkus build-time properties and `@IfBuildProperty` selector values in `QuarkusTestProfile.getConfigOverrides()`. A `QuarkusTestResourceLifecycleManager.start()` override arrives too late to change augmentation-time configuration.
+- Keep test-resource overrides for runtime values such as Testcontainers JDBC/reactive URLs, credentials, and pool sizing. Do not rely on a runtime test resource to activate CDI alternatives or disable build-time Dev Services/Flyway features.
+## gRPC request identity interceptor scope
+
+- Apply `@AuthenticatedRequestContext` to each authenticated gRPC RPC method, never to the service class. Quarkus-generated `bindService()` setup is not an authenticated request and must not invoke request-scoped `SecurityIdentity` access.
+- The annotation target must include `TYPE` because the CDI interceptor class itself carries the interceptor binding; application services must apply it to RPC methods only, never to the service class. Quarkus-generated `bindService()` setup is not an authenticated request and must not invoke request-scoped `SecurityIdentity` access. Preserve request-context propagation and independent executor-role/ownership checks.
+## Optional runtime owner identities
+
+- Configuration values that intentionally fall back to a generated per-process owner ID must be injected as `Optional<String>` without an empty-string `defaultValue`; do not inject them as required `String` fields with `defaultValue = ""`.
+- Normalize absent, empty, or whitespace-only values before use, then retain the existing generated per-process fallback. Never replace a unique per-process fallback with a fixed shared default: replicas must not accidentally claim the same lease identity.
+- Cover both configured and absent/blank values in unit tests, and verify Quarkus startup with the relevant runtime profiles. A test-only property value does not establish production configuration safety.
