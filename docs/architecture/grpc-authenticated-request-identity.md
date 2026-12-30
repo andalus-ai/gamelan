@@ -1,9 +1,14 @@
 # gRPC authenticated request identity
 
 Gamelan's gRPC ingress accepts standard `Authorization: Bearer <token>`
-metadata through `GrpcBearerTokenSecurityMechanism`. Quarkus SmallRye JWT is
-responsible for verifying the token before an `@Authenticated` service method
-runs.
+metadata through `GrpcBearerTokenSecurityMechanism`. The mechanism creates a
+`GrpcBearerTokenAuthenticationRequest`, handled by
+`GrpcBearerTokenIdentityProvider`. That provider uses SmallRye JWT's
+`JWTParser` to verify the signature and configured MP-JWT claims, then maps
+the verified principal and `groups` claim into a Quarkus `SecurityIdentity`.
+This is a dedicated gRPC authentication path; the HTTP
+`quarkus-smallrye-jwt` mechanism does not authenticate requests on the separate
+gRPC server.
 
 The `@AuthenticatedRequestContext` CDI interceptor runs at the authenticated
 service boundary and copies only claims from the verified `JsonWebToken`
@@ -38,7 +43,7 @@ not deploy the bundled development key or omit issuer validation in production.
 
 ## Trust boundary and remaining work
 
-This bridge trusts only a JWT that has already passed Quarkus JWT verification.
+This bridge trusts only a JWT that has already passed SmallRye JWT parser verification using the configured MP-JWT public key and issuer.
 It does not treat arbitrary metadata, request payloads, or unsigned identity
 headers as authentication. Internal service-principal/mTLS authentication is
 not implemented by this bridge; it requires a separate, explicitly configured
