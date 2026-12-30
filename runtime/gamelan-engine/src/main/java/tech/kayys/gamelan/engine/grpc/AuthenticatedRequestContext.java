@@ -1,6 +1,7 @@
 package tech.kayys.gamelan.engine.grpc;
 
 import static java.lang.annotation.ElementType.METHOD;
+import static java.lang.annotation.ElementType.TYPE;
 import static java.lang.annotation.RetentionPolicy.RUNTIME;
 
 import java.lang.annotation.Retention;
@@ -14,6 +15,6 @@ import jakarta.interceptor.InterceptorBinding;
  */
 @InterceptorBinding
 @Retention(RUNTIME)
-@Target(METHOD)
+@Target({ TYPE, METHOD })
 public @interface AuthenticatedRequestContext {
 }
