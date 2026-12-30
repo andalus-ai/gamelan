@@ -12,6 +12,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -629,8 +630,8 @@ class WorkflowRecoveryServiceTest {
         RecordingRecoveryLeaseRepository leaseRepository = new RecordingRecoveryLeaseRepository(true);
         WorkflowRecoveryService service = service(new RecordingWorkflowRunRepository(run), new RecordingRetryManager());
         service.distributedLeaseEnabled = true;
-        service.distributedLeaseOwnerId = " configured-owner ";
-        service.engineId = "engine-a";
+        service.distributedLeaseOwnerId = Optional.of(" configured-owner ");
+        service.engineId = Optional.of("engine-a");
         service.recoveryLeaseRepository = leaseRepository;
 
         service.recoverActiveRuns().await().indefinitely();
@@ -644,7 +645,7 @@ class WorkflowRecoveryServiceTest {
         RecordingRecoveryLeaseRepository leaseRepository = new RecordingRecoveryLeaseRepository(true);
         WorkflowRecoveryService service = service(new RecordingWorkflowRunRepository(run), new RecordingRetryManager());
         service.distributedLeaseEnabled = true;
-        service.distributedLeaseOwnerId = " ";
+        service.distributedLeaseOwnerId = Optional.of(" ");
         service.engineId = "engine-a";
         service.recoveryLeaseRepository = leaseRepository;
 
