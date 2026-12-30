@@ -54,8 +54,15 @@ public class WorkflowRunResource {
     @Inject
     GamelanConfig config;
 
-    private TenantId tenant() {
-        return requestContext.getTenantId().orElseGet(config::getDefaultTenant);
+    TenantId tenant() {
+        try {
+            return config.resolveTenant(requestContext, null);
+        } catch (SecurityException exception) {
+            // Keep the REST boundary's failure semantics explicit. In multi-tenant
+            // mode, an absent authenticated tenant must never fall back to the
+            // configured system/default tenant.
+            throw new jakarta.ws.rs.ForbiddenException(exception.getMessage());
+        }
     }
 
     @POST
