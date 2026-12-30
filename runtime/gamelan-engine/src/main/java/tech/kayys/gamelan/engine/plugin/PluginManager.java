@@ -214,11 +214,20 @@ public class PluginManager implements PluginHost {
      * Unload a plugin
      */
     public Uni<Void> unloadPlugin(String pluginId) {
+        return unloadPlugin(pluginId, null);
+    }
+
+    private Uni<Void> unloadPlugin(String pluginId, GamelanPlugin expectedPlugin) {
         return Uni.createFrom().item(() -> {
             ReentrantLock lock = lifecycleLock(pluginId);
             lock.lock();
             try {
                 Optional<PluginRegistry.LoadedPlugin> loaded = registry.getPlugin(pluginId);
+                if (expectedPlugin != null
+                        && (loaded.isEmpty() || loaded.get().getPlugin() != expectedPlugin)) {
+                    return (Void) null;
+                }
+
                 if (loaded.isPresent()) {
                     try {
                         loaded.get().getPlugin().stop();
@@ -351,10 +360,7 @@ public class PluginManager implements PluginHost {
     }
 
     private Uni<Void> cleanupDiscoveredPlugin(String pluginId, GamelanPlugin expectedPlugin) {
-        boolean isExpectedPluginRegistered = registry.getPlugin(pluginId)
-                .map(loaded -> loaded.getPlugin() == expectedPlugin)
-                .orElse(false);
-        return isExpectedPluginRegistered ? unloadPlugin(pluginId) : Uni.createFrom().voidItem();
+        return unloadPlugin(pluginId, expectedPlugin);
     }
 
     private List<Supplier<GamelanPlugin>> discoverClasspathPluginFactories() {
