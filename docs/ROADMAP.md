@@ -595,4 +595,4 @@ this PR's CI completes.
 
 ## gRPC request identity interceptor scope (2026-12-30)
 
-**[implementation PR pending CI]** `@AuthenticatedRequestContext` is now restricted to RPC methods and applied individually to the engine and distributed executor service methods. Applying it at service-class scope also intercepted Quarkus-generated `bindService()` setup, which runs before an authenticated request context exists and caused request-scoped `SecurityIdentity` access during gRPC service registration. This correction must pass both runtime startup and authenticated/anonymous RPC tests before it is treated as verified.
+**[implementation PR pending CI]** `@AuthenticatedRequestContext` is applied to individual authenticated RPC methods, not service classes. Its Java annotation target retains `TYPE` because the CDI interceptor class itself carries the interceptor binding; service implementations must not use the binding at class scope. Class-level use intercepted Quarkus-generated `bindService()` setup before an authenticated request context existed. This correction must pass runtime startup and authenticated/anonymous RPC tests before it is treated as verified.
