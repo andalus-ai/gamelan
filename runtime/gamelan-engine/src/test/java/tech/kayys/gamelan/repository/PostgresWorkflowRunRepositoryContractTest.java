@@ -90,8 +90,12 @@ class PostgresWorkflowRunRepositoryContractTest implements WorkflowRunRepository
     void tenantBoundReadsLocksAndQueriesDoNotExposeAnotherTenantsRun() {
         TenantId tenantA = TenantId.of("tenant-a");
         TenantId tenantB = TenantId.of("tenant-b");
-        WorkflowRun runA = WorkflowRun.create(tenantA, tenantDefinition(tenantA, "tenant-a-definition"), Map.of());
-        WorkflowRun runB = WorkflowRun.create(tenantB, tenantDefinition(tenantB, "tenant-b-definition"), Map.of());
+        WorkflowDefinition definitionA = tenantDefinition(tenantA, "tenant-a-definition");
+        WorkflowDefinition definitionB = tenantDefinition(tenantB, "tenant-b-definition");
+        prepareWorkflowDefinition(definitionA);
+        prepareWorkflowDefinition(definitionB);
+        WorkflowRun runA = WorkflowRun.create(tenantA, definitionA, Map.of());
+        WorkflowRun runB = WorkflowRun.create(tenantB, definitionB, Map.of());
 
         await(() -> workflowRunRepository.persist(runA));
         await(() -> workflowRunRepository.persist(runB));
