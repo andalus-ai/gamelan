@@ -91,8 +91,8 @@ start_engine() {
       QUARKUS_GRPC_SERVER_PORT="$ENGINE_PORT" \
       GAMELAN_GRPC_TASK_STREAM_DEFAULT_ENABLED=true \
       QUARKUS_SECURITY_AUTH_ENABLED=true \
-      MP_JWT_VERIFY_PUBLICKEY_LOCATION="$WORK/jwt-public.pem" \
-      MP_JWT_VERIFY_ISSUER="gamelan-remote-e2e" \
+      GAMELAN_JWT_PUBLIC_KEY_LOCATION="$WORK/jwt-public.pem" \
+      GAMELAN_JWT_ISSUER="gamelan-remote-e2e" \
       java -Dquarkus.http.host=127.0.0.1 \
         -Dquarkus.http.port="$ENGINE_PORT" \
         -jar "$ENGINE_APP/quarkus-run.jar"
