@@ -591,3 +591,8 @@ test-scope Micrometer core for `SimpleMeterRegistry`). The current mainline
 contains the corrected Quarkus 4 import; this branch adds the direct Micrometer
 test dependency. The full build and integration test remain unverified until
 this PR's CI completes.
+
+
+## PostgreSQL ownership integration test configuration (2026-12-30)
+
+**[implementation PR pending CI]** Moved PostgreSQL datasource kind, Dev Services disablement, Flyway disablement, and the `gamelan.executor-ownership.store=postgres` CDI alternative selector into `PostgresExecutorOwnershipRepositoryTestProfile`. The Testcontainers resource now supplies only runtime datasource coordinates/credentials and runtime test settings. Quarkus test-resource overrides are applied too late to change build-time augmentation or `@IfBuildProperty` selection.
