@@ -58,6 +58,7 @@ public class WorkflowServiceImpl implements WorkflowService {
         // ==================== CREATE RUN ====================
 
         @Authenticated
+        @AuthenticatedRequestContext
 
         @Override
         public Uni<RunResponse> createRun(CreateRunRequest request) {
@@ -82,6 +83,7 @@ public class WorkflowServiceImpl implements WorkflowService {
         // ==================== GET RUN ====================
 
         @Authenticated
+        @AuthenticatedRequestContext
 
         @Override
         public Uni<RunResponse> getRun(GetRunRequest request) {
@@ -98,6 +100,7 @@ public class WorkflowServiceImpl implements WorkflowService {
         // ==================== START RUN ====================
 
         @Authenticated
+        @AuthenticatedRequestContext
 
         @Override
         public Uni<RunResponse> startRun(StartRunRequest request) {
@@ -114,6 +117,7 @@ public class WorkflowServiceImpl implements WorkflowService {
         // ==================== SUSPEND RUN ====================
 
         @Authenticated
+        @AuthenticatedRequestContext
 
         @Override
         public Uni<RunResponse> suspendRun(SuspendRunRequest request) {
@@ -132,6 +136,7 @@ public class WorkflowServiceImpl implements WorkflowService {
         // ==================== RESUME RUN ====================
 
         @Authenticated
+        @AuthenticatedRequestContext
 
         @Override
         public Uni<RunResponse> resumeRun(ResumeRunRequest request) {
@@ -150,6 +155,7 @@ public class WorkflowServiceImpl implements WorkflowService {
         // ==================== CANCEL RUN ====================
 
         @Authenticated
+        @AuthenticatedRequestContext
 
         @Override
         public Uni<Empty> cancelRun(CancelRunRequest request) {
@@ -166,6 +172,7 @@ public class WorkflowServiceImpl implements WorkflowService {
         // ==================== SIGNAL RUN ====================
 
         @Authenticated
+        @AuthenticatedRequestContext
 
         @Override
         public Uni<Empty> signalRun(SignalRequest request) {
@@ -192,6 +199,7 @@ public class WorkflowServiceImpl implements WorkflowService {
         // ==================== GET EXECUTION HISTORY ====================
 
         @Authenticated
+        @AuthenticatedRequestContext
 
         @Override
         public Uni<ExecutionHistoryResponse> getExecutionHistory(GetExecutionHistoryRequest request) {
@@ -208,6 +216,7 @@ public class WorkflowServiceImpl implements WorkflowService {
         // ==================== QUERY RUNS ====================
 
         @Authenticated
+        @AuthenticatedRequestContext
 
         @Override
         public Uni<QueryRunsResponse> queryRuns(QueryRunsRequest request) {
@@ -244,6 +253,7 @@ public class WorkflowServiceImpl implements WorkflowService {
         // ==================== CURSOR QUERY RUNS ====================
 
         @Authenticated
+        @AuthenticatedRequestContext
 
         @Override
         public Uni<QueryRunsCursorResponse> queryRunsCursor(QueryRunsCursorRequest request) {
@@ -293,6 +303,7 @@ public class WorkflowServiceImpl implements WorkflowService {
         // ==================== GET ACTIVE RUNS COUNT ====================
 
         @Authenticated
+        @AuthenticatedRequestContext
 
         @Override
         public Uni<CountResponse> getActiveRunsCount(GetActiveRunsCountRequest request) {
@@ -309,6 +320,7 @@ public class WorkflowServiceImpl implements WorkflowService {
         // ====================
 
         @Authenticated
+        @AuthenticatedRequestContext
 
         @Override
         public Multi<RunStatusUpdate> streamRunStatus(StreamRunStatusRequest request) {
