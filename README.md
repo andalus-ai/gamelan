@@ -152,6 +152,7 @@ See [executor workload identity security contract](docs/security/release-scoped-
 - [Canonical DAG topology reuse](docs/architecture/canonical-dag-topology-reuse.md)
 - [Dependency boundary status](docs/architecture/dependency-boundaries.md)
 - [Current implementation conformance](docs/architecture/current-implementation-conformance.md)
+- [Workflow-run cursor consistency contract](docs/architecture/workflow-run-cursor-consistency-contract.md)
 - [Framework decoupling audit](docs/architecture/framework-decoupling-audit.md)
 - [Build profiles](docs/BUILD_PROFILES.md)
 - [Deployment guide](docs/DEPLOYMENT_GUIDE.md)

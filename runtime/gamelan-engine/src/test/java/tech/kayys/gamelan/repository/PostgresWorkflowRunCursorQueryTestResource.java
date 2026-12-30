@@ -31,7 +31,10 @@ public class PostgresWorkflowRunCursorQueryTestResource implements QuarkusTestRe
                 "quarkus.datasource.jdbc.url", postgres.getJdbcUrl(),
                 "quarkus.datasource.devservices.enabled", "false",
                 "quarkus.datasource.reactive.max-size", "4",
-                "gamelan.workflow.persistence.store", "postgres");
+                "gamelan.workflow.persistence.store", "postgres",
+                // PostgresWorkflowRunRepository is an @Alternative; the property condition
+                // activates the bean, but Arc still requires the alternative to be selected.
+                "quarkus.arc.selected-alternatives", PostgresWorkflowRunRepository.class.getName());
     }
 
     private void createSchema() {

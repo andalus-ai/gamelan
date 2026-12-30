@@ -90,6 +90,7 @@ start_engine() {
       QUARKUS_GRPC_SERVER_HOST=127.0.0.1 \
       QUARKUS_GRPC_SERVER_PORT="$ENGINE_PORT" \
       GAMELAN_GRPC_TASK_STREAM_DEFAULT_ENABLED=true \
+      QUARKUS_SECURITY_AUTH_ENABLED=true \
       MP_JWT_VERIFY_PUBLICKEY_LOCATION="$WORK/jwt-public.pem" \
       MP_JWT_VERIFY_ISSUER="gamelan-remote-e2e" \
       java -Dquarkus.http.host=127.0.0.1 \
@@ -101,6 +102,8 @@ start_engine() {
 }
 
 start_worker() {
+  local worker_jwt
+  worker_jwt="$(cat "$WORK/worker.jwt")"
   (
     cd "$WORK"
     exec env \
@@ -108,9 +111,9 @@ start_worker() {
       GAMELAN_ENGINE_GRPC_PORT="$ENGINE_PORT" \
       GAMELAN_EXECUTOR_RUNTIME_ID="remote-e2e-worker" \
       GAMELAN_EXECUTOR_TYPES="remote-stream-e2e" \
-      SECURITY_JWT_ENABLED="true" \
-      SECURITY_JWT_TOKEN="$(cat "$WORK/worker.jwt")" \
       java -Dquarkus.profile=remote-e2e \
+        -Dsecurity.jwt.enabled=true \
+        -Dsecurity.jwt.token="$worker_jwt" \
         -Dquarkus.http.host=127.0.0.1 \
         -Dquarkus.http.port="$WORKER_PORT" \
         -jar "$WORKER_APP/quarkus-run.jar"
@@ -238,6 +241,9 @@ start_engine
 
 echo "== 2. Start the independent remote gRPC worker"
 start_worker
+if ! grep -q "Configuring JWT interceptor for gRPC channel" "$WORK/worker.log"; then
+  fail "remote worker started without applying its JWT credentials"
+fi
 wait_for_executor_registration || fail "remote gRPC worker did not register"
 
 echo "== 3. Start the independent workflow client"

@@ -16,8 +16,11 @@ public class PostgresExecutorOwnershipRepositoryTestProfile implements QuarkusTe
     @Override
     public Map<String, String> getConfigOverrides() {
         return Map.of(
+                "quarkus.datasource.db-kind", "postgresql",
+                "quarkus.datasource.devservices.enabled", "false",
                 "quarkus.flyway.enabled", "false",
                 "quarkus.datasource.devservices.enabled", "false",
+                "gamelan.executor-ownership.store", "postgres",
                 "gamelan.engine.id", "gamelan-ownership-test-engine",
                 "gamelan.recovery.distributed-lease.owner-id", "gamelan-ownership-test-recovery",
                 "gamelan.workflow.wakeup.dead-letter-audit.retention.lease.owner-id",
