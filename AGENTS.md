@@ -163,4 +163,4 @@ The cross-project capability inventory and consolidation register is maintained 
 ## gRPC request identity interceptor scope
 
 - Apply `@AuthenticatedRequestContext` to each authenticated gRPC RPC method, never to the service class. Quarkus-generated `bindService()` setup is not an authenticated request and must not invoke request-scoped `SecurityIdentity` access.
-- Keep the binding method-only so a future class-level annotation cannot accidentally intercept generated service lifecycle methods. Preserve both request-context propagation and independent executor-role/ownership checks on every RPC entry point.
+- The annotation target must include `TYPE` because the CDI interceptor class itself carries the interceptor binding; application services must apply it to RPC methods only, never to the service class. Quarkus-generated `bindService()` setup is not an authenticated request and must not invoke request-scoped `SecurityIdentity` access. Preserve request-context propagation and independent executor-role/ownership checks.
