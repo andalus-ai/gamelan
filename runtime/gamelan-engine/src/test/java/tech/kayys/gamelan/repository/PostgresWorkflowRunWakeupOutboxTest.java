@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 import java.time.Instant;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Function;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -71,7 +72,7 @@ class PostgresWorkflowRunWakeupOutboxTest {
         outbox = new PostgresWorkflowRunWakeupOutbox();
         outbox.pgPool = pgPool;
         outbox.objectMapper = objectMapper;
-        outbox.configuredOwnerId = "engine-a";
+        outbox.configuredOwnerId = Optional.of("engine-a");
         outbox.leaseDuration = Duration.ofSeconds(30);
         outbox.retryBackoff = Duration.ofSeconds(5);
         outbox.maxDeliveryAttempts = 100;

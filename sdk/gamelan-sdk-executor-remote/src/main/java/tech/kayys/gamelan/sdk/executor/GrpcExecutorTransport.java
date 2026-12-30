@@ -212,9 +212,13 @@ public class GrpcExecutorTransport implements RemoteExecutorTransport {
             channelBuilder.usePlaintext();
         }
 
-        if (jwtEnabled && jwtToken.isPresent()) {
+        if (jwtEnabled) {
+            String token = jwtToken
+                    .filter(value -> !value.isBlank())
+                    .orElseThrow(() -> new IllegalStateException(
+                            "security.jwt.enabled=true requires a non-empty security.jwt.token"));
             LOG.info("Configuring JWT interceptor for gRPC channel");
-            channelBuilder.intercept(new JwtClientInterceptor(jwtToken.get()));
+            channelBuilder.intercept(new JwtClientInterceptor(token));
         }
 
         this.channel = channelBuilder.build();

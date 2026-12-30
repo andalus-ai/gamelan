@@ -229,16 +229,15 @@ quarkus:
     enabled: true
     tenant-resolver: header  # or subdomain, path
     
-  # JWT Authentication
+  # MicroProfile JWT verification. Keep these standard MP-JWT property names:
+  # the former quarkus.jwt.auth.* and quarkus.smallrye-jwt.* keys are not
+  # recognized by Quarkus SmallRye JWT and silently leave verification unconfigured.
+mp:
   jwt:
-    auth:
-      public-key:
+    verify:
+      publickey:
         location: ${JWT_PUBLIC_KEY_LOCATION:src/main/resources/jwt/public-key.pem}
-  
-  smallrye-jwt:
-    enabled: ${JWT_ENABLED:true}
-    auth-mechanism: MP-JWT
-    token-schemes: bearer
+      issuer: ${JWT_ISSUER:}
     
   oidc:
     enabled: ${OIDC_ENABLED:false}

@@ -28,7 +28,6 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 
-@AuthenticatedRequestContext
 @GrpcService
 public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServiceImplBase {
 
@@ -48,6 +47,7 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
 
     @Inject
     GrpcTaskStreamBroker taskStreamBroker;
+    @AuthenticatedRequestContext
     @ExecutorRoleRequired
     @Override
     public Uni<ExecutorRegistration> registerExecutor(RegisterExecutorRequest request) {

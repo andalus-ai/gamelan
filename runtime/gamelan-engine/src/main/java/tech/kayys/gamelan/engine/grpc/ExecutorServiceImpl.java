@@ -26,7 +26,6 @@ import java.util.Map;
 /**
  * gRPC service for executor communication
  */
-@AuthenticatedRequestContext
 @GrpcService
 public class ExecutorServiceImpl implements ExecutorService {
 
@@ -52,6 +51,7 @@ public class ExecutorServiceImpl implements ExecutorService {
     // NOTE: If using strict gRPC, method names must match proto service.
     // Quarkus gRPC detects methods by name matching proto service methods.
 
+    @AuthenticatedRequestContext
     @ExecutorRoleRequired
     @RolesAllowed("gamelan-executor")
 

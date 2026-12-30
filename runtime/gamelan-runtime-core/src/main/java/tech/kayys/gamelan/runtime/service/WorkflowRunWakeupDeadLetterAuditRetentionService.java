@@ -83,8 +83,8 @@ public class WorkflowRunWakeupDeadLetterAuditRetentionService {
     @ConfigProperty(name = "gamelan.workflow.wakeup.dead-letter-audit.retention.query.dry-run")
     Optional<Boolean> dryRunFilter = Optional.empty();
 
-    @ConfigProperty(name = "gamelan.workflow.wakeup.dead-letter-audit.retention.lease.owner-id", defaultValue = "")
-    String leaseOwnerId;
+    @ConfigProperty(name = "gamelan.workflow.wakeup.dead-letter-audit.retention.lease.owner-id")
+    Optional<String> leaseOwnerId = Optional.empty();
 
     @ConfigProperty(name = "gamelan.workflow.wakeup.dead-letter-audit.retention.lease.ttl", defaultValue = "5m")
     Duration leaseTtl;
@@ -275,7 +275,7 @@ public class WorkflowRunWakeupDeadLetterAuditRetentionService {
     }
 
     private String effectiveLeaseOwnerId() {
-        String configuredOwnerId = optionalText(Optional.ofNullable(leaseOwnerId));
+        String configuredOwnerId = optionalText(leaseOwnerId);
         return configuredOwnerId != null ? configuredOwnerId : fallbackLeaseOwnerId;
     }
 
