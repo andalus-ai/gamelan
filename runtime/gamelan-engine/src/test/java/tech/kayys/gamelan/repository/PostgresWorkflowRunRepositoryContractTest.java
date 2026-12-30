@@ -1,10 +1,15 @@
 package tech.kayys.gamelan.repository;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 import jakarta.inject.Inject;
@@ -26,6 +31,7 @@ import tech.kayys.gamelan.engine.node.NodeDefinition;
 import tech.kayys.gamelan.engine.node.NodeType;
 import tech.kayys.gamelan.engine.run.RetryPolicy;
 import tech.kayys.gamelan.engine.saga.CompensationPolicy;
+import tech.kayys.gamelan.engine.tenant.TenantId;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinitionId;
 import tech.kayys.gamelan.engine.workflow.WorkflowMode;
 
@@ -78,6 +84,68 @@ class PostgresWorkflowRunRepositoryContractTest implements WorkflowRunRepository
                 WorkflowRunRepositoryContract.CONTRACT_TENANT));
         assertEquals(committedEventSequence, restored.getEventSequence());
         assertEquals(initialPersistenceRevision + 1, restored.getPersistenceRevision());
+    }
+
+    @Test
+    void tenantBoundReadsLocksAndQueriesDoNotExposeAnotherTenantsRun() {
+        TenantId tenantA = TenantId.of("tenant-a");
+        TenantId tenantB = TenantId.of("tenant-b");
+        WorkflowRun runA = WorkflowRun.create(tenantA, tenantDefinition(tenantA, "tenant-a-definition"), Map.of());
+        WorkflowRun runB = WorkflowRun.create(tenantB, tenantDefinition(tenantB, "tenant-b-definition"), Map.of());
+
+        await(() -> workflowRunRepository.persist(runA));
+        await(() -> workflowRunRepository.persist(runB));
+
+        assertEquals(runA.getId(), await(() -> workflowRunRepository.findById(runA.getId(), tenantA)).getId());
+        assertNull(
+                await(() -> workflowRunRepository.findById(runA.getId(), tenantB)),
+                "a tenant-B lookup must not return tenant-A's run");
+        assertNull(
+                await(() -> workflowRunRepository.snapshot(runA.getId(), tenantB)),
+                "a tenant-B snapshot lookup must not return tenant-A's snapshot");
+
+        AtomicBoolean foreignLockActionInvoked = new AtomicBoolean();
+        assertThrows(NoSuchElementException.class,
+                () -> await(() -> workflowRunRepository.withLock(runA.getId(), tenantB, run -> {
+                    foreignLockActionInvoked.set(true);
+                    return Uni.createFrom().item(run);
+                })),
+                "a tenant-B lock must behave as not-found for tenant-A's run");
+        assertFalse(foreignLockActionInvoked.get(),
+                "the foreign tenant must never receive the locked run object");
+
+        List<WorkflowRun> tenantBRuns = await(() -> workflowRunRepository.query(tenantB, null, null, 0, 20));
+        assertEquals(List.of(runB.getId()), tenantBRuns.stream().map(WorkflowRun::getId).toList(),
+                "tenant-scoped listing must exclude tenant-A's run");
+    }
+
+    private WorkflowDefinition tenantDefinition(
+            TenantId tenantId,
+            String definitionId) {
+        NodeDefinition node = new NodeDefinition(
+                WorkflowRunRepositoryContract.CONTRACT_NODE,
+                "tenant isolation contract node",
+                NodeType.TASK,
+                "local",
+                Map.of(),
+                List.of(),
+                List.of(),
+                RetryPolicy.none(),
+                Duration.ZERO,
+                false);
+        return new WorkflowDefinition(
+                WorkflowDefinitionId.of(definitionId),
+                tenantId,
+                definitionId,
+                "1.0.0",
+                null,
+                WorkflowMode.FLOW,
+                List.of(node),
+                Map.of(),
+                Map.of(),
+                null,
+                RetryPolicy.none(),
+                CompensationPolicy.disabled());
     }
 
     private WorkflowDefinition versionSeparationDefinition() {
