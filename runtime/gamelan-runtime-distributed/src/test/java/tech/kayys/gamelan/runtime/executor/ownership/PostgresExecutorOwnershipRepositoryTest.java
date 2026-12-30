@@ -23,6 +23,7 @@ import tech.kayys.gamelan.engine.executor.ownership.ExecutorWorkloadIdentity;
 import tech.kayys.gamelan.engine.executor.ownership.OwnershipClaimResult;
 
 @QuarkusTest
+@io.quarkus.test.junit.TestProfile(PostgresExecutorOwnershipRepositoryTestProfile.class)
 @QuarkusTestResource(PostgresExecutorOwnershipTestResource.class)
 @Execution(ExecutionMode.SAME_THREAD)
 class PostgresExecutorOwnershipRepositoryTest {
