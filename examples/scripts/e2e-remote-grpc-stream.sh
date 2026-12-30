@@ -143,8 +143,9 @@ wait_for_executor_registration() {
   expected_executor_id="$(cat "$WORK/expected-executor-id")"
   for _ in $(seq 1 90); do
     registry="$(curl --silent "http://127.0.0.1:$ENGINE_PORT/api/v1/executors?communicationType=GRPC" || true)"
-    if printf '%s' "$registry" | python3 -c '
-import json, sys
+    if printf '%s' "$registry" | EXPECTED_EXECUTOR_ID="$expected_executor_id" python3 -c '
+import json, os, sys
+expected_executor_id = os.environ["EXPECTED_EXECUTOR_ID"]
 try:
     entries = json.load(sys.stdin)
 except (json.JSONDecodeError, TypeError):
