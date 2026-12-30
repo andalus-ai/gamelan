@@ -29,6 +29,9 @@ quarkus:
     gamelan-kafka:
       group-id: tech.kayys.gamelan
       artifact-id: gamelan-kafka
+    smallrye-jwt:
+      group-id: io.smallrye
+      artifact-id: smallrye-jwt
   application:
     name: gamelan-workflow-engine
     version: 1.0.0
@@ -228,16 +231,7 @@ quarkus:
     enabled: true
     tenant-resolver: header  # or subdomain, path
     
-  # JWT Authentication
-  jwt:
-    auth:
-      public-key:
-        location: ${JWT_PUBLIC_KEY_LOCATION:src/main/resources/jwt/public-key.pem}
-  
-  smallrye-jwt:
-    enabled: ${JWT_ENABLED:true}
-    auth-mechanism: MP-JWT
-    token-schemes: bearer
+  # gRPC JWT verification is configured with standard MP-JWT properties below.
     
   oidc:
     enabled: ${OIDC_ENABLED:false}
@@ -314,6 +308,13 @@ quarkus:
       - "-H:+PrintClassInitialization"
       
 # ==================== GAMELAN-SPECIFIC CONFIGURATION ====================
+
+mp:
+  jwt:
+    verify:
+      publickey:
+        location: ${GAMELAN_JWT_PUBLIC_KEY_LOCATION:src/main/resources/jwt/public-key.pem}
+      issuer: ${GAMELAN_JWT_ISSUER:}
 
 gamelan:
   workflow:
@@ -467,6 +468,12 @@ gamelan:
     log:
       level: INFO
       console.json: true
+  mp:
+    jwt:
+      verify:
+        publickey:
+          location: ${GAMELAN_JWT_PUBLIC_KEY_LOCATION}
+        issuer: ${GAMELAN_JWT_ISSUER}
       
     # Production security
     http:
