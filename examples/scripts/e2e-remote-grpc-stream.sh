@@ -90,6 +90,8 @@ start_engine() {
       QUARKUS_GRPC_SERVER_HOST=127.0.0.1 \
       QUARKUS_GRPC_SERVER_PORT="$ENGINE_PORT" \
       GAMELAN_GRPC_TASK_STREAM_DEFAULT_ENABLED=true \
+      MP_JWT_VERIFY_PUBLICKEY_LOCATION="$WORK/jwt-public.pem" \
+      MP_JWT_VERIFY_ISSUER="gamelan-remote-e2e" \
       java -Dquarkus.http.host=127.0.0.1 \
         -Dquarkus.http.port="$ENGINE_PORT" \
         -jar "$ENGINE_APP/quarkus-run.jar"
@@ -104,6 +106,10 @@ start_worker() {
     exec env \
       GAMELAN_ENGINE_GRPC_HOST=127.0.0.1 \
       GAMELAN_ENGINE_GRPC_PORT="$ENGINE_PORT" \
+      GAMELAN_EXECUTOR_RUNTIME_ID="remote-e2e-worker" \
+      GAMELAN_EXECUTOR_TYPES="remote-stream-e2e" \
+      SECURITY_JWT_ENABLED="true" \
+      SECURITY_JWT_TOKEN="$(cat "$WORK/worker.jwt")" \
       java -Dquarkus.profile=remote-e2e \
         -Dquarkus.http.host=127.0.0.1 \
         -Dquarkus.http.port="$WORKER_PORT" \
@@ -161,6 +167,71 @@ sys.exit(1)
   echo "Executor registry: $registry" >&2
   return 1
 }
+
+# Generate an ephemeral test-only JWT keypair. The engine validates the worker's
+# workload JWT; the worker is restricted to one deterministic executor identity so
+# the strict executor_id claim is exact and cannot be reused for another executor.
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$WORK/jwt-private.pem" >/dev/null 2>&1
+openssl pkey -in "$WORK/jwt-private.pem" -pubout -out "$WORK/jwt-public.pem" >/dev/null 2>&1
+python3 - "$WORK" <<'PY'
+import base64
+import json
+import pathlib
+import re
+import subprocess
+import sys
+import time
+
+work = pathlib.Path(sys.argv[1])
+runtime_id = "remote-e2e-worker"
+executor_type = "remote-stream-e2e"
+
+def java_hash(value):
+    result = 0
+    for char in value:
+        result = (31 * result + ord(char)) & 0xffffffff
+    return result
+
+def base36(value):
+    alphabet = "0123456789abcdefghijklmnopqrstuvwxyz"
+    if value == 0:
+        return "0"
+    out = ""
+    while value:
+        value, remainder = divmod(value, 36)
+        out = alphabet[remainder] + out
+    return out
+
+segment = re.sub(r"[^a-z0-9._-]+", "-", executor_type.lower()).strip("-") or "executor"
+executor_id = f"{runtime_id}-{segment}-{base36(java_hash(executor_type))}"
+
+def b64url(data):
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+header = {"alg": "RS256", "typ": "JWT"}
+now = int(time.time())
+payload = {
+    "iss": "gamelan-remote-e2e",
+    "sub": "remote-e2e-worker",
+    "iat": now,
+    "exp": now + 600,
+    "groups": ["gamelan-executor"],
+    "executor_id": executor_id,
+}
+signing_input = b64url(json.dumps(header, separators=(",", ":")).encode()) + "." + b64url(
+    json.dumps(payload, separators=(",", ":")).encode()
+)
+input_path = work / "jwt-signing-input"
+signature_path = work / "jwt-signature.bin"
+input_path.write_text(signing_input, encoding="ascii")
+subprocess.run(
+    ["openssl", "dgst", "-sha256", "-sign", str(work / "jwt-private.pem"),
+     "-out", str(signature_path), str(input_path)],
+    check=True,
+)
+(work / "worker.jwt").write_text(signing_input + "." + b64url(signature_path.read_bytes()), encoding="ascii")
+print(f"Prepared strict executor JWT for {executor_id}")
+PY
 
 echo "== 1. Start standalone Gamelan engine"
 start_engine
