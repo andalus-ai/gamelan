@@ -90,7 +90,8 @@ start_engine() {
       QUARKUS_GRPC_SERVER_HOST=127.0.0.1 \
       QUARKUS_GRPC_SERVER_PORT="$ENGINE_PORT" \
       GAMELAN_GRPC_TASK_STREAM_DEFAULT_ENABLED=true \
-      QUARKUS_SECURITY_AUTH_ENABLED=true \
+      # Override standalone's quarkus.security.enabled=false so the engine verifies worker JWTs.
+      QUARKUS_SECURITY_ENABLED=true \
       MP_JWT_VERIFY_PUBLICKEY_LOCATION="$WORK/jwt-public.pem" \
       MP_JWT_VERIFY_ISSUER="gamelan-remote-e2e" \
       java -Dquarkus.http.host=127.0.0.1 \
