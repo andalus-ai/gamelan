@@ -25,6 +25,7 @@ import io.vertx.mutiny.sqlclient.Tuple;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.persistence.LockModeType;
+import jakarta.persistence.OptimisticLockException;
 
 import tech.kayys.gamelan.domain.WorkflowRunEntity;
 import tech.kayys.gamelan.engine.callback.CallbackRegistration;
@@ -114,22 +115,55 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
 
         @Override
         public Uni<WorkflowRun> update(WorkflowRun run) {
-                // Since we are updating, we should merge or update the existing entity
-                WorkflowRunEntity entity = WorkflowRunEntityMapper.toEntity(run);
-                // Using getEntityManager().merge(entity) for update if detached, or just
-                // persist if managed?
-                // Panache persist acts as persist.
-                // For update, we usually fetch and update or use merge.
-                return Panache.withTransaction(() -> getSession().flatMap(session -> session.merge(entity)
-                                .call(merged -> session.flush())
-                                .invoke(merged -> {
-                                        if (merged.getPersistenceRevision() == null) {
-                                                throw new IllegalStateException(
-                                                                "Persisted workflow run has no optimistic revision");
-                                        }
-                                        run.markSnapshotPersisted(merged.getPersistenceRevision());
-                                })))
-                                .map(merged -> run);
+                WorkflowRunEntity snapshot = WorkflowRunEntityMapper.toEntity(run);
+                return Panache.withTransaction(() -> getSession()
+                                .flatMap(session -> session.find(WorkflowRunEntity.class, snapshot.getRunId())
+                                                .flatMap(persisted -> {
+                                                        if (persisted == null) {
+                                                                return Uni.createFrom().failure(new NoSuchElementException(
+                                                                                "WorkflowRun not found: " + snapshot.getRunId()));
+                                                        }
+                                                        if (!snapshot.getTenantId().equals(persisted.getTenantId())) {
+                                                                return Uni.createFrom().failure(new NoSuchElementException(
+                                                                                "WorkflowRun not found for tenant: " + snapshot.getRunId()));
+                                                        }
+                                                        Long expectedRevision = snapshot.getPersistenceRevision();
+                                                        Long actualRevision = persisted.getPersistenceRevision();
+                                                        if (expectedRevision == null || !expectedRevision.equals(actualRevision)) {
+                                                                return Uni.createFrom().failure(new OptimisticLockException(
+                                                                                "WorkflowRun snapshot revision is stale: "
+                                                                                                + snapshot.getRunId()));
+                                                        }
+
+                                                        // Update the managed entity in place. Avoid detached merge:
+                                                        // Hibernate Reactive's merge listener path is incompatible
+                                                        // with the current Quarkus 4 validation listener chain.
+                                                        persisted.setDefinitionId(snapshot.getDefinitionId());
+                                                        persisted.setDefinitionVersion(snapshot.getDefinitionVersion());
+                                                        persisted.setStatus(snapshot.getStatus());
+                                                        persisted.setContextVariables(snapshot.getContextVariables());
+                                                        persisted.setNodeExecutions(snapshot.getNodeExecutions());
+                                                        persisted.setExecutionPath(snapshot.getExecutionPath());
+                                                        persisted.setSuspensionInfo(snapshot.getSuspensionInfo());
+                                                        persisted.setPendingSignals(snapshot.getPendingSignals());
+                                                        persisted.setCompensationState(snapshot.getCompensationState());
+                                                        persisted.setCreatedAt(snapshot.getCreatedAt());
+                                                        persisted.setStartedAt(snapshot.getStartedAt());
+                                                        persisted.setCompletedAt(snapshot.getCompletedAt());
+                                                        persisted.setLastUpdatedAt(snapshot.getLastUpdatedAt());
+                                                        persisted.setEventSequence(snapshot.getEventSequence());
+
+                                                        return session.flush()
+                                                                        .replaceWith(persisted)
+                                                                        .invoke(updated -> {
+                                                                                if (updated.getPersistenceRevision() == null) {
+                                                                                        throw new IllegalStateException(
+                                                                                                        "Persisted workflow run has no optimistic revision");
+                                                                                }
+                                                                                run.markSnapshotPersisted(updated.getPersistenceRevision());
+                                                                        });
+                                                })))
+                                .map(updated -> run);
         }
 
         @Override
