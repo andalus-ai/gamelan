@@ -8,8 +8,8 @@ import io.quarkus.test.junit.QuarkusTestProfile;
  * Isolates the ownership repository integration test from unrelated runtime
  * migrations and supplies stable identities for required background lease owners.
  *
- * <p>The test resource creates the two ownership tables directly, so Flyway is
- * deliberately disabled at build time for this test profile.</p>
+ * <p>The test resource creates the two ownership tables directly, so Flyway and
+ * datasource Dev Services are deliberately disabled for this test profile.</p>
  */
 public class PostgresExecutorOwnershipRepositoryTestProfile implements QuarkusTestProfile {
 
@@ -19,6 +19,7 @@ public class PostgresExecutorOwnershipRepositoryTestProfile implements QuarkusTe
                 "quarkus.datasource.db-kind", "postgresql",
                 "quarkus.datasource.devservices.enabled", "false",
                 "quarkus.flyway.enabled", "false",
+                "quarkus.datasource.devservices.enabled", "false",
                 "gamelan.executor-ownership.store", "postgres",
                 "gamelan.engine.id", "gamelan-ownership-test-engine",
                 "gamelan.recovery.distributed-lease.owner-id", "gamelan-ownership-test-recovery",
