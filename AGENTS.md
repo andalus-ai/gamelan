@@ -158,3 +158,9 @@ The cross-project capability inventory and consolidation register is maintained 
 - Redis retry durability tests must distinguish manager-instance replacement from Redis-server restart. For the latter, run Redis with AOF enabled and force a server-process restart while preserving its data directory; assert both retry and processing sorted-set members/scores survive before testing expired-claim recovery. A test that only replaces `RedisRetryManager` while Redis remains alive is not server-restart persistence evidence.
 - Keep the Redis retry contract explicit: delivery is at-least-once across the publish/ack crash window. Never describe the queue as exactly-once; consumers must tolerate duplicate retry notifications.
 - When adding integration-test fixtures, compile the complete Maven test source set. Quarkus 4's `@InjectMock` import is `io.quarkus.test.InjectMock`; add direct test-scope dependencies for test-only utility classes rather than relying on incidental transitive dependencies.
+
+
+## Quarkus integration-test configuration
+
+- Put Quarkus build-time properties and `@IfBuildProperty` selector values in `QuarkusTestProfile.getConfigOverrides()`. A `QuarkusTestResourceLifecycleManager.start()` override arrives too late to change augmentation-time configuration.
+- Keep test-resource overrides for runtime values such as Testcontainers JDBC/reactive URLs, credentials, and pool sizing. Do not rely on a runtime test resource to activate CDI alternatives or disable build-time Dev Services/Flyway features.
