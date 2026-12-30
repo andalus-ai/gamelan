@@ -50,6 +50,7 @@ Do not move Quarkus-specific runtime behavior into framework/ to simplify wiring
 - Review Jackson 3 changes, Vert.x 5/Mutiny bindings, reactive SQL drivers, Hibernate ORM/Reactive, and the Quarkus gRPC stack.
 - Do not mechanically replace imports without checking semantics.
 - Keep the gRPC protocol contract independent from the Quarkus server/client adapter.
+- For the separate Quarkus gRPC server, authenticate bearer metadata with a `GrpcSecurityMechanism` and a dedicated `IdentityProvider` that verifies tokens with SmallRye `JWTParser`; do not assume the HTTP `quarkus-smallrye-jwt` mechanism authenticates separate-server gRPC calls. Keep `mp.jwt.verify.*` configuration and the SmallRye JWT index dependency explicit in runtime hosts.
 - Validate all extension availability before adopting Quarkus-specific extensions.
 - Run Maven and Gradle verification separately; one build succeeding does not establish the other.
 
