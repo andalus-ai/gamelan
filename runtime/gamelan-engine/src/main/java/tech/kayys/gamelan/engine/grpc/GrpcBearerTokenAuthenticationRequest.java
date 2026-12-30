@@ -1,5 +1,7 @@
 package tech.kayys.gamelan.engine.grpc;
 
+import java.util.Map;
+
 import io.quarkus.security.credential.TokenCredential;
 import io.quarkus.security.identity.request.AuthenticationRequest;
 
@@ -12,4 +14,9 @@ import io.quarkus.security.identity.request.AuthenticationRequest;
  */
 public record GrpcBearerTokenAuthenticationRequest(TokenCredential credential)
         implements AuthenticationRequest {
+
+    @Override
+    public Map<String, Object> getAttributes() {
+        return Map.of();
+    }
 }
