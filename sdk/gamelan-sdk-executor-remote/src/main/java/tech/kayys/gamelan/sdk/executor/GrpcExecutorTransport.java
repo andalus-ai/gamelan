@@ -90,7 +90,10 @@ public class GrpcExecutorTransport implements RemoteExecutorTransport {
     static final String METADATA_TASK_DELIVERY = "gamelan.task.delivery";
     static final String STREAM_DELIVERY = "stream";
 
-    private final String runtimeId;
+    private String runtimeId;
+
+    @ConfigProperty(name = "gamelan.executor.runtime-id")
+    java.util.Optional<String> configuredRuntimeId;
 
     @ConfigProperty(name = "engine.grpc.endpoint", defaultValue = "localhost")
     String engineEndpoint;
@@ -170,6 +173,11 @@ public class GrpcExecutorTransport implements RemoteExecutorTransport {
 
     @PostConstruct
     public void init() {
+        if (configuredRuntimeId != null) {
+            configuredRuntimeId.filter(value -> !value.isBlank())
+                    .map(String::trim)
+                    .ifPresent(value -> this.runtimeId = value);
+        }
         initializeChannel();
     }
 
