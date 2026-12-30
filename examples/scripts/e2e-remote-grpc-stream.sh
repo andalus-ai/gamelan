@@ -95,6 +95,8 @@ start_engine() {
       MP_JWT_VERIFY_ISSUER="gamelan-remote-e2e" \
       java -Dquarkus.http.host=127.0.0.1 \
         -Dquarkus.http.port="$ENGINE_PORT" \
+        -Dmp.jwt.verify.publickey.location="file:$WORK/jwt-public.pem" \
+        -Dmp.jwt.verify.issuer="gamelan-remote-e2e" \
         -jar "$ENGINE_APP/quarkus-run.jar"
   ) >"$WORK/engine.log" 2>&1 &
   ENGINE_PID=$!
