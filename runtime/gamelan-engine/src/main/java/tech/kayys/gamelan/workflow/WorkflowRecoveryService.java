@@ -7,6 +7,7 @@ import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.UUID;
 
@@ -129,11 +130,11 @@ public class WorkflowRecoveryService {
     @ConfigProperty(name = "gamelan.recovery.distributed-lease.renew-interval", defaultValue = "0s")
     Duration distributedLeaseRenewInterval;
 
-    @ConfigProperty(name = "gamelan.recovery.distributed-lease.owner-id", defaultValue = "")
-    String distributedLeaseOwnerId;
+    @ConfigProperty(name = "gamelan.recovery.distributed-lease.owner-id")
+    Optional<String> distributedLeaseOwnerId = Optional.empty();
 
-    @ConfigProperty(name = "gamelan.engine.id", defaultValue = "")
-    String engineId;
+    @ConfigProperty(name = "gamelan.engine.id")
+    Optional<String> engineId = Optional.empty();
 
     private RecoveryMetrics recoveryMetrics;
     private final AtomicBoolean sweepInProgress = new AtomicBoolean();
@@ -807,11 +808,11 @@ public class WorkflowRecoveryService {
     }
 
     private String effectiveRecoveryLeaseOwnerId() {
-        String configuredOwnerId = normalizedText(distributedLeaseOwnerId);
+        String configuredOwnerId = normalizedText(distributedLeaseOwnerId.orElse(null));
         if (configuredOwnerId != null) {
             return configuredOwnerId;
         }
-        String configuredEngineId = normalizedText(engineId);
+        String configuredEngineId = normalizedText(engineId.orElse(null));
         if (configuredEngineId != null) {
             return "gamelan-recovery-" + configuredEngineId;
         }

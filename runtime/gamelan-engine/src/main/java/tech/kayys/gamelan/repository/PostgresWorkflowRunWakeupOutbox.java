@@ -60,8 +60,8 @@ public class PostgresWorkflowRunWakeupOutbox implements WorkflowRunWakeupOutbox 
     @ConfigProperty(name = "gamelan.workflow.wakeup.retry-backoff", defaultValue = "5s")
     Duration retryBackoff = DEFAULT_RETRY_BACKOFF;
 
-    @ConfigProperty(name = "gamelan.workflow.wakeup.outbox-owner-id", defaultValue = "")
-    String configuredOwnerId = "";
+    @ConfigProperty(name = "gamelan.workflow.wakeup.outbox-owner-id")
+    Optional<String> configuredOwnerId = Optional.empty();
 
     private final String generatedOwnerId = UUID.randomUUID().toString();
 
@@ -611,9 +611,10 @@ public class PostgresWorkflowRunWakeupOutbox implements WorkflowRunWakeupOutbox 
     }
 
     private String ownerId() {
-        return configuredOwnerId != null && !configuredOwnerId.isBlank()
-                ? configuredOwnerId.trim()
-                : generatedOwnerId;
+        return configuredOwnerId
+                .filter(value -> !value.isBlank())
+                .map(String::trim)
+                .orElse(generatedOwnerId);
     }
 
     private int effectiveMaxDeliveryAttempts() {
