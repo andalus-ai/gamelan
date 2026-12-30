@@ -101,6 +101,8 @@ start_engine() {
 }
 
 start_worker() {
+  local worker_jwt
+  worker_jwt="$(cat "$WORK/worker.jwt")"
   (
     cd "$WORK"
     exec env \
@@ -108,9 +110,9 @@ start_worker() {
       GAMELAN_ENGINE_GRPC_PORT="$ENGINE_PORT" \
       GAMELAN_EXECUTOR_RUNTIME_ID="remote-e2e-worker" \
       GAMELAN_EXECUTOR_TYPES="remote-stream-e2e" \
-      SECURITY_JWT_ENABLED="true" \
-      SECURITY_JWT_TOKEN="$(cat "$WORK/worker.jwt")" \
       java -Dquarkus.profile=remote-e2e \
+        -Dsecurity.jwt.enabled=true \
+        -Dsecurity.jwt.token="$worker_jwt" \
         -Dquarkus.http.host=127.0.0.1 \
         -Dquarkus.http.port="$WORKER_PORT" \
         -jar "$WORKER_APP/quarkus-run.jar"
