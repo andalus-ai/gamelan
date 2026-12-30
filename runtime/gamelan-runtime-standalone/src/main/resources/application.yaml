@@ -31,6 +31,9 @@ quarkus:
     gamelan-kafka:
       group-id: tech.kayys.gamelan
       artifact-id: gamelan-kafka
+    smallrye-jwt:
+      group-id: io.smallrye
+      artifact-id: smallrye-jwt
   application:
     name: gamelan-workflow-engine
     version: 1.0.0
@@ -236,8 +239,8 @@ mp:
   jwt:
     verify:
       publickey:
-        location: ${JWT_PUBLIC_KEY_LOCATION:src/main/resources/jwt/public-key.pem}
-      issuer: ${JWT_ISSUER:}
+        location: ${GAMELAN_JWT_PUBLIC_KEY_LOCATION:src/main/resources/jwt/public-key.pem}
+      issuer: ${GAMELAN_JWT_ISSUER:}
     
   oidc:
     enabled: ${OIDC_ENABLED:false}
@@ -483,6 +486,12 @@ gamelan:
     log:
       level: INFO
       console.json: true
+  mp:
+    jwt:
+      verify:
+        publickey:
+          location: ${GAMELAN_JWT_PUBLIC_KEY_LOCATION}
+        issuer: ${GAMELAN_JWT_ISSUER}
       
     # Production security
     http:
