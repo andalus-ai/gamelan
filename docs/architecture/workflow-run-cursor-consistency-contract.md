@@ -26,8 +26,8 @@ Because each page is an independent read, callers must expect the following:
 
 | Change after page N, before page N+1 | Page N+1 behavior |
 |---|---|
-| A run is inserted with an ordering tuple newer than or equal to the cursor | It is before the exclusive continuation position and is not returned by later pages |
-| A run is inserted with an ordering tuple older than the cursor | It may be returned if it matches the filters and is visible when the next page is read |
+| A run is inserted whose tuple sorts before or at the cursor position in the declared descending order | It is outside the remaining range and is not returned by later pages |
+| A run is inserted whose tuple sorts after the cursor position in the declared descending order | It may be returned if it matches the filters and is visible when the next page is read |
 | An unseen run is deleted | It is absent from later pages |
 | A previously returned run is deleted | It does not cause a duplicate or rewind |
 | A run's status changes so it no longer matches the filter | It is absent if the update is visible before the page query |
