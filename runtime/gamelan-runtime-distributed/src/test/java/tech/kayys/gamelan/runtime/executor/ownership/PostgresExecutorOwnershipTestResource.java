@@ -22,20 +22,20 @@ public class PostgresExecutorOwnershipTestResource implements QuarkusTestResourc
                 .withPassword("gamelan");
         postgres.start();
         createSchema();
-        return Map.of(
-                "quarkus.datasource.username", postgres.getUsername(),
-                "quarkus.datasource.password", postgres.getPassword(),
-                "quarkus.datasource.reactive.url", "postgresql://" + postgres.getHost() + ":"
-                        + postgres.getMappedPort(5432) + "/" + postgres.getDatabaseName(),
-                "quarkus.datasource.jdbc.url", postgres.getJdbcUrl(),
-                "quarkus.datasource.reactive.max-size", "8",
-                "gamelan.engine.id", "gamelan-ownership-test-engine",
-                "gamelan.recovery.distributed-lease.owner-id", "gamelan-ownership-test-recovery",
-                "gamelan.workflow.wakeup.outbox-owner-id", "gamelan-ownership-test-outbox",
-                "gamelan.workflow.wakeup.dead-letter-audit.retention.lease.owner-id",
-                "gamelan-ownership-test-dead-letter-audit",
-                "gamelan.executor-ownership.store", "postgres",
-                "gamelan.executor-ownership.mode", "strict");
+        return Map.ofEntries(
+                Map.entry("quarkus.datasource.username", postgres.getUsername()),
+                Map.entry("quarkus.datasource.password", postgres.getPassword()),
+                Map.entry("quarkus.datasource.reactive.url", "postgresql://" + postgres.getHost() + ":"
+                        + postgres.getMappedPort(5432) + "/" + postgres.getDatabaseName()),
+                Map.entry("quarkus.datasource.jdbc.url", postgres.getJdbcUrl()),
+                Map.entry("quarkus.datasource.reactive.max-size", "8"),
+                Map.entry("gamelan.engine.id", "gamelan-ownership-test-engine"),
+                Map.entry("gamelan.recovery.distributed-lease.owner-id", "gamelan-ownership-test-recovery"),
+                Map.entry("gamelan.workflow.wakeup.outbox-owner-id", "gamelan-ownership-test-outbox"),
+                Map.entry("gamelan.workflow.wakeup.dead-letter-audit.retention.lease.owner-id",
+                        "gamelan-ownership-test-dead-letter-audit"),
+                Map.entry("gamelan.executor-ownership.store", "postgres"),
+                Map.entry("gamelan.executor-ownership.mode", "strict"));
     }
 
     private void createSchema() {
