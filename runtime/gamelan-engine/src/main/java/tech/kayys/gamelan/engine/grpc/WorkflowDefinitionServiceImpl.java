@@ -45,6 +45,7 @@ public class WorkflowDefinitionServiceImpl implements tech.kayys.gamelan.grpc.v1
     GamelanConfig config;
 
     @Authenticated
+    @AuthenticatedRequestContext
 
     @Override
     public Uni<DefinitionResponse> createDefinition(CreateDefinitionRequest request) {
@@ -57,6 +58,7 @@ public class WorkflowDefinitionServiceImpl implements tech.kayys.gamelan.grpc.v1
     }
 
     @Authenticated
+    @AuthenticatedRequestContext
 
     @Override
     public Uni<DefinitionResponse> getDefinition(GetDefinitionRequest request) {
@@ -70,6 +72,7 @@ public class WorkflowDefinitionServiceImpl implements tech.kayys.gamelan.grpc.v1
     }
 
     @Authenticated
+    @AuthenticatedRequestContext
 
     @Override
     public Uni<ListDefinitionsResponse> listDefinitions(ListDefinitionsRequest request) {
@@ -86,6 +89,7 @@ public class WorkflowDefinitionServiceImpl implements tech.kayys.gamelan.grpc.v1
     }
 
     @Authenticated
+    @AuthenticatedRequestContext
 
     @Override
     public Uni<DefinitionResponse> updateDefinition(UpdateDefinitionRequest request) {
@@ -101,6 +105,7 @@ public class WorkflowDefinitionServiceImpl implements tech.kayys.gamelan.grpc.v1
     }
 
     @Authenticated
+    @AuthenticatedRequestContext
 
     @Override
     public Uni<Empty> deleteDefinition(DeleteDefinitionRequest request) {
@@ -111,6 +116,7 @@ public class WorkflowDefinitionServiceImpl implements tech.kayys.gamelan.grpc.v1
     }
 
     @Authenticated
+    @AuthenticatedRequestContext
 
     @Override
     public Uni<ValidationResponse> validateDefinition(ValidateDefinitionRequest request) {
