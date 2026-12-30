@@ -8,6 +8,7 @@ import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
+import tech.kayys.gamelan.engine.grpc.AuthenticatedRequestContext;
 import tech.kayys.gamelan.engine.grpc.ExecutorRoleRequired;
 
 
@@ -29,6 +30,8 @@ class ExecutorServiceAuthorizationTest {
             if (Modifier.isPublic(method.getModifiers()) && protectedMethods.contains(method.getName())) {
                 ExecutorRoleRequired role = method.getAnnotation(ExecutorRoleRequired.class);
                 assertNotNull(role, () -> method.getName() + " must require an executor role");
+                AuthenticatedRequestContext context = method.getAnnotation(AuthenticatedRequestContext.class);
+                assertNotNull(context, () -> method.getName() + " must populate authenticated request context");
             }
         }
     }

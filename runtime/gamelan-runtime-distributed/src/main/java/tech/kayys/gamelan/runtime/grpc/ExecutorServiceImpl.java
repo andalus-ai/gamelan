@@ -68,6 +68,7 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
                                     .build());
                 });
     }
+    @AuthenticatedRequestContext
     @ExecutorRoleRequired
     @Override
     public Uni<Empty> unregisterExecutor(UnregisterExecutorRequest request) {
@@ -79,6 +80,7 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
                             .map(v -> Empty.getDefaultInstance());
                 });
     }
+    @AuthenticatedRequestContext
     @ExecutorRoleRequired
     @Override
     public Uni<Empty> heartbeat(HeartbeatRequest request) {
@@ -87,6 +89,7 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
                 .chain(executorId -> heartbeat(request, executorId))
                 .map(v -> Empty.getDefaultInstance());
     }
+    @AuthenticatedRequestContext
     @ExecutorRoleRequired
     @Override
     public Multi<ExecutionTask> streamTasks(StreamTasksRequest request) {
@@ -103,6 +106,7 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
                                     task.taskId(), task.task(), task.context().leaseId(), task.context().fencingToken()));
                 });
     }
+    @AuthenticatedRequestContext
     @ExecutorRoleRequired
     @Override
     public Uni<Empty> acknowledgeTask(TaskAcknowledgement request) {
@@ -115,6 +119,7 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
                 })
                 .replaceWith(Empty.getDefaultInstance());
     }
+    @AuthenticatedRequestContext
     @ExecutorRoleRequired
     @Override
     public Uni<Empty> reportResults(Multi<TaskResult> request) {
@@ -126,6 +131,7 @@ public class ExecutorServiceImpl extends MutinyExecutorServiceGrpc.ExecutorServi
                 .collect().asList()
                 .replaceWith(Empty.getDefaultInstance());
     }
+    @AuthenticatedRequestContext
     @ExecutorRoleRequired
     @Override
     public Multi<EngineMessage> executeStream(Multi<ExecutorMessage> request) {
