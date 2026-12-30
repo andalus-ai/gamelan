@@ -593,6 +593,9 @@ test dependency. The full build and integration test remain unverified until
 this PR's CI completes.
 
 
+## PostgreSQL ownership integration test configuration (2026-12-30)
+
+**[implementation PR pending CI]** Moved PostgreSQL datasource kind, Dev Services disablement, Flyway disablement, and the `gamelan.executor-ownership.store=postgres` CDI alternative selector into `PostgresExecutorOwnershipRepositoryTestProfile`. The Testcontainers resource now supplies only runtime datasource coordinates/credentials and runtime test settings. Quarkus test-resource overrides are applied too late to change build-time augmentation or `@IfBuildProperty` selection.
 ## gRPC request identity interceptor scope (2026-12-30)
 
 **[implementation PR pending CI]** `@AuthenticatedRequestContext` is applied to individual authenticated RPC methods, not service classes. Its Java annotation target retains `TYPE` because the CDI interceptor class itself carries the interceptor binding; service implementations must not use the binding at class scope. Class-level use intercepted Quarkus-generated `bindService()` setup before an authenticated request context existed. This correction must pass runtime startup and authenticated/anonymous RPC tests before it is treated as verified.

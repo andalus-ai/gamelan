@@ -160,6 +160,10 @@ The cross-project capability inventory and consolidation register is maintained 
 - When adding integration-test fixtures, compile the complete Maven test source set. Quarkus 4's `@InjectMock` import is `io.quarkus.test.InjectMock`; add direct test-scope dependencies for test-only utility classes rather than relying on incidental transitive dependencies.
 
 
+## Quarkus integration-test configuration
+
+- Put Quarkus build-time properties and `@IfBuildProperty` selector values in `QuarkusTestProfile.getConfigOverrides()`. A `QuarkusTestResourceLifecycleManager.start()` override arrives too late to change augmentation-time configuration.
+- Keep test-resource overrides for runtime values such as Testcontainers JDBC/reactive URLs, credentials, and pool sizing. Do not rely on a runtime test resource to activate CDI alternatives or disable build-time Dev Services/Flyway features.
 ## gRPC request identity interceptor scope
 
 - Apply `@AuthenticatedRequestContext` to each authenticated gRPC RPC method, never to the service class. Quarkus-generated `bindService()` setup is not an authenticated request and must not invoke request-scoped `SecurityIdentity` access.

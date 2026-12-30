@@ -23,16 +23,12 @@ public class PostgresExecutorOwnershipTestResource implements QuarkusTestResourc
         postgres.start();
         createSchema();
         return Map.of(
-                "quarkus.datasource.db-kind", "postgresql",
                 "quarkus.datasource.username", postgres.getUsername(),
                 "quarkus.datasource.password", postgres.getPassword(),
                 "quarkus.datasource.reactive.url", "postgresql://" + postgres.getHost() + ":"
                         + postgres.getMappedPort(5432) + "/" + postgres.getDatabaseName(),
                 "quarkus.datasource.jdbc.url", postgres.getJdbcUrl(),
-                "quarkus.datasource.devservices.enabled", "false",
                 "quarkus.datasource.reactive.max-size", "8",
-                "quarkus.flyway.enabled", "false",
-                "gamelan.executor-ownership.store", "postgres",
                 "gamelan.executor-ownership.mode", "strict");
     }
 
