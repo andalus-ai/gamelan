@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.ServiceLoader;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
 import org.slf4j.Logger;
@@ -35,6 +36,7 @@ public class PluginManager implements PluginHost {
 
     private final PluginRegistry registry = new PluginRegistry();
     private final Map<String, PluginClassLoader> classLoaders = new ConcurrentHashMap<>();
+    private final ReentrantLock[] lifecycleLocks = createLifecycleLocks();
 
     @Inject
     ServiceRegistry serviceRegistry;
@@ -59,53 +61,46 @@ public class PluginManager implements PluginHost {
             PluginClassLoader classLoader = null;
             try {
                 LOG.info("Loading plugin from: {}", pluginJar);
-
-                // Create plugin classloader
                 classLoader = new PluginClassLoader(pluginJar, getClass().getClassLoader());
 
-                // Use ServiceLoader to discover plugin
                 ServiceLoader<GamelanPlugin> loader = ServiceLoader.load(GamelanPlugin.class, classLoader);
                 Optional<GamelanPlugin> pluginOpt = loader.findFirst();
-
                 if (pluginOpt.isEmpty()) {
                     throw new RuntimeException("No plugin found in JAR: " + pluginJar);
                 }
 
                 GamelanPlugin plugin = pluginOpt.get();
                 PluginMetadata metadata = plugin.getMetadata();
+                ReentrantLock lock = lifecycleLock(metadata.id());
+                lock.lock();
+                try {
+                    if (registry.isRegistered(metadata.id())) {
+                        throw new RuntimeException("Plugin already loaded: " + metadata.id());
+                    }
 
-                // Check if already loaded
-                if (registry.isRegistered(metadata.id())) {
-                    throw new RuntimeException("Plugin already loaded: " + metadata.id());
+                    String pluginDataDir = dataDirectory + "/" + metadata.id();
+                    createDirectoryIfNotExists(Paths.get(pluginDataDir));
+                    PluginContext context = new DefaultPluginContext(
+                            metadata,
+                            LoggerFactory.getLogger("plugin." + metadata.id()),
+                            metadata.properties(),
+                            serviceRegistry,
+                            eventBusInstance.isResolvable() ? eventBusInstance.get() : null,
+                            eventPublisherInstance.isResolvable() ? eventPublisherInstance.get() : null,
+                            extensionRegistry,
+                            pluginDataDir);
+
+                    plugin.initialize(context);
+                    PluginRegistry.LoadedPlugin loadedPlugin = new PluginRegistry.LoadedPlugin(plugin, metadata);
+                    loadedPlugin.setState(PluginRegistry.PluginState.INITIALIZED);
+                    registry.register(loadedPlugin);
+                    classLoaders.put(metadata.id(), classLoader);
+
+                    LOG.info("Plugin loaded successfully: {} v{}", metadata.name(), metadata.version());
+                    return plugin;
+                } finally {
+                    lock.unlock();
                 }
-
-                // Create plugin context
-                String pluginDataDir = dataDirectory + "/" + metadata.id();
-                createDirectoryIfNotExists(Paths.get(pluginDataDir));
-
-                PluginContext context = new DefaultPluginContext(
-                        metadata,
-                        LoggerFactory.getLogger("plugin." + metadata.id()),
-                        metadata.properties(),
-                        serviceRegistry,
-                        eventBusInstance.isResolvable() ? eventBusInstance.get() : null,
-                        eventPublisherInstance.isResolvable() ? eventPublisherInstance.get() : null,
-                        extensionRegistry,
-                        pluginDataDir);
-
-                // Initialize plugin
-                plugin.initialize(context);
-
-                // Register plugin
-                PluginRegistry.LoadedPlugin loadedPlugin = new PluginRegistry.LoadedPlugin(
-                        plugin, metadata);
-                loadedPlugin.setState(PluginRegistry.PluginState.INITIALIZED);
-                registry.register(loadedPlugin);
-                classLoaders.put(metadata.id(), classLoader);
-
-                LOG.info("Plugin loaded successfully: {} v{}", metadata.name(), metadata.version());
-                return plugin;
-
             } catch (PluginException e) {
                 closeClassLoader(classLoader, "plugin JAR " + pluginJar);
                 LOG.error("Failed to initialize plugin", e);
@@ -123,18 +118,17 @@ public class PluginManager implements PluginHost {
      */
     public Uni<Void> registerPlugin(GamelanPlugin plugin) {
         return Uni.createFrom().item(() -> {
+            PluginMetadata metadata = plugin.getMetadata();
+            ReentrantLock lock = lifecycleLock(metadata.id());
+            lock.lock();
             try {
-                PluginMetadata metadata = plugin.getMetadata();
                 LOG.info("Registering plugin: {} v{}", metadata.name(), metadata.version());
-
                 if (registry.isRegistered(metadata.id())) {
                     throw new RuntimeException("Plugin already registered: " + metadata.id());
                 }
 
-                // Create plugin context
                 String pluginDataDir = dataDirectory + "/" + metadata.id();
                 createDirectoryIfNotExists(Paths.get(pluginDataDir));
-
                 PluginContext context = new DefaultPluginContext(
                         metadata,
                         LoggerFactory.getLogger("plugin." + metadata.id()),
@@ -145,15 +139,10 @@ public class PluginManager implements PluginHost {
                         extensionRegistry,
                         pluginDataDir);
 
-                // Initialize plugin
                 plugin.initialize(context);
-
-                // Register plugin
-                PluginRegistry.LoadedPlugin loadedPlugin = new PluginRegistry.LoadedPlugin(
-                        plugin, metadata);
+                PluginRegistry.LoadedPlugin loadedPlugin = new PluginRegistry.LoadedPlugin(plugin, metadata);
                 loadedPlugin.setState(PluginRegistry.PluginState.INITIALIZED);
                 registry.register(loadedPlugin);
-
                 return (Void) null;
             } catch (PluginException e) {
                 LOG.error("Failed to initialize registered plugin", e);
@@ -161,6 +150,8 @@ public class PluginManager implements PluginHost {
             } catch (Exception e) {
                 LOG.error("Failed to register plugin", e);
                 throw new RuntimeException("Failed to register plugin: " + e.getMessage(), e);
+            } finally {
+                lock.unlock();
             }
         }).runSubscriptionOn(Infrastructure.getDefaultWorkerPool());
     }
@@ -170,9 +161,10 @@ public class PluginManager implements PluginHost {
      */
     public Uni<Void> startPlugin(String pluginId) {
         return Uni.createFrom().item(() -> {
+            ReentrantLock lock = lifecycleLock(pluginId);
+            lock.lock();
             try {
-                Optional<PluginRegistry.LoadedPlugin> loadedOpt = registry
-                        .getPlugin(pluginId);
+                Optional<PluginRegistry.LoadedPlugin> loadedOpt = registry.getPlugin(pluginId);
                 if (loadedOpt.isEmpty()) {
                     throw new RuntimeException("Plugin not found: " + pluginId);
                 }
@@ -185,6 +177,8 @@ public class PluginManager implements PluginHost {
             } catch (PluginException e) {
                 LOG.error("Failed to start plugin: {}", pluginId, e);
                 throw new RuntimeException("Failed to start plugin: " + e.getMessage(), e);
+            } finally {
+                lock.unlock();
             }
         }).runSubscriptionOn(Infrastructure.getDefaultWorkerPool());
     }
@@ -194,9 +188,10 @@ public class PluginManager implements PluginHost {
      */
     public Uni<Void> stopPlugin(String pluginId) {
         return Uni.createFrom().item(() -> {
+            ReentrantLock lock = lifecycleLock(pluginId);
+            lock.lock();
             try {
-                Optional<PluginRegistry.LoadedPlugin> loadedOpt = registry
-                        .getPlugin(pluginId);
+                Optional<PluginRegistry.LoadedPlugin> loadedOpt = registry.getPlugin(pluginId);
                 if (loadedOpt.isEmpty()) {
                     throw new RuntimeException("Plugin not found: " + pluginId);
                 }
@@ -209,6 +204,8 @@ public class PluginManager implements PluginHost {
             } catch (PluginException e) {
                 LOG.error("Failed to stop plugin: {}", pluginId, e);
                 throw new RuntimeException("Failed to stop plugin: " + e.getMessage(), e);
+            } finally {
+                lock.unlock();
             }
         }).runSubscriptionOn(Infrastructure.getDefaultWorkerPool());
     }
@@ -217,15 +214,29 @@ public class PluginManager implements PluginHost {
      * Unload a plugin
      */
     public Uni<Void> unloadPlugin(String pluginId) {
-        return stopPlugin(pluginId)
-                .onFailure().recoverWithNull()
-                .chain(() -> Uni.createFrom().item(() -> {
-                    registry.unregister(pluginId);
-                    PluginClassLoader classLoader = classLoaders.remove(pluginId);
-                    closeClassLoader(classLoader, "plugin " + pluginId);
-                    LOG.info("Plugin unloaded: {}", pluginId);
-                    return (Void) null;
-                }).runSubscriptionOn(Infrastructure.getDefaultWorkerPool()));
+        return Uni.createFrom().item(() -> {
+            ReentrantLock lock = lifecycleLock(pluginId);
+            lock.lock();
+            try {
+                Optional<PluginRegistry.LoadedPlugin> loaded = registry.getPlugin(pluginId);
+                if (loaded.isPresent()) {
+                    try {
+                        loaded.get().getPlugin().stop();
+                        loaded.get().setState(PluginRegistry.PluginState.STOPPED);
+                    } catch (Exception e) {
+                        LOG.warn("Plugin stop failed during unload; continuing cleanup: {}", pluginId, e);
+                    }
+                }
+
+                registry.unregister(pluginId);
+                PluginClassLoader classLoader = classLoaders.remove(pluginId);
+                closeClassLoader(classLoader, "plugin " + pluginId);
+                LOG.info("Plugin unloaded: {}", pluginId);
+                return (Void) null;
+            } finally {
+                lock.unlock();
+            }
+        }).runSubscriptionOn(Infrastructure.getDefaultWorkerPool());
     }
 
     /**
@@ -390,6 +401,22 @@ public class PluginManager implements PluginHost {
      */
     public PluginRegistry getRegistry() {
         return registry;
+    }
+
+
+    private ReentrantLock lifecycleLock(String pluginId) {
+        if (pluginId == null || pluginId.isBlank()) {
+            throw new IllegalArgumentException("pluginId must not be blank");
+        }
+        return lifecycleLocks[Math.floorMod(pluginId.hashCode(), lifecycleLocks.length)];
+    }
+
+    private static ReentrantLock[] createLifecycleLocks() {
+        ReentrantLock[] locks = new ReentrantLock[64];
+        for (int i = 0; i < locks.length; i++) {
+            locks[i] = new ReentrantLock();
+        }
+        return locks;
     }
 
     private void createDirectoryIfNotExists(Path dir) {

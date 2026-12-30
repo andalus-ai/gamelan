@@ -12,6 +12,9 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -80,6 +83,27 @@ class PluginManagerTest {
     }
 
     @Test
+    void concurrentRegistrationInitializesOnlyOnePluginForAnId() throws Exception {
+        AtomicInteger initializationCount = new AtomicInteger();
+        List<CompletableFuture<Void>> registrations = new ArrayList<>();
+
+        for (int i = 0; i < 24; i++) {
+            GamelanPlugin plugin = new ConcurrentRegistrationPlugin(initializationCount);
+            registrations.add(pluginManager.registerPlugin(plugin)
+                    .subscribeAsCompletionStage()
+                    .toCompletableFuture()
+                    .exceptionally(failure -> null));
+        }
+
+        CompletableFuture.allOf(registrations.toArray(CompletableFuture[]::new))
+                .get(5, TimeUnit.SECONDS);
+
+        assertEquals(1, initializationCount.get(),
+                "Only the plugin that wins registration may run initialize()");
+        assertTrue(pluginManager.getPlugin("concurrent-registration").isPresent());
+    }
+
+    @Test
     void discoverySkipsAlreadyRegisteredClasspathPlugin() {
         TestPlugin plugin = new TestPlugin("existing", lifecycle, false);
         pluginManager.registerPlugin(plugin).await().atMost(Duration.ofSeconds(5));
@@ -92,6 +116,47 @@ class PluginManagerTest {
         assertTrue(loaded.isEmpty());
         assertTrue(pluginManager.getPlugin("existing").isPresent());
         assertTrue(lifecycle.isEmpty());
+    }
+
+    private static final class ConcurrentRegistrationPlugin implements GamelanPlugin {
+
+        private final PluginMetadata metadata = new PluginMetadata(
+                "concurrent-registration",
+                "concurrent-registration",
+                "1.0.0",
+                "test",
+                "concurrent registration test plugin",
+                List.of(),
+                java.util.Map.of());
+        private final AtomicInteger initializationCount;
+
+        private ConcurrentRegistrationPlugin(AtomicInteger initializationCount) {
+            this.initializationCount = initializationCount;
+        }
+
+        @Override
+        public void initialize(PluginContext context) {
+            initializationCount.incrementAndGet();
+            try {
+                Thread.sleep(15);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Interrupted during test initialization", e);
+            }
+        }
+
+        @Override
+        public void start() {
+        }
+
+        @Override
+        public void stop() {
+        }
+
+        @Override
+        public PluginMetadata getMetadata() {
+            return metadata;
+        }
     }
 
     private static final class TestPlugin implements GamelanPlugin {
