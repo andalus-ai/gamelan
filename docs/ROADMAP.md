@@ -604,3 +604,13 @@ this PR's CI completes.
 **[implementation PR #491; CI pending]** The recovery lease owner, optional engine ID, PostgreSQL wake-up outbox owner, and dead-letter audit retention lease owner are injected as `Optional<String>` rather than required strings with empty defaults. This matches their existing generated per-process fallback behavior and avoids requiring a fixed shared owner ID merely to start the distributed runtime when environment configuration is absent or blank.
 
 The change preserves lease ownership semantics and does not alter the fallback generation. Treat the fix as implemented but unverified until the engine, runtime-core, distributed-runtime startup and relevant PostgreSQL integration checks pass on the PR.
+
+
+## gRPC bearer-token identity provider (2026-12-30)
+
+**[implemented on branch; CI pending]** The separate gRPC server now has a dedicated authentication request and IdentityProvider. The gRPC mechanism extracts the Bearer credential; the provider verifies it with SmallRye JWT's JWTParser using standard MP-JWT key/issuer settings and maps verified JWT groups into Quarkus roles. This keeps gRPC authentication independent from the HTTP SmallRye JWT mechanism and avoids relying on an HTTP-only identity provider for the separate gRPC server.
+
+- Runtime hosts explicitly index the SmallRye JWT parser dependency.
+- Production profiles require GAMELAN_JWT_PUBLIC_KEY_LOCATION and GAMELAN_JWT_ISSUER; development defaults remain local-only.
+- The remote gRPC E2E script now supplies those production settings. The end-to-end registration/stream/ack/result path must pass before this security boundary is considered verified.
+- No authentication bypass or anonymous fallback was added. Existing role and executor-ownership checks remain in place.
