@@ -24,6 +24,7 @@ The REST create endpoint overwrites the tenant on the incoming create request wi
 - Caller-supplied REST tenant headers do not establish or override request tenant context.
 - gRPC authenticated-context tests verify subject and tenant claims are copied from the verified JWT, and missing tenant claims clear any previous tenant value.
 - Tenant mismatch tests verify a requested tenant cannot override the authenticated tenant.
+- PostgreSQL repository conformance coverage verifies tenant-A runs cannot be read, snapshotted, locked, or listed by tenant B; a foreign-tenant lock action is never invoked.
 
 ## Deployment requirements
 
