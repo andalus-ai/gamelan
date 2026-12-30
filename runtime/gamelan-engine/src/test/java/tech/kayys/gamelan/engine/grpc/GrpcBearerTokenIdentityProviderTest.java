@@ -22,7 +22,7 @@ import io.smallrye.mutiny.Uni;
 class GrpcBearerTokenIdentityProviderTest {
 
     @Test
-    void verifiesTokenAndMapsVerifiedGroupsToRoles() {
+    void verifiesTokenAndMapsVerifiedGroupsToRoles() throws Exception {
         JWTParser parser = mock(JWTParser.class);
         JsonWebToken jwt = mock(JsonWebToken.class);
         when(jwt.getGroups()).thenReturn(Set.of("gamelan-executor"));
