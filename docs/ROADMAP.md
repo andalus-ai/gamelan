@@ -591,3 +591,8 @@ test-scope Micrometer core for `SimpleMeterRegistry`). The current mainline
 contains the corrected Quarkus 4 import; this branch adds the direct Micrometer
 test dependency. The full build and integration test remain unverified until
 this PR's CI completes.
+
+
+## gRPC request identity interceptor scope (2026-12-30)
+
+**[implementation PR pending CI]** `@AuthenticatedRequestContext` is now restricted to RPC methods and applied individually to the engine and distributed executor service methods. Applying it at service-class scope also intercepted Quarkus-generated `bindService()` setup, which runs before an authenticated request context exists and caused request-scoped `SecurityIdentity` access during gRPC service registration. This correction must pass both runtime startup and authenticated/anonymous RPC tests before it is treated as verified.
