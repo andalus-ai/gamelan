@@ -593,6 +593,9 @@ test dependency. The full build and integration test remain unverified until
 this PR's CI completes.
 
 
+## gRPC request identity interceptor scope (2026-12-30)
+
+**[implementation PR pending CI]** `@AuthenticatedRequestContext` is applied to individual authenticated RPC methods, not service classes. Its Java annotation target retains `TYPE` because the CDI interceptor class itself carries the interceptor binding; service implementations must not use the binding at class scope. Class-level use intercepted Quarkus-generated `bindService()` setup before an authenticated request context existed. This correction must pass runtime startup and authenticated/anonymous RPC tests before it is treated as verified.
 ## Runtime owner identity configuration (2026-12-30)
 
 **[implementation PR #491; CI pending]** The recovery lease owner, optional engine ID, PostgreSQL wake-up outbox owner, and dead-letter audit retention lease owner are injected as `Optional<String>` rather than required strings with empty defaults. This matches their existing generated per-process fallback behavior and avoids requiring a fixed shared owner ID merely to start the distributed runtime when environment configuration is absent or blank.

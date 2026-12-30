@@ -160,6 +160,10 @@ The cross-project capability inventory and consolidation register is maintained 
 - When adding integration-test fixtures, compile the complete Maven test source set. Quarkus 4's `@InjectMock` import is `io.quarkus.test.InjectMock`; add direct test-scope dependencies for test-only utility classes rather than relying on incidental transitive dependencies.
 
 
+## gRPC request identity interceptor scope
+
+- Apply `@AuthenticatedRequestContext` to each authenticated gRPC RPC method, never to the service class. Quarkus-generated `bindService()` setup is not an authenticated request and must not invoke request-scoped `SecurityIdentity` access.
+- The annotation target must include `TYPE` because the CDI interceptor class itself carries the interceptor binding; application services must apply it to RPC methods only, never to the service class. Quarkus-generated `bindService()` setup is not an authenticated request and must not invoke request-scoped `SecurityIdentity` access. Preserve request-context propagation and independent executor-role/ownership checks.
 ## Optional runtime owner identities
 
 - Configuration values that intentionally fall back to a generated per-process owner ID must be injected as `Optional<String>` without an empty-string `defaultValue`; do not inject them as required `String` fields with `defaultValue = ""`.
