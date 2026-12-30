@@ -29,9 +29,7 @@ public class PostgresExecutorOwnershipTestResource implements QuarkusTestResourc
                 "quarkus.datasource.reactive.url", "postgresql://" + postgres.getHost() + ":"
                         + postgres.getMappedPort(5432) + "/" + postgres.getDatabaseName(),
                 "quarkus.datasource.jdbc.url", postgres.getJdbcUrl(),
-                "quarkus.datasource.devservices.enabled", "false",
                 "quarkus.datasource.reactive.max-size", "8",
-                "quarkus.flyway.enabled", "false",
                 "gamelan.engine.id", "gamelan-ownership-test-engine",
                 "gamelan.recovery.distributed-lease.owner-id", "gamelan-ownership-test-recovery",
                 "gamelan.workflow.wakeup.outbox-owner-id", "gamelan-ownership-test-outbox",
