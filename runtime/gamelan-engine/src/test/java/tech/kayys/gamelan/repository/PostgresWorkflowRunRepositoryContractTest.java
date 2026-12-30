@@ -80,6 +80,72 @@ class PostgresWorkflowRunRepositoryContractTest implements WorkflowRunRepository
         assertEquals(initialPersistenceRevision + 1, restored.getPersistenceRevision());
     }
 
+
+    @Test
+    void tenantBoundReadsLocksAndQueriesDoNotExposeAnotherTenantsRun() {
+        tech.kayys.gamelan.engine.tenant.TenantId tenantA =
+                tech.kayys.gamelan.engine.tenant.TenantId.of("tenant-a");
+        tech.kayys.gamelan.engine.tenant.TenantId tenantB =
+                tech.kayys.gamelan.engine.tenant.TenantId.of("tenant-b");
+        WorkflowRun runA = WorkflowRun.create(tenantA, tenantDefinition(tenantA, "tenant-a-definition"), Map.of());
+        WorkflowRun runB = WorkflowRun.create(tenantB, tenantDefinition(tenantB, "tenant-b-definition"), Map.of());
+
+        await(() -> workflowRunRepository.persist(runA));
+        await(() -> workflowRunRepository.persist(runB));
+
+        assertEquals(runA.getId(), await(() -> workflowRunRepository.findById(runA.getId(), tenantA)).getId());
+        org.junit.jupiter.api.Assertions.assertNull(
+                await(() -> workflowRunRepository.findById(runA.getId(), tenantB)),
+                "a tenant-B lookup must not return tenant-A's run");
+        org.junit.jupiter.api.Assertions.assertNull(
+                await(() -> workflowRunRepository.snapshot(runA.getId(), tenantB)),
+                "a tenant-B snapshot lookup must not return tenant-A's snapshot");
+
+        java.util.concurrent.atomic.AtomicBoolean foreignLockActionInvoked =
+                new java.util.concurrent.atomic.AtomicBoolean();
+        org.junit.jupiter.api.Assertions.assertThrows(java.util.NoSuchElementException.class,
+                () -> await(() -> workflowRunRepository.withLock(runA.getId(), tenantB, run -> {
+                    foreignLockActionInvoked.set(true);
+                    return Uni.createFrom().item(run);
+                })),
+                "a tenant-B lock must behave as not-found for tenant-A's run");
+        org.junit.jupiter.api.Assertions.assertFalse(foreignLockActionInvoked.get(),
+                "the foreign tenant must never receive the locked run object");
+
+        List<WorkflowRun> tenantBRuns = await(() -> workflowRunRepository.query(tenantB, null, null, 0, 20));
+        assertEquals(List.of(runB.getId()), tenantBRuns.stream().map(WorkflowRun::getId).toList(),
+                "tenant-scoped listing must exclude tenant-A's run");
+    }
+
+    private WorkflowDefinition tenantDefinition(
+            tech.kayys.gamelan.engine.tenant.TenantId tenantId,
+            String definitionId) {
+        NodeDefinition node = new NodeDefinition(
+                WorkflowRunRepositoryContract.CONTRACT_NODE,
+                "tenant isolation contract node",
+                NodeType.TASK,
+                "local",
+                Map.of(),
+                List.of(),
+                List.of(),
+                RetryPolicy.none(),
+                Duration.ZERO,
+                false);
+        return new WorkflowDefinition(
+                WorkflowDefinitionId.of(definitionId),
+                tenantId,
+                definitionId,
+                "1.0.0",
+                null,
+                WorkflowMode.FLOW,
+                List.of(node),
+                Map.of(),
+                Map.of(),
+                null,
+                RetryPolicy.none(),
+                CompensationPolicy.disabled());
+    }
+
     private WorkflowDefinition versionSeparationDefinition() {
         NodeDefinition node = new NodeDefinition(
                 WorkflowRunRepositoryContract.CONTRACT_NODE,
