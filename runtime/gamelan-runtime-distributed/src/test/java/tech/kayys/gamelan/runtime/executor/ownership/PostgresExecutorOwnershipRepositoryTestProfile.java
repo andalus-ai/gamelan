@@ -1,0 +1,26 @@
+package tech.kayys.gamelan.runtime.executor.ownership;
+
+import java.util.Map;
+
+import io.quarkus.test.junit.QuarkusTestProfile;
+
+/**
+ * Isolates the ownership repository integration test from unrelated runtime
+ * migrations and supplies stable identities for required background lease owners.
+ *
+ * <p>The test resource creates the two ownership tables directly, so Flyway is
+ * deliberately disabled at build time for this test profile.</p>
+ */
+public class PostgresExecutorOwnershipRepositoryTestProfile implements QuarkusTestProfile {
+
+    @Override
+    public Map<String, String> getConfigOverrides() {
+        return Map.of(
+                "quarkus.flyway.enabled", "false",
+                "gamelan.engine.id", "gamelan-ownership-test-engine",
+                "gamelan.recovery.distributed-lease.owner-id", "gamelan-ownership-test-recovery",
+                "gamelan.workflow.wakeup.dead-letter-audit.retention.lease.owner-id",
+                "gamelan-ownership-test-dead-letter-audit",
+                "gamelan.workflow.wakeup.outbox-owner-id", "gamelan-ownership-test-outbox");
+    }
+}
