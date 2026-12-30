@@ -146,7 +146,7 @@ class WorkflowRunWakeupDeadLetterAuditRetentionServiceTest {
                 acquiredAt.plus(Duration.ofMinutes(5)));
         WorkflowRunWakeupDeadLetterAuditRetentionService service = service(sink);
         service.leaseRepository = leaseRepository;
-        service.leaseOwnerId = "owner-a";
+        service.leaseOwnerId = Optional.of("owner-a");
         service.enabled = true;
         service.olderThan = Optional.of(Duration.ofDays(1));
 
@@ -211,7 +211,7 @@ class WorkflowRunWakeupDeadLetterAuditRetentionServiceTest {
         WorkflowRunWakeupDeadLetterAuditRetentionService service = service(sink);
         service.meterRegistry = meterRegistry;
         service.leaseRepository = leaseRepository;
-        service.leaseOwnerId = "owner-a";
+        service.leaseOwnerId = Optional.of("owner-a");
         service.enabled = true;
         service.olderThan = Optional.of(Duration.ofDays(1));
 
