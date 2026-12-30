@@ -1,10 +1,15 @@
 package tech.kayys.gamelan.repository;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 import jakarta.inject.Inject;
@@ -26,6 +31,7 @@ import tech.kayys.gamelan.engine.node.NodeDefinition;
 import tech.kayys.gamelan.engine.node.NodeType;
 import tech.kayys.gamelan.engine.run.RetryPolicy;
 import tech.kayys.gamelan.engine.saga.CompensationPolicy;
+import tech.kayys.gamelan.engine.tenant.TenantId;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinitionId;
 import tech.kayys.gamelan.engine.workflow.WorkflowMode;
 
@@ -80,13 +86,10 @@ class PostgresWorkflowRunRepositoryContractTest implements WorkflowRunRepository
         assertEquals(initialPersistenceRevision + 1, restored.getPersistenceRevision());
     }
 
-
     @Test
     void tenantBoundReadsLocksAndQueriesDoNotExposeAnotherTenantsRun() {
-        tech.kayys.gamelan.engine.tenant.TenantId tenantA =
-                tech.kayys.gamelan.engine.tenant.TenantId.of("tenant-a");
-        tech.kayys.gamelan.engine.tenant.TenantId tenantB =
-                tech.kayys.gamelan.engine.tenant.TenantId.of("tenant-b");
+        TenantId tenantA = TenantId.of("tenant-a");
+        TenantId tenantB = TenantId.of("tenant-b");
         WorkflowRun runA = WorkflowRun.create(tenantA, tenantDefinition(tenantA, "tenant-a-definition"), Map.of());
         WorkflowRun runB = WorkflowRun.create(tenantB, tenantDefinition(tenantB, "tenant-b-definition"), Map.of());
 
@@ -94,22 +97,21 @@ class PostgresWorkflowRunRepositoryContractTest implements WorkflowRunRepository
         await(() -> workflowRunRepository.persist(runB));
 
         assertEquals(runA.getId(), await(() -> workflowRunRepository.findById(runA.getId(), tenantA)).getId());
-        org.junit.jupiter.api.Assertions.assertNull(
+        assertNull(
                 await(() -> workflowRunRepository.findById(runA.getId(), tenantB)),
                 "a tenant-B lookup must not return tenant-A's run");
         org.junit.jupiter.api.Assertions.assertNull(
                 await(() -> workflowRunRepository.snapshot(runA.getId(), tenantB)),
                 "a tenant-B snapshot lookup must not return tenant-A's snapshot");
 
-        java.util.concurrent.atomic.AtomicBoolean foreignLockActionInvoked =
-                new java.util.concurrent.atomic.AtomicBoolean();
-        org.junit.jupiter.api.Assertions.assertThrows(java.util.NoSuchElementException.class,
+        AtomicBoolean foreignLockActionInvoked = new AtomicBoolean();
+        assertThrows(NoSuchElementException.class,
                 () -> await(() -> workflowRunRepository.withLock(runA.getId(), tenantB, run -> {
                     foreignLockActionInvoked.set(true);
                     return Uni.createFrom().item(run);
                 })),
                 "a tenant-B lock must behave as not-found for tenant-A's run");
-        org.junit.jupiter.api.Assertions.assertFalse(foreignLockActionInvoked.get(),
+        assertFalse(foreignLockActionInvoked.get(),
                 "the foreign tenant must never receive the locked run object");
 
         List<WorkflowRun> tenantBRuns = await(() -> workflowRunRepository.query(tenantB, null, null, 0, 20));
@@ -118,7 +120,7 @@ class PostgresWorkflowRunRepositoryContractTest implements WorkflowRunRepository
     }
 
     private WorkflowDefinition tenantDefinition(
-            tech.kayys.gamelan.engine.tenant.TenantId tenantId,
+            TenantId tenantId,
             String definitionId) {
         NodeDefinition node = new NodeDefinition(
                 WorkflowRunRepositoryContract.CONTRACT_NODE,
