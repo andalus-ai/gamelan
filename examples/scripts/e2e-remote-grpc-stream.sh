@@ -112,6 +112,7 @@ start_worker() {
       GAMELAN_EXECUTOR_RUNTIME_ID="remote-e2e-worker" \
       GAMELAN_EXECUTOR_TYPES="remote-stream-e2e" \
       java -Dquarkus.profile=remote-e2e \
+        -Dgamelan.executor.runtime-id=remote-e2e-worker \
         -Dsecurity.jwt.enabled=true \
         -Dsecurity.jwt.token="$worker_jwt" \
         -Dquarkus.http.host=127.0.0.1 \
@@ -141,10 +142,13 @@ start_client() {
 
 wait_for_executor_registration() {
   local registry
+  local expected_executor_id
+  expected_executor_id="$(cat "$WORK/expected-executor-id")"
   for _ in $(seq 1 90); do
     registry="$(curl --silent "http://127.0.0.1:$ENGINE_PORT/api/v1/executors?communicationType=GRPC" || true)"
-    if printf '%s' "$registry" | python3 -c '
-import json, sys
+    if printf '%s' "$registry" | EXPECTED_EXECUTOR_ID="$expected_executor_id" python3 -c '
+import json, os, sys
+expected_executor_id = os.environ["EXPECTED_EXECUTOR_ID"]
 try:
     entries = json.load(sys.stdin)
 except (json.JSONDecodeError, TypeError):
@@ -158,7 +162,9 @@ for entry in entries:
     if (entry.get("executorType") == "remote-stream-e2e"
             and str(entry.get("communicationType", "")).upper() == "GRPC"
             and metadata.get("gamelan.grpc.delivery") == "stream"
-            and metadata.get("gamelan.task.delivery") == "stream"):
+            and metadata.get("gamelan.task.delivery") == "stream"
+            and metadata.get("gamelan.executor.runtime-id") == "remote-e2e-worker"
+            and metadata.get("gamelan.executor.id") == expected_executor_id):
         sys.exit(0)
 sys.exit(1)
 ' >/dev/null 2>&1; then
@@ -233,6 +239,7 @@ subprocess.run(
     check=True,
 )
 (work / "worker.jwt").write_text(signing_input + "." + b64url(signature_path.read_bytes()), encoding="ascii")
+(work / "expected-executor-id").write_text(executor_id, encoding="ascii")
 print(f"Prepared strict executor JWT for {executor_id}")
 PY
 
