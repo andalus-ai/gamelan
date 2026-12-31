@@ -5,7 +5,6 @@ import io.quarkus.grpc.auth.GrpcSecurityMechanism;
 import io.quarkus.security.AuthenticationFailedException;
 import io.quarkus.security.credential.TokenCredential;
 import io.quarkus.security.identity.request.AuthenticationRequest;
-import io.quarkus.security.identity.request.TokenAuthenticationRequest;
 import jakarta.enterprise.context.ApplicationScoped;
 
 /**
@@ -39,6 +38,6 @@ public class GrpcBearerTokenSecurityMechanism implements GrpcSecurityMechanism {
             throw new AuthenticationFailedException("The Bearer token is malformed");
         }
 
-        return new TokenAuthenticationRequest(new TokenCredential(token, "Bearer"));
+        return new GrpcBearerTokenAuthenticationRequest(new TokenCredential(token, "Bearer"));
     }
 }

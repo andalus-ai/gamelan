@@ -1,5 +1,6 @@
 package tech.kayys.gamelan.engine.grpc;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -9,7 +10,6 @@ import org.junit.jupiter.api.Test;
 
 import io.grpc.Metadata;
 import io.quarkus.security.AuthenticationFailedException;
-import io.quarkus.security.identity.request.TokenAuthenticationRequest;
 
 class GrpcBearerTokenSecurityMechanismTest {
 
@@ -21,7 +21,9 @@ class GrpcBearerTokenSecurityMechanismTest {
         metadata.put(GrpcBearerTokenSecurityMechanism.AUTHORIZATION_METADATA_KEY, "Bearer signed-token");
 
         assertTrue(mechanism.handles(metadata));
-        assertInstanceOf(TokenAuthenticationRequest.class, mechanism.createAuthenticationRequest(metadata));
+        GrpcBearerTokenAuthenticationRequest request = assertInstanceOf(
+                GrpcBearerTokenAuthenticationRequest.class, mechanism.createAuthenticationRequest(metadata));
+        assertEquals("signed-token", request.credential().getToken());
     }
 
     @Test
