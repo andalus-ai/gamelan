@@ -206,10 +206,7 @@ public interface WorkflowRunManager {
         Uni<Long> getActiveRunsCount(TenantId tenantId);
 
         /**
-         * Dry-run validation only, no mutation
-         */
-        /**
-         * Legacy unscoped transition validation retained for source compatibility.
+         * Legacy unscoped dry-run transition validation retained for source compatibility.
          * Remote and tenant-aware callers must use the tenant-bound overload.
          */
         @Deprecated(forRemoval = false)
