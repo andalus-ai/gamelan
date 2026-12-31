@@ -212,6 +212,18 @@ public interface WorkflowRunManager {
                         WorkflowRunId runId,
                         RunStatus targetStatus);
 
+        /**
+         * Tenant-bound dry-run validation. Implementations must resolve the run
+         * within the supplied tenant before evaluating its transition.
+         */
+        default Uni<ValidationResult> validateTransition(
+                        WorkflowRunId runId,
+                        TenantId tenantId,
+                        RunStatus targetStatus) {
+                return Uni.createFrom().failure(new UnsupportedOperationException(
+                                "Tenant-bound transition validation is not supported"));
+        }
+
         // ==================== TOKEN MANAGEMENT ====================
 
         /**
