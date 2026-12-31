@@ -455,8 +455,10 @@ gamelan:
         enabled: false
     datasource:
       db-kind: postgresql
+      # The PostgreSQL integration tests provide their own Testcontainers URL.
+      # Keep this build-time value aligned with the test resource/profile overrides.
       devservices:
-        enabled: true
+        enabled: false
     hibernate-orm:
       database.generation: none
     flyway:
