@@ -39,6 +39,17 @@ credentials using the identity provider's normal short-lived-token process.
 Existing executor tokens without `executor_id` must be migrated before
 strict ownership enforcement is enabled.
 
+## Remote gRPC acceptance profile
+
+The `remote-e2e` worker profile is intentionally fail-closed: it enables JWT
+credentials unconditionally and requires the test harness to inject a
+short-lived, test-only workload token. The harness supplies the token through
+both the process environment and the explicit `security.jwt.token` JVM
+property; the SDK refuses to initialize an authenticated channel with a blank
+token. The acceptance script also checks for the JWT interceptor initialization
+message before it waits for executor registration. This test-only keypair is
+not a production credential and must never be reused outside the isolated test.
+
 ## Task ownership and result acceptance
 
 The task-stream broker records the executor assigned each streamed task.
