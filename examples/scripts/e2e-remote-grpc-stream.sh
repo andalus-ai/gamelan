@@ -83,6 +83,7 @@ wait_tcp() {
 start_engine() {
   (
     cd "$WORK"
+    # Override standalone's quarkus.security.enabled=false so the engine verifies worker JWTs.
     exec env \
       GAMELAN_WORKFLOW_STORE_DIR="$STORE/workflow" \
       GAMELAN_AGENT_CONTEXT_DIR="$STORE/agent-context" \
@@ -95,6 +96,8 @@ start_engine() {
       GAMELAN_JWT_ISSUER="gamelan-remote-e2e" \
       java -Dquarkus.http.host=127.0.0.1 \
         -Dquarkus.http.port="$ENGINE_PORT" \
+        -Dmp.jwt.verify.publickey.location="file:$WORK/jwt-public.pem" \
+        -Dmp.jwt.verify.issuer="gamelan-remote-e2e" \
         -jar "$ENGINE_APP/quarkus-run.jar"
   ) >"$WORK/engine.log" 2>&1 &
   ENGINE_PID=$!

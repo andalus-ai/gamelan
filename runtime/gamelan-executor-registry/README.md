@@ -29,7 +29,7 @@ The Gamelan Registry module provides a robust, scalable, and resilient registry 
 
 ## Database migrations
 
-The registry module keeps its Flyway scripts under `db/executor-registry-migration` rather than the shared `db/migration` location. This prevents its legacy registry-table schema from colliding with the distributed runtime's independently managed `executors` table migration. Applications that run this module's registry schema must retain the explicit Flyway location:
+The registry module keeps its Flyway script under `db/executor-registry-migration` rather than the shared `db/migration` location. This prevents its legacy registry-table schema from colliding with the distributed runtime's independently managed `executors` table migration. The registry library does not set `quarkus.flyway.locations` in its packaged configuration: Flyway locations belong to the application that owns and runs the migration. A standalone application that opts into the registry schema must set the location explicitly:
 
 ```properties
 quarkus.flyway.locations=classpath:db/executor-registry-migration
