@@ -557,6 +557,32 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
         }
 
         @Override
+        public Uni<Void> updateContextVariable(WorkflowRunId runId, TenantId tenantId, String key, Object value) {
+                if (runId == null || tenantId == null) {
+                        return Uni.createFrom().failure(new IllegalArgumentException("Run and tenant are required"));
+                }
+                String sql = """
+                                UPDATE workflow_runs
+                                SET context_variables = jsonb_set(
+                                    COALESCE(context_variables, '{}'::jsonb),
+                                    ARRAY[$1],
+                                    $2::text::jsonb,
+                                    true
+                                ),
+                                last_updated_at = NOW()
+                                WHERE run_id = $3 AND tenant_id = $4
+                                """;
+                try {
+                        String jsonValue = isoObjectMapper().writeValueAsString(value);
+                        return pgPool.preparedQuery(sql)
+                                        .execute(Tuple.of(key, jsonValue, runId.value(), tenantId.value()))
+                                        .replaceWithVoid();
+                } catch (Exception e) {
+                        return Uni.createFrom().failure(e);
+                }
+        }
+
+        @Override
         public Uni<Void> updateContextVariable(WorkflowRunId runId, String key, Object value) {
                 // $2 is cast through text: a String bound straight to a jsonb parameter is stored as a
                 // quoted JSON string scalar, which would nest the value as a string inside the document.
@@ -576,6 +602,36 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
                         String jsonValue = isoObjectMapper().writeValueAsString(value);
                         return pgPool.preparedQuery(sql)
                                         .execute(Tuple.of(key, jsonValue, runId.value()))
+                                        .replaceWithVoid();
+                } catch (Exception e) {
+                        return Uni.createFrom().failure(e);
+                }
+        }
+
+        @Override
+        public Uni<Void> updateNodeExecution(
+                        WorkflowRunId runId,
+                        TenantId tenantId,
+                        tech.kayys.gamelan.engine.node.NodeId nodeId,
+                        NodeExecutionSnapshot snapshot) {
+                if (runId == null || tenantId == null) {
+                        return Uni.createFrom().failure(new IllegalArgumentException("Run and tenant are required"));
+                }
+                String sql = """
+                                UPDATE workflow_runs
+                                SET node_executions = jsonb_set(
+                                    COALESCE(node_executions, '{}'::jsonb),
+                                    ARRAY[$1],
+                                    $2::text::jsonb,
+                                    true
+                                ),
+                                last_updated_at = NOW()
+                                WHERE run_id = $3 AND tenant_id = $4
+                                """;
+                try {
+                        String jsonValue = isoObjectMapper().writeValueAsString(snapshot);
+                        return pgPool.preparedQuery(sql)
+                                        .execute(Tuple.of(nodeId.value(), jsonValue, runId.value(), tenantId.value()))
                                         .replaceWithVoid();
                 } catch (Exception e) {
                         return Uni.createFrom().failure(e);
