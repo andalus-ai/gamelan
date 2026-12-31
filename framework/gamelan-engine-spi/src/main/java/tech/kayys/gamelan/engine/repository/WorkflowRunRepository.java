@@ -162,9 +162,6 @@ public interface WorkflowRunRepository {
     }
 
     /**
-     * Surgical update of a single context variable (JSONB performance)
-     */
-    /**
      * Tenant-bound surgical update. Implementations must enforce tenant identity in
      * the authoritative update predicate; checking ownership in a preceding read is
      * not sufficient.
@@ -175,8 +172,8 @@ public interface WorkflowRunRepository {
     }
 
     /**
-     * Legacy unscoped update retained for source compatibility. New callers must use
-     * the tenant-bound overload.
+     * Legacy unscoped JSONB context update retained for source compatibility.
+     * New callers must use the tenant-bound overload.
      */
     @Deprecated(forRemoval = false)
     Uni<Void> updateContextVariable(WorkflowRunId runId, String key, Object value);
