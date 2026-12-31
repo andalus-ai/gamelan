@@ -397,6 +397,43 @@ public class FileWorkflowRunRepository implements WorkflowRunRepository {
     }
 
     @Override
+    public Uni<Void> updateContextVariable(WorkflowRunId runId, TenantId tenantId, String key, Object value) {
+        if (runId == null || tenantId == null) {
+            return Uni.createFrom().failure(new IllegalArgumentException("Run and tenant are required"));
+        }
+        return FilePersistenceSupport.offEventLoop(Uni.createFrom().voidItem().invoke(() ->
+                FilePersistenceSupport.withFileLock(rootDirectory, runPath(runId, tenantId), () -> {
+                    StoredRun stored = readRun(runId, tenantId);
+                    if (stored == null) {
+                        return null;
+                    }
+                    Map<String, Object> variables = new HashMap<>(stored.variables());
+                    variables.put(key, value);
+                    writeRun(stored.withVariables(variables));
+                    return null;
+                })));
+    }
+
+    @Override
+    public Uni<Void> updateNodeExecution(
+            WorkflowRunId runId, TenantId tenantId, NodeId nodeId, NodeExecutionSnapshot snapshot) {
+        if (runId == null || tenantId == null) {
+            return Uni.createFrom().failure(new IllegalArgumentException("Run and tenant are required"));
+        }
+        return FilePersistenceSupport.offEventLoop(Uni.createFrom().voidItem().invoke(() ->
+                FilePersistenceSupport.withFileLock(rootDirectory, runPath(runId, tenantId), () -> {
+                    StoredRun stored = readRun(runId, tenantId);
+                    if (stored == null) {
+                        return null;
+                    }
+                    Map<String, NodeExecutionSnapshot> nodeExecutions = new HashMap<>(stored.nodeExecutions());
+                    nodeExecutions.put(nodeId.value(), snapshot);
+                    writeRun(stored.withNodeExecutions(nodeExecutions));
+                    return null;
+                })));
+    }
+
+    @Override
     public Uni<Void> updateContextVariable(WorkflowRunId runId, String key, Object value) {
         return Uni.createFrom().voidItem().invoke(() -> {
             StoredRun candidate = readRun(runId);
