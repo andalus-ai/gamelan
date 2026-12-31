@@ -114,6 +114,7 @@ start_worker() {
       GAMELAN_ENGINE_GRPC_PORT="$ENGINE_PORT" \
       GAMELAN_EXECUTOR_RUNTIME_ID="remote-e2e-worker" \
       GAMELAN_EXECUTOR_TYPES="remote-stream-e2e" \
+      SECURITY_JWT_TOKEN="$worker_jwt" \
       java -Dquarkus.profile=remote-e2e \
         -Dgamelan.executor.runtime-id=remote-e2e-worker \
         -Dsecurity.jwt.enabled=true \
