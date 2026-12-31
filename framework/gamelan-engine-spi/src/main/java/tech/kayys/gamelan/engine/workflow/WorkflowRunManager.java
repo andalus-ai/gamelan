@@ -208,6 +208,11 @@ public interface WorkflowRunManager {
         /**
          * Dry-run validation only, no mutation
          */
+        /**
+         * Legacy unscoped transition validation retained for source compatibility.
+         * Remote and tenant-aware callers must use the tenant-bound overload.
+         */
+        @Deprecated(forRemoval = false)
         Uni<ValidationResult> validateTransition(
                         WorkflowRunId runId,
                         RunStatus targetStatus);
