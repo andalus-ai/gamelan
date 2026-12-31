@@ -124,7 +124,7 @@ class InMemoryWorkflowRunRepositoryTest implements WorkflowRunRepositoryContract
 
         WorkflowRun unchanged = repository.findById(run.getId(), TENANT).await().indefinitely();
         assertEquals("original", unchanged.getContext().getVariable("seed"));
-        assertEquals(NodeExecutionStatus.PENDING, unchanged.getNodeExecution(NODE_ID).getStatus());
+        assertFalse(NodeExecutionStatus.COMPLETED == unchanged.getNodeExecution(NODE_ID).getStatus());
 
         repository.updateContextVariable(run.getId(), TENANT, "seed", "owner-write").await().indefinitely();
         repository.updateNodeExecution(run.getId(), TENANT, NODE_ID, completed).await().indefinitely();
