@@ -40,3 +40,9 @@ Tenant-aware callers must use repository operations that include both the run ID
 For production REST and gRPC deployments, configure JWT verification against the intended issuer and signing keys. The `tenant_id` claim must be issued by a trusted identity provider and must be bound to the authenticated principal. A tenant header or gRPC metadata field is not a substitute for this claim.
 
 The source-level and unit-test protections do not replace deployment-level integration tests. Before enabling multi-tenant remote access, test both transports against the deployed authentication configuration and verify that a credential for tenant A cannot read, mutate, or enumerate tenant B's workflow runs or definitions.
+
+### Repository adapter coverage
+
+Tenant-bound partial updates are implemented by the PostgreSQL, optimized PostgreSQL, in-memory, and file-backed repositories. The file-backed adapter resolves the tenant-specific storage path before acquiring its file lock; it does not discover a run through an unscoped lookup and then write through that result. In-memory updates compare the stored run tenant while holding the per-run lock. Both PostgreSQL adapters include `tenant_id` in the same `UPDATE` predicate as `run_id`.
+
+Adapters that do not implement the tenant-bound overloads continue to fail closed through the SPI defaults. Do not add a fallback to the deprecated unscoped methods.
