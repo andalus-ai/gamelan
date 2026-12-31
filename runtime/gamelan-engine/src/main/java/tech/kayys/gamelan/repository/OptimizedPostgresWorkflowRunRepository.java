@@ -117,7 +117,7 @@ public class OptimizedPostgresWorkflowRunRepository implements WorkflowRunReposi
                                 updated_at = NOW()
                                 WHERE run_id = $3 AND tenant_id = $4
                                 """;
-                String jsonPath = "{\\" + key + "\\"}";
+                String jsonPath = "{\"" + key + "\"}";
                 String jsonValue = objectMapper.valueToTree(value).toString();
                 return pgPool.preparedQuery(sql)
                                 .execute(Tuple.of(jsonPath, jsonValue, runId.value(), tenantId.value()))
@@ -144,7 +144,7 @@ public class OptimizedPostgresWorkflowRunRepository implements WorkflowRunReposi
                                 updated_at = NOW()
                                 WHERE run_id = $3 AND tenant_id = $4
                                 """;
-                String nodePath = "{\\" + nodeId.value() + "\\"}";
+                String nodePath = "{\"" + nodeId.value() + "\"}";
                 String snapshotJson = objectMapper.valueToTree(snapshot).toString();
                 return pgPool.preparedQuery(sql)
                                 .execute(Tuple.of(nodePath, snapshotJson, runId.value(), tenantId.value()))
