@@ -206,11 +206,25 @@ public interface WorkflowRunManager {
         Uni<Long> getActiveRunsCount(TenantId tenantId);
 
         /**
-         * Dry-run validation only, no mutation
+         * Legacy unscoped dry-run transition validation retained for source compatibility.
+         * Remote and tenant-aware callers must use the tenant-bound overload.
          */
+        @Deprecated(forRemoval = false)
         Uni<ValidationResult> validateTransition(
                         WorkflowRunId runId,
                         RunStatus targetStatus);
+
+        /**
+         * Tenant-bound dry-run validation. Implementations must resolve the run
+         * within the supplied tenant before evaluating its transition.
+         */
+        default Uni<ValidationResult> validateTransition(
+                        WorkflowRunId runId,
+                        TenantId tenantId,
+                        RunStatus targetStatus) {
+                return Uni.createFrom().failure(new UnsupportedOperationException(
+                                "Tenant-bound transition validation is not supported"));
+        }
 
         // ==================== TOKEN MANAGEMENT ====================
 

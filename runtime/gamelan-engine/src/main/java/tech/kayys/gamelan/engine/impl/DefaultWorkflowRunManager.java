@@ -788,6 +788,20 @@ public class DefaultWorkflowRunManager implements tech.kayys.gamelan.engine.work
                                 .map(run -> transitionValidator.validate(run.getStatus(), targetStatus));
         }
 
+        @Override
+        public Uni<ValidationResult> validateTransition(
+                        WorkflowRunId runId,
+                        TenantId tenantId,
+                        RunStatus targetStatus) {
+                if (runId == null || tenantId == null) {
+                        return Uni.createFrom().failure(new IllegalArgumentException("Run and tenant are required"));
+                }
+                return runRepository.findById(runId, tenantId)
+                                .onItem().ifNull().failWith(() -> new NoSuchElementException(
+                                                "WorkflowRun not found: " + runId.value()))
+                                .map(run -> transitionValidator.validate(run.getStatus(), targetStatus));
+        }
+
         // ==================== TOKEN ====================
 
         @Override

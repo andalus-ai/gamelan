@@ -94,7 +94,7 @@ class PostgresWorkflowRunRepositoryContractTest implements WorkflowRunRepository
         WorkflowDefinition definitionB = tenantDefinition(tenantB, "tenant-b-definition");
         prepareWorkflowDefinition(definitionA);
         prepareWorkflowDefinition(definitionB);
-        WorkflowRun runA = WorkflowRun.create(tenantA, definitionA, Map.of());
+        WorkflowRun runA = WorkflowRun.create(tenantA, definitionA, Map.of("seed", "original"));
         WorkflowRun runB = WorkflowRun.create(tenantB, definitionB, Map.of());
 
         await(() -> workflowRunRepository.persist(runA));
@@ -121,6 +121,18 @@ class PostgresWorkflowRunRepositoryContractTest implements WorkflowRunRepository
         List<WorkflowRun> tenantBRuns = await(() -> workflowRunRepository.query(tenantB, null, null, 0, 20));
         assertEquals(List.of(runB.getId()), tenantBRuns.stream().map(WorkflowRun::getId).toList(),
                 "tenant-scoped listing must exclude tenant-A's run");
+
+        await(() -> workflowRunRepository.updateContextVariable(
+                runA.getId(), tenantB, "seed", "tenant-b-write"));
+        WorkflowRun unchanged = await(() -> workflowRunRepository.findById(runA.getId(), tenantA));
+        assertEquals("original", unchanged.getContext().getVariable("seed"),
+                "a tenant-B surgical update must not mutate tenant-A's run");
+
+        await(() -> workflowRunRepository.updateContextVariable(
+                runA.getId(), tenantA, "seed", "tenant-a-write"));
+        WorkflowRun updated = await(() -> workflowRunRepository.findById(runA.getId(), tenantA));
+        assertEquals("tenant-a-write", updated.getContext().getVariable("seed"),
+                "the owning tenant must be able to update its own run");
     }
 
     private WorkflowDefinition tenantDefinition(

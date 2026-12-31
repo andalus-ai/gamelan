@@ -162,12 +162,39 @@ public interface WorkflowRunRepository {
     }
 
     /**
-     * Surgical update of a single context variable (JSONB performance)
+     * Tenant-bound surgical update. Implementations must enforce tenant identity in
+     * the authoritative update predicate; checking ownership in a preceding read is
+     * not sufficient.
      */
+    default Uni<Void> updateContextVariable(WorkflowRunId runId, TenantId tenantId, String key, Object value) {
+        return Uni.createFrom().failure(new UnsupportedOperationException(
+                "Tenant-bound context-variable updates are not supported by this repository"));
+    }
+
+    /**
+     * Legacy unscoped JSONB context update retained for source compatibility.
+     * New callers must use the tenant-bound overload.
+     */
+    @Deprecated(forRemoval = false)
     Uni<Void> updateContextVariable(WorkflowRunId runId, String key, Object value);
 
     /**
-     * Surgical update of a node execution status/output
+     * Tenant-bound surgical update. Implementations must enforce tenant identity in
+     * the authoritative update predicate.
      */
+    default Uni<Void> updateNodeExecution(
+            WorkflowRunId runId,
+            TenantId tenantId,
+            tech.kayys.gamelan.engine.node.NodeId nodeId,
+            tech.kayys.gamelan.engine.node.NodeExecutionSnapshot snapshot) {
+        return Uni.createFrom().failure(new UnsupportedOperationException(
+                "Tenant-bound node-execution updates are not supported by this repository"));
+    }
+
+    /**
+     * Legacy unscoped update retained for source compatibility. New callers must use
+     * the tenant-bound overload.
+     */
+    @Deprecated(forRemoval = false)
     Uni<Void> updateNodeExecution(WorkflowRunId runId, tech.kayys.gamelan.engine.node.NodeId nodeId, tech.kayys.gamelan.engine.node.NodeExecutionSnapshot snapshot);
 }
