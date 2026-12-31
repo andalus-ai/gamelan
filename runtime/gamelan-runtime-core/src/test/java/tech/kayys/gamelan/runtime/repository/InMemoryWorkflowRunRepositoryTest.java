@@ -100,6 +100,41 @@ class InMemoryWorkflowRunRepositoryTest implements WorkflowRunRepositoryContract
     }
 
     @Test
+    void tenantBoundPartialUpdates_cannotMutateAnotherTenantsRun() {
+        InMemoryWorkflowRunRepository repository = new InMemoryWorkflowRunRepository();
+        TenantId otherTenant = TenantId.of("tenant-2");
+        WorkflowRun run = WorkflowRun.create(TENANT, definition(), Map.of("seed", "original"));
+        run.start();
+        repository.persist(run).await().indefinitely();
+
+        NodeExecutionSnapshot completed = new NodeExecutionSnapshot(
+                NODE_ID.value(),
+                NodeExecutionStatus.COMPLETED.name(),
+                1,
+                Instant.now().minusSeconds(2),
+                Instant.now(),
+                null,
+                Map.of("result", "ok"),
+                null);
+
+        repository.updateContextVariable(run.getId(), otherTenant, "seed", "foreign-write")
+                .await().indefinitely();
+        repository.updateNodeExecution(run.getId(), otherTenant, NODE_ID, completed)
+                .await().indefinitely();
+
+        WorkflowRun unchanged = repository.findById(run.getId(), TENANT).await().indefinitely();
+        assertEquals("original", unchanged.getContext().getVariable("seed"));
+        assertEquals(NodeExecutionStatus.PENDING, unchanged.getNodeExecution(NODE_ID).getStatus());
+
+        repository.updateContextVariable(run.getId(), TENANT, "seed", "owner-write").await().indefinitely();
+        repository.updateNodeExecution(run.getId(), TENANT, NODE_ID, completed).await().indefinitely();
+
+        WorkflowRun updated = repository.findById(run.getId(), TENANT).await().indefinitely();
+        assertEquals("owner-write", updated.getContext().getVariable("seed"));
+        assertEquals(NodeExecutionStatus.COMPLETED, updated.getNodeExecution(NODE_ID).getStatus());
+    }
+
+    @Test
     void query_withCursorTraversesTenantScopedRunsWithoutDuplicates() {
         InMemoryWorkflowRunRepository repository = new InMemoryWorkflowRunRepository();
         TenantId otherTenant = TenantId.of("tenant-2");
