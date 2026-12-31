@@ -26,6 +26,15 @@ The REST create endpoint overwrites the tenant on the incoming create request wi
 - Tenant mismatch tests verify a requested tenant cannot override the authenticated tenant.
 - PostgreSQL repository conformance coverage verifies tenant-A runs cannot be read, snapshotted, locked, or listed by tenant B; a foreign-tenant lock action is never invoked.
 
+## Tenant-bound persistence operations
+
+Tenant-aware callers must use repository operations that include both the run ID and trusted tenant ID in the authoritative database predicate. A preceding ownership read is not an adequate substitute for a tenant predicate on a write.
+
+- Tenant-bound `updateContextVariable` and `updateNodeExecution` overloads are available on `WorkflowRunRepository`.
+- The PostgreSQL implementation includes both `run_id` and `tenant_id` in the `UPDATE` predicate.
+- Legacy unscoped overloads remain for source compatibility and are deprecated. New application, transport, and executor code must not call them.
+- Tenant-bound transition validation resolves the run through `findById(runId, tenantId)` before evaluating its current status. The legacy unscoped validation API remains for compatibility and must not be exposed at a remote tenant boundary.
+
 ## Deployment requirements
 
 For production REST and gRPC deployments, configure JWT verification against the intended issuer and signing keys. The `tenant_id` claim must be issued by a trusted identity provider and must be bound to the authenticated principal. A tenant header or gRPC metadata field is not a substitute for this claim.
