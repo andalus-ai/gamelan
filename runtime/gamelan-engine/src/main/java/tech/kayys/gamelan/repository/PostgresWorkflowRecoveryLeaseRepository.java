@@ -64,7 +64,9 @@ public class PostgresWorkflowRecoveryLeaseRepository implements WorkflowRecovery
             return Uni.createFrom().voidItem();
         }
         String sql = """
-                DELETE FROM workflow_recovery_leases
+                UPDATE workflow_recovery_leases
+                SET expires_at = clock_timestamp() - INTERVAL '1 microsecond',
+                    updated_at = clock_timestamp()
                 WHERE lease_name = $1
                   AND owner_id = $2
                   AND fencing_token = $3
