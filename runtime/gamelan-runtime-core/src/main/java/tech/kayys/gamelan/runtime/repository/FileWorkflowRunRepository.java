@@ -398,8 +398,9 @@ public class FileWorkflowRunRepository implements WorkflowRunRepository {
 
     @Override
     public Uni<Void> updateContextVariable(WorkflowRunId runId, TenantId tenantId, String key, Object value) {
-        if (runId == null || tenantId == null) {
-            return Uni.createFrom().failure(new IllegalArgumentException("Run and tenant are required"));
+        if (runId == null || tenantId == null || key == null || key.isBlank()) {
+            return Uni.createFrom().failure(
+                    new IllegalArgumentException("Run, tenant, and non-blank context key are required"));
         }
         return FilePersistenceSupport.offEventLoop(Uni.createFrom().voidItem().invoke(() ->
                 FilePersistenceSupport.withFileLock(rootDirectory, runPath(runId, tenantId), () -> {
@@ -417,8 +418,9 @@ public class FileWorkflowRunRepository implements WorkflowRunRepository {
     @Override
     public Uni<Void> updateNodeExecution(
             WorkflowRunId runId, TenantId tenantId, NodeId nodeId, NodeExecutionSnapshot snapshot) {
-        if (runId == null || tenantId == null) {
-            return Uni.createFrom().failure(new IllegalArgumentException("Run and tenant are required"));
+        if (runId == null || tenantId == null || nodeId == null || snapshot == null) {
+            return Uni.createFrom().failure(
+                    new IllegalArgumentException("Run, tenant, node, and snapshot are required"));
         }
         return FilePersistenceSupport.offEventLoop(Uni.createFrom().voidItem().invoke(() ->
                 FilePersistenceSupport.withFileLock(rootDirectory, runPath(runId, tenantId), () -> {
