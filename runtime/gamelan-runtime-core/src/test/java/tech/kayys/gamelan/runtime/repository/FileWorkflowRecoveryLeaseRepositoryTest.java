@@ -112,6 +112,7 @@ class FileWorkflowRecoveryLeaseRepositoryTest {
 
         assertFalse(stillBlocked.acquired());
         assertTrue(releasedOwnerC.acquired());
+        assertEquals(2L, releasedOwnerC.fencingToken());
     }
 
     @Test
