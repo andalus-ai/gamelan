@@ -1,6 +1,6 @@
 # Gamelan roadmap
 
-> Status: implementation roadmap, reconciled 2026-12-20 against the current `main` source/build files and in-progress pull requests. Historical phase notes retain their original evidence labels and dates; re-verify them before treating them as current. A source-level implementation note is not a passing test or production qualification.
+> Status: implementation roadmap, reconciled 2027-01-02 against the current `main` source/build files and in-progress pull requests. Historical phase notes retain their original evidence labels and dates; re-verify them before treating them as current. A source-level implementation note is not a passing test or production qualification.
 
 This roadmap says what Gamelan should provide so the same engine and workflow semantics serve three
 kinds of consumer, as [runtime-modes.md](architecture/runtime-modes.md) already requires:
@@ -27,6 +27,14 @@ This snapshot reconciles the older phase notes with the implementation visible o
 - **Executor ownership:** workload identity resolution is wired into both engine and distributed gRPC executor services; the distributed runtime contains a PostgreSQL ownership adapter and Flyway V14 migration. Strict per-executor JWT remains the default. Workload-mode RPC conformance tests for both services, PostgreSQL concurrency/transaction tests, and claim-success/registry-failure recovery tests remain open. See [current implementation conformance](architecture/current-implementation-conformance.md).
 - **Recent RPC correctness:** task-result reporting retains task ownership after failed result reports; cursor page-size validation has been added across SDK/transports. The open PR #380 adds cursor-query repository conformance tests; it is not merged and must not be described as part of `main`.
 - **Standalone/distributed:** both runtime modules and optional protocol/infrastructure integrations exist. Their compile status does not prove operational readiness, crash consistency or production qualification.
+
+## Recovery lease generation safety — implementation staged
+
+- The recovery lease SPI now carries a monotonically increasing generation token while retaining the original five-argument constructor and factory for source compatibility.
+- PostgreSQL and file adapters separate acquisition from renewal. Renewal compares the exact lease name, owner ID, and fencing token; release uses the same compare-and-set identity and expires rather than deletes the stored lease so generations do not reset.
+- Standalone and distributed Flyway V16 migrations add the PostgreSQL token column. File records written before the field existed default to generation zero and advance on the next successful acquisition.
+- The recovery service renews the exact handle and checks it between individual run recoveries, not only between scan pages/chunks.
+- **Not yet production-qualified:** CI, Testcontainers concurrency/upgrade coverage, and coordinated deployment verification are pending. Old and new application versions must not overlap during migration because older releases still delete leases by owner ID. The token is not yet checked inside every authoritative workflow-run mutation transaction; see [recovery lease generation safety](security/recovery-lease-generation.md). Do not claim end-to-end stale-worker fencing is complete.
 
 ## Workflow persistence correctness — active work
 
