@@ -44,6 +44,7 @@ class FileWorkflowRecoveryLeaseRepositoryTest {
                 NOW.plusSeconds(61)).await().indefinitely();
 
         assertTrue(ownerA.acquired());
+        assertEquals(1L, ownerA.fencingToken());
         assertEquals(NOW.plus(TTL), ownerA.expiresAt());
         assertTrue(Files.isRegularFile(leasePath(LEASE_NAME)));
         assertFalse(blockedOwnerB.acquired());
@@ -57,11 +58,13 @@ class FileWorkflowRecoveryLeaseRepositoryTest {
 
         WorkflowRecoveryLease first = repository.tryAcquireRecoveryLease(LEASE_NAME, "owner-a", TTL, NOW)
                 .await().indefinitely();
-        WorkflowRecoveryLease renewed = repository.tryAcquireRecoveryLease(
-                LEASE_NAME,
-                "owner-a",
-                TTL,
-                NOW.plusSeconds(30)).await().indefinitely();
+        WorkflowRecoveryLease duplicateAcquire = repository.tryAcquireRecoveryLease(
+                LEASE_NAME, "owner-a", TTL, NOW.plusSeconds(10)).await().indefinitely();
+        WorkflowRecoveryLease renewed = repository.renewRecoveryLease(
+                first, TTL, NOW.plusSeconds(30)).await().indefinitely();
+        WorkflowRecoveryLease staleRenewal = repository.renewRecoveryLease(
+                first, TTL, NOW.plusSeconds(31)).await().indefinitely();
+        repository.releaseRecoveryLease(first).await().indefinitely();
         WorkflowRecoveryLease blockedOwnerB = repository.tryAcquireRecoveryLease(
                 LEASE_NAME,
                 "owner-b",
@@ -74,9 +77,13 @@ class FileWorkflowRecoveryLeaseRepositoryTest {
                 NOW.plusSeconds(91)).await().indefinitely();
 
         assertTrue(first.acquired());
+        assertFalse(duplicateAcquire.acquired());
         assertTrue(renewed.acquired());
+        assertEquals(1L, first.fencingToken());
+        assertEquals(2L, renewed.fencingToken());
         assertEquals(NOW.plusSeconds(30), renewed.acquiredAt());
         assertEquals(NOW.plusSeconds(90), renewed.expiresAt());
+        assertFalse(staleRenewal.acquired());
         assertFalse(blockedOwnerB.acquired());
         assertTrue(expiredOwnerB.acquired());
     }
@@ -108,6 +115,7 @@ class FileWorkflowRecoveryLeaseRepositoryTest {
 
         assertFalse(stillBlocked.acquired());
         assertTrue(releasedOwnerC.acquired());
+        assertEquals(2L, releasedOwnerC.fencingToken());
     }
 
     @Test

@@ -64,18 +64,20 @@ public class FileWorkflowRecoveryLeaseRepository implements WorkflowRecoveryLeas
 
             return FilePersistenceSupport.withFileLock(rootDirectory, path, () -> {
                 StoredRecoveryLease current = readLease(path);
-                if (current != null && !current.expiredAt(acquiredAt) && !safeOwnerId.equals(current.ownerId())) {
+                if (current != null && !current.expiredAt(acquiredAt)) {
                     return WorkflowRecoveryLease.notAcquired(safeLeaseName, safeOwnerId);
                 }
 
+                long fencingToken = nextFencingToken(current);
                 StoredRecoveryLease next = new StoredRecoveryLease(
                         safeLeaseName,
                         safeOwnerId,
                         acquiredAt,
                         expiresAt,
-                        acquiredAt);
+                        acquiredAt,
+                        fencingToken);
                 FilePersistenceSupport.writeAtomic(rootDirectory, path, next, mapper());
-                return WorkflowRecoveryLease.acquired(safeLeaseName, safeOwnerId, acquiredAt, expiresAt);
+                return WorkflowRecoveryLease.acquired(safeLeaseName, safeOwnerId, acquiredAt, expiresAt, fencingToken);
             });
         });
     }
@@ -90,12 +92,63 @@ public class FileWorkflowRecoveryLeaseRepository implements WorkflowRecoveryLeas
             Path path = leasePath(lease.leaseName());
             FilePersistenceSupport.withFileLock(rootDirectory, path, () -> {
                 StoredRecoveryLease current = readLease(path);
-                if (current != null && lease.ownerId().equals(current.ownerId())) {
-                    FilePersistenceSupport.deleteIfExists(rootDirectory, path);
+                if (current != null
+                        && lease.ownerId().equals(current.ownerId())
+                        && lease.fencingToken() > 0
+                        && lease.fencingToken() == current.fencingToken()) {
+                    StoredRecoveryLease released = new StoredRecoveryLease(
+                            current.leaseName(),
+                            current.ownerId(),
+                            current.acquiredAt(),
+                            Instant.EPOCH,
+                            Instant.now(),
+                            current.fencingToken());
+                    FilePersistenceSupport.writeAtomic(rootDirectory, path, released, mapper());
                 }
                 return null;
             });
         });
+    }
+
+    @Override
+    public Uni<WorkflowRecoveryLease> renewRecoveryLease(
+            WorkflowRecoveryLease lease,
+            Duration ttl,
+            Instant now) {
+        return Uni.createFrom().item(() -> {
+            if (lease == null || !lease.acquired() || lease.fencingToken() <= 0) {
+                return WorkflowRecoveryLease.notAcquired(
+                        lease != null ? lease.leaseName() : "invalid-lease",
+                        lease != null ? lease.ownerId() : "invalid-owner");
+            }
+            Instant renewedAt = now != null ? now : Instant.now();
+            Duration safeTtl = positiveDuration(ttl, DEFAULT_TTL);
+            Path path = leasePath(lease.leaseName());
+            return FilePersistenceSupport.withFileLock(rootDirectory, path, () -> {
+                StoredRecoveryLease current = readLease(path);
+                if (current == null
+                        || !lease.ownerId().equals(current.ownerId())
+                        || lease.fencingToken() != current.fencingToken()
+                        || current.expiredAt(renewedAt)) {
+                    return WorkflowRecoveryLease.notAcquired(lease.leaseName(), lease.ownerId());
+                }
+                long nextToken = nextFencingToken(current);
+                Instant expiresAt = renewedAt.plus(safeTtl);
+                StoredRecoveryLease renewed = new StoredRecoveryLease(
+                        lease.leaseName(), lease.ownerId(), renewedAt, expiresAt, renewedAt, nextToken);
+                FilePersistenceSupport.writeAtomic(rootDirectory, path, renewed, mapper());
+                return WorkflowRecoveryLease.acquired(
+                        lease.leaseName(), lease.ownerId(), renewedAt, expiresAt, nextToken);
+            });
+        });
+    }
+
+    private static long nextFencingToken(StoredRecoveryLease current) {
+        try {
+            return Math.incrementExact(current != null ? current.fencingToken() : 0L);
+        } catch (ArithmeticException overflow) {
+            throw new IllegalStateException("Recovery lease fencing token exhausted", overflow);
+        }
     }
 
     private StoredRecoveryLease readLease(Path path) {
@@ -148,7 +201,8 @@ public class FileWorkflowRecoveryLeaseRepository implements WorkflowRecoveryLeas
             String ownerId,
             Instant acquiredAt,
             Instant expiresAt,
-            Instant updatedAt) {
+            Instant updatedAt,
+            long fencingToken) {
 
         private boolean expiredAt(Instant reference) {
             return expiresAt == null || !expiresAt.isAfter(reference);

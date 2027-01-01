@@ -40,17 +40,19 @@ public class PostgresWorkflowRecoveryLeaseRepository implements WorkflowRecovery
                            ($3::bigint * INTERVAL '1 millisecond') AS ttl
                 )
                 INSERT INTO workflow_recovery_leases
-                    (lease_name, owner_id, acquired_at, expires_at, updated_at)
-                SELECT $1, $2, lease_clock.acquired_at, lease_clock.acquired_at + lease_clock.ttl, lease_clock.acquired_at
+                    (lease_name, owner_id, acquired_at, expires_at, updated_at, fencing_token)
+                SELECT $1, $2, lease_clock.acquired_at,
+                       lease_clock.acquired_at + lease_clock.ttl,
+                       lease_clock.acquired_at, 1
                 FROM lease_clock
                 ON CONFLICT (lease_name) DO UPDATE
                 SET owner_id = EXCLUDED.owner_id,
                     acquired_at = EXCLUDED.acquired_at,
                     expires_at = EXCLUDED.expires_at,
-                    updated_at = EXCLUDED.updated_at
+                    updated_at = EXCLUDED.updated_at,
+                    fencing_token = workflow_recovery_leases.fencing_token + 1
                 WHERE workflow_recovery_leases.expires_at <= EXCLUDED.acquired_at
-                   OR workflow_recovery_leases.owner_id = $2
-                RETURNING lease_name, owner_id, acquired_at, expires_at
+                RETURNING lease_name, owner_id, acquired_at, expires_at, fencing_token
                 """;
 
         return pgPool.preparedQuery(sql)
@@ -64,13 +66,51 @@ public class PostgresWorkflowRecoveryLeaseRepository implements WorkflowRecovery
             return Uni.createFrom().voidItem();
         }
         String sql = """
-                DELETE FROM workflow_recovery_leases
+                UPDATE workflow_recovery_leases
+                SET expires_at = clock_timestamp() - INTERVAL '1 microsecond',
+                    updated_at = clock_timestamp()
                 WHERE lease_name = $1
                   AND owner_id = $2
+                  AND fencing_token = $3
                 """;
         return pgPool.preparedQuery(sql)
-                .execute(Tuple.of(lease.leaseName(), lease.ownerId()))
+                .execute(Tuple.of(lease.leaseName(), lease.ownerId(), lease.fencingToken()))
                 .replaceWithVoid();
+    }
+
+    @Override
+    public Uni<WorkflowRecoveryLease> renewRecoveryLease(
+            WorkflowRecoveryLease lease,
+            Duration ttl,
+            Instant now) {
+        if (lease == null || !lease.acquired() || lease.fencingToken() <= 0) {
+            return Uni.createFrom().item(WorkflowRecoveryLease.notAcquired(
+                    lease != null ? lease.leaseName() : "invalid-lease",
+                    lease != null ? lease.ownerId() : "invalid-owner"));
+        }
+        Duration safeTtl = positiveDuration(ttl, DEFAULT_TTL);
+        long ttlMillis = Math.max(1L, safeTtl.toMillis());
+        String sql = """
+                WITH lease_clock AS (
+                    SELECT clock_timestamp() AS renewed_at,
+                           ($4::bigint * INTERVAL '1 millisecond') AS ttl
+                )
+                UPDATE workflow_recovery_leases AS lease
+                SET acquired_at = lease_clock.renewed_at,
+                    expires_at = lease_clock.renewed_at + lease_clock.ttl,
+                    updated_at = lease_clock.renewed_at,
+                    fencing_token = lease.fencing_token + 1
+                FROM lease_clock
+                WHERE lease.lease_name = $1
+                  AND lease.owner_id = $2
+                  AND lease.fencing_token = $3
+                  AND lease.expires_at > lease_clock.renewed_at
+                RETURNING lease.lease_name, lease.owner_id, lease.acquired_at,
+                          lease.expires_at, lease.fencing_token
+                """;
+        return pgPool.preparedQuery(sql)
+                .execute(Tuple.of(lease.leaseName(), lease.ownerId(), lease.fencingToken(), ttlMillis))
+                .map(rows -> leaseFromRows(rows, lease.leaseName(), lease.ownerId()));
     }
 
     private static WorkflowRecoveryLease leaseFromRows(RowSet<Row> rows, String leaseName, String ownerId) {
@@ -86,7 +126,8 @@ public class PostgresWorkflowRecoveryLeaseRepository implements WorkflowRecovery
                 leaseName,
                 ownerId,
                 readInstant(row, "acquired_at"),
-                readInstant(row, "expires_at"));
+                readInstant(row, "expires_at"),
+                row.getLong("fencing_token") != null ? row.getLong("fencing_token") : 0L);
     }
 
     private static Instant readInstant(Row row, String column) {
