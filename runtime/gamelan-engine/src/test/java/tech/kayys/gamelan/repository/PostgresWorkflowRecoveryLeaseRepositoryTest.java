@@ -137,6 +137,8 @@ class PostgresWorkflowRecoveryLeaseRepositoryTest {
         verify(pgPool).preparedQuery(sql.capture());
         verify(preparedQuery).execute(tuple.capture());
         assertTrue(sql.getValue().contains("fencing_token = $3"));
+        assertTrue(sql.getValue().contains("UPDATE workflow_recovery_leases"));
+        assertFalse(sql.getValue().contains("DELETE FROM workflow_recovery_leases"));
         assertEquals("workflow-recovery", tuple.getValue().getString(0));
         assertEquals("owner-a", tuple.getValue().getString(1));
         assertEquals(12L, tuple.getValue().getLong(2));
