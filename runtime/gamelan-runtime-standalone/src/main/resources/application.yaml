@@ -15,6 +15,14 @@ quarkus:
   devservices:
     enabled: false
   # ==================== CORE CONFIGURATION ====================
+  # The standalone runtime intentionally combines the Quarkus HTTP JWT
+  # extension with SmallRye JWT's parser for the separate gRPC server.
+  # Both libraries expose a JsonWebToken producer; retain Quarkus' producer
+  # for HTTP authentication and exclude only SmallRye's duplicate producer.
+  arc:
+    exclude-types:
+      - io.smallrye.jwt.auth.cdi.PrincipalProducer
+
   index-dependency:
     gamelan-common:
       group-id: tech.kayys.gamelan
