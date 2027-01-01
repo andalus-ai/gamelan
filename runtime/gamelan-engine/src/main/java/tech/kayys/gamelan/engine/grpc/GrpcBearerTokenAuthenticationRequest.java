@@ -1,9 +1,9 @@
 package tech.kayys.gamelan.engine.grpc;
 
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 
 import io.quarkus.security.credential.TokenCredential;
 import io.quarkus.security.identity.request.AuthenticationRequest;
@@ -22,24 +22,51 @@ import io.quarkus.security.identity.request.AuthenticationRequest;
 public final class GrpcBearerTokenAuthenticationRequest implements AuthenticationRequest {
 
     private final TokenCredential credential;
-    private final Map<String, Object> attributes = new HashMap<>();
+    private final Map<String, Object> attributes;
 
+    /**
+     * Retains the original one-argument construction API.
+     */
     public GrpcBearerTokenAuthenticationRequest(TokenCredential credential) {
-        this.credential = Objects.requireNonNull(credential, "credential");
+        this(credential, Map.of());
+    }
+
+    /**
+     * Retains the original credential-and-attributes construction API.
+     */
+    public GrpcBearerTokenAuthenticationRequest(
+            TokenCredential credential,
+            Map<String, Object> attributes) {
+        this.credential = Objects.requireNonNull(credential, "credential must not be null");
+        this.attributes = new ConcurrentHashMap<>(
+                Objects.requireNonNull(attributes, "attributes must not be null"));
     }
 
     public TokenCredential credential() {
         return credential;
     }
 
-    @Override
-    public synchronized Map<String, Object> getAttributes() {
-        return Collections.unmodifiableMap(new HashMap<>(attributes));
+    /**
+     * Retains the former record-style attributes accessor.
+     */
+    public Map<String, Object> attributes() {
+        return getAttributes();
     }
 
     @Override
-    public synchronized void setAttribute(String name, Object value) {
-        Objects.requireNonNull(name, "name");
+    @SuppressWarnings("unchecked")
+    public <T> T getAttribute(String name) {
+        return (T) attributes.get(name);
+    }
+
+    @Override
+    public Map<String, Object> getAttributes() {
+        return Collections.unmodifiableMap(new ConcurrentHashMap<>(attributes));
+    }
+
+    @Override
+    public void setAttribute(String name, Object value) {
+        Objects.requireNonNull(name, "attribute name must not be null");
         if (value == null) {
             attributes.remove(name);
         } else {
