@@ -96,7 +96,14 @@ public class FileWorkflowRecoveryLeaseRepository implements WorkflowRecoveryLeas
                         && lease.ownerId().equals(current.ownerId())
                         && lease.fencingToken() > 0
                         && lease.fencingToken() == current.fencingToken()) {
-                    FilePersistenceSupport.deleteIfExists(rootDirectory, path);
+                    StoredRecoveryLease released = new StoredRecoveryLease(
+                            current.leaseName(),
+                            current.ownerId(),
+                            current.acquiredAt(),
+                            Instant.EPOCH,
+                            Instant.now(),
+                            current.fencingToken());
+                    FilePersistenceSupport.writeAtomic(rootDirectory, path, released, mapper());
                 }
                 return null;
             });
