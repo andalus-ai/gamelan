@@ -22,6 +22,22 @@ import io.smallrye.mutiny.Uni;
 class GrpcBearerTokenIdentityProviderTest {
 
     @Test
+    void supportsQuarkusAuthenticationRequestAttributes() {
+        GrpcBearerTokenAuthenticationRequest request =
+                new GrpcBearerTokenAuthenticationRequest(
+                        new io.quarkus.security.credential.TokenCredential("signed-token", "Bearer"));
+
+        request.setAttribute("trace-id", "trace-123");
+
+        assertEquals("trace-123", request.getAttributes().get("trace-id"));
+        assertThrows(UnsupportedOperationException.class,
+                () -> request.getAttributes().put("other", "value"));
+
+        request.setAttribute("trace-id", null);
+        assertTrue(request.getAttributes().isEmpty());
+    }
+
+    @Test
     void verifiesTokenAndMapsVerifiedGroupsToRoles() throws Exception {
         JWTParser parser = mock(JWTParser.class);
         JsonWebToken jwt = mock(JsonWebToken.class);
