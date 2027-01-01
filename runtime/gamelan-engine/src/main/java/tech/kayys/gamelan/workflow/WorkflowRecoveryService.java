@@ -344,20 +344,24 @@ public class WorkflowRecoveryService {
             int end = Math.min(start + concurrency, runs.size());
             List<WorkflowRun> chunk = new ArrayList<>(runs.subList(start, end));
             recovery = recovery.chain(accumulated -> renewRecoveryLeaseIfDue(leaseContext, metrics)
-                    .flatMap(ignored -> recoverRunChunk(chunk))
+                    .flatMap(ignored -> recoverRunChunk(chunk, leaseContext, metrics))
                     .map(accumulated::plus));
         }
         return recovery;
     }
 
-    private Uni<RecoverySweepResult> recoverRunChunk(List<WorkflowRun> runs) {
+    private Uni<RecoverySweepResult> recoverRunChunk(
+            List<WorkflowRun> runs,
+            RecoveryLeaseContext leaseContext,
+            RecoveryMetrics metrics) {
         if (runs == null || runs.isEmpty()) {
             return Uni.createFrom().item(RecoverySweepResult.empty());
         }
         // Sequential on purpose: see the maxConcurrentRuns field documentation.
         Uni<List<RecoveryRunResult>> recovered = Uni.createFrom().item(new ArrayList<>(runs.size()));
         for (WorkflowRun run : runs) {
-            recovered = recovered.chain(results -> recoverRunSafely(run).map(result -> {
+            recovered = recovered.chain(results -> renewRecoveryLeaseIfDue(leaseContext, metrics)
+                    .flatMap(ignored -> recoverRunSafely(run)).map(result -> {
                 results.add(result);
                 return results;
             }));
@@ -745,9 +749,8 @@ public class WorkflowRecoveryService {
                     "Workflow recovery lease renewal failed because no WorkflowRecoveryLeaseRepository is available"));
         }
         WorkflowRecoveryLease lease = context.lease();
-        return repository.tryAcquireRecoveryLease(
-                        lease.leaseName(),
-                        lease.ownerId(),
+        return repository.renewRecoveryLease(
+                        lease,
                         effectiveDistributedLeaseTtl(),
                         current)
                 .onFailure().invoke(error -> metrics.recordLeaseOperation(
