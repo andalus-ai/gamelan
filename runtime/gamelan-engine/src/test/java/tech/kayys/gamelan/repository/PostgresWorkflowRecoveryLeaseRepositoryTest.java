@@ -79,6 +79,7 @@ class PostgresWorkflowRecoveryLeaseRepositoryTest {
         assertTrue(sql.getValue().contains("clock_timestamp() AS acquired_at"));
         assertTrue(sql.getValue().contains("$3::bigint * INTERVAL '1 millisecond'"));
         assertTrue(sql.getValue().contains("workflow_recovery_leases.expires_at <= EXCLUDED.acquired_at"));
+        assertFalse(sql.getValue().contains("workflow_recovery_leases.owner_id = $2"));
         assertTrue(sql.getValue().contains("fencing_token = workflow_recovery_leases.fencing_token + 1"));
         assertTrue(sql.getValue().contains("RETURNING lease_name, owner_id, acquired_at, expires_at, fencing_token"));
         assertEquals("workflow-recovery", tuple.getValue().getString(0));
