@@ -41,7 +41,9 @@ public class PostgresWorkflowRecoveryLeaseRepository implements WorkflowRecovery
                 )
                 INSERT INTO workflow_recovery_leases
                     (lease_name, owner_id, acquired_at, expires_at, updated_at, fencing_token)
-                SELECT $1, $2, lease_clock.acquired_at, lease_clock.acquired_at + lease_clock.ttl, lease_clock.acquired_at, 1
+                SELECT $1, $2, lease_clock.acquired_at,
+                       lease_clock.acquired_at + lease_clock.ttl,
+                       lease_clock.acquired_at, 1
                 FROM lease_clock
                 ON CONFLICT (lease_name) DO UPDATE
                 SET owner_id = EXCLUDED.owner_id,
