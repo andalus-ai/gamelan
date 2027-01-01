@@ -37,6 +37,11 @@ quarkus:
     version: 1.0.0
   arc:
     selected-alternatives: tech.kayys.gamelan.kafka.KafkaEventPublisher
+    # Keep Quarkus' JWT producer for HTTP authentication while using the
+    # SmallRye JWT parser directly for the separate gRPC authentication path.
+    # Exclude only the duplicate SmallRye CDI principal producer.
+    exclude-types:
+      - io.smallrye.jwt.auth.cdi.PrincipalProducer
 
   # ==================== HTTP CONFIGURATION ====================
   http:
