@@ -13,5 +13,17 @@ public interface WorkflowRecoveryLeaseRepository {
             Duration ttl,
             Instant now);
 
+    /**
+     * Renews only the exact acquired lease generation. Implementations that cannot
+     * compare the fencing token must fail closed rather than falling back to owner ID.
+     */
+    default Uni<WorkflowRecoveryLease> renewRecoveryLease(
+            WorkflowRecoveryLease lease,
+            Duration ttl,
+            Instant now) {
+        return Uni.createFrom().failure(new UnsupportedOperationException(
+                "This recovery lease repository does not support generation-safe renewal"));
+    }
+
     Uni<Void> releaseRecoveryLease(WorkflowRecoveryLease lease);
 }
