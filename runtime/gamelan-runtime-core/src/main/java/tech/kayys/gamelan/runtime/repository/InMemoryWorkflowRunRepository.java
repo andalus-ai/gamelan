@@ -337,6 +337,37 @@ public class InMemoryWorkflowRunRepository implements WorkflowRunRepository {
     }
 
     @Override
+    public Uni<Void> updateContextVariable(WorkflowRunId runId, TenantId tenantId, String key, Object value) {
+        if (runId == null || tenantId == null || key == null || key.isBlank()) {
+            return Uni.createFrom().failure(
+                    new IllegalArgumentException("Run, tenant, and non-blank context key are required"));
+        }
+        synchronized (lock(runId)) {
+            WorkflowRun run = runs.get(runId.value());
+            if (run != null && tenantId.equals(run.getTenantId())) {
+                run.getContext().setVariable(key, value);
+            }
+        }
+        return Uni.createFrom().voidItem();
+    }
+
+    @Override
+    public Uni<Void> updateNodeExecution(
+            WorkflowRunId runId, TenantId tenantId, NodeId nodeId, NodeExecutionSnapshot snapshot) {
+        if (runId == null || tenantId == null || nodeId == null || snapshot == null) {
+            return Uni.createFrom().failure(
+                    new IllegalArgumentException("Run, tenant, node, and snapshot are required"));
+        }
+        synchronized (lock(runId)) {
+            WorkflowRun run = runs.get(runId.value());
+            if (run != null && tenantId.equals(run.getTenantId())) {
+                updateExistingNodeExecution(run, nodeId, snapshot);
+            }
+        }
+        return Uni.createFrom().voidItem();
+    }
+
+    @Override
     public Uni<Void> updateContextVariable(WorkflowRunId runId, String key, Object value) {
         synchronized (lock(runId)) {
             WorkflowRun run = runs.get(runId.value());

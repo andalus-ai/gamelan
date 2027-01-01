@@ -558,8 +558,8 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
 
         @Override
         public Uni<Void> updateContextVariable(WorkflowRunId runId, TenantId tenantId, String key, Object value) {
-                if (runId == null || tenantId == null) {
-                        return Uni.createFrom().failure(new IllegalArgumentException("Run and tenant are required"));
+                if (runId == null || tenantId == null || key == null || key.isBlank()) {
+                        return Uni.createFrom().failure(new IllegalArgumentException("Run, tenant, and non-blank context key are required"));
                 }
                 String sql = """
                                 UPDATE workflow_runs
@@ -614,8 +614,8 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
                         TenantId tenantId,
                         tech.kayys.gamelan.engine.node.NodeId nodeId,
                         NodeExecutionSnapshot snapshot) {
-                if (runId == null || tenantId == null) {
-                        return Uni.createFrom().failure(new IllegalArgumentException("Run and tenant are required"));
+                if (runId == null || tenantId == null || nodeId == null || snapshot == null) {
+                        return Uni.createFrom().failure(new IllegalArgumentException("Run, tenant, node, and snapshot are required"));
                 }
                 String sql = """
                                 UPDATE workflow_runs

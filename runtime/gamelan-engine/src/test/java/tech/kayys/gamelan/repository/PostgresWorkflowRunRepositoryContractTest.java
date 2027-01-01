@@ -28,6 +28,8 @@ import tech.kayys.gamelan.engine.repository.contract.WorkflowRunRepositoryContra
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinition;
 import tech.kayys.gamelan.engine.workflow.WorkflowRun;
 import tech.kayys.gamelan.engine.node.NodeDefinition;
+import tech.kayys.gamelan.engine.node.NodeExecutionSnapshot;
+import tech.kayys.gamelan.engine.node.NodeExecutionStatus;
 import tech.kayys.gamelan.engine.node.NodeType;
 import tech.kayys.gamelan.engine.run.RetryPolicy;
 import tech.kayys.gamelan.engine.saga.CompensationPolicy;
@@ -133,6 +135,29 @@ class PostgresWorkflowRunRepositoryContractTest implements WorkflowRunRepository
         WorkflowRun updated = await(() -> workflowRunRepository.findById(runA.getId(), tenantA));
         assertEquals("tenant-a-write", updated.getContext().getVariable("seed"),
                 "the owning tenant must be able to update its own run");
+
+        NodeExecutionSnapshot completed = new NodeExecutionSnapshot(
+                WorkflowRunRepositoryContract.CONTRACT_NODE.value(),
+                NodeExecutionStatus.COMPLETED.name(),
+                1,
+                java.time.Instant.now().minusSeconds(2),
+                java.time.Instant.now(),
+                null,
+                Map.of("result", "ok"),
+                null);
+        await(() -> workflowRunRepository.updateNodeExecution(
+                runA.getId(), tenantB, WorkflowRunRepositoryContract.CONTRACT_NODE, completed));
+        WorkflowRun unchangedNode = await(() -> workflowRunRepository.findById(runA.getId(), tenantA));
+        assertFalse(unchangedNode.getNodeExecution(WorkflowRunRepositoryContract.CONTRACT_NODE).getStatus()
+                        == NodeExecutionStatus.COMPLETED,
+                "a foreign tenant must not update node execution state");
+
+        await(() -> workflowRunRepository.updateNodeExecution(
+                runA.getId(), tenantA, WorkflowRunRepositoryContract.CONTRACT_NODE, completed));
+        WorkflowRun updatedNode = await(() -> workflowRunRepository.findById(runA.getId(), tenantA));
+        assertEquals(NodeExecutionStatus.COMPLETED,
+                updatedNode.getNodeExecution(WorkflowRunRepositoryContract.CONTRACT_NODE).getStatus(),
+                "the owning tenant must be able to update node execution state");
     }
 
     private WorkflowDefinition tenantDefinition(

@@ -101,6 +101,59 @@ public class OptimizedPostgresWorkflowRunRepository implements WorkflowRunReposi
          * Reduces network traffic and CPU usage by 60-80%
          */
         @Override
+        public Uni<Void> updateContextVariable(
+                        WorkflowRunId runId, TenantId tenantId, String key, Object value) {
+                if (runId == null || tenantId == null || key == null || key.isBlank()) {
+                        return Uni.createFrom().failure(
+                                        new IllegalArgumentException("Run, tenant, and non-blank context key are required"));
+                }
+                String sql = """
+                                UPDATE workflow_runs
+                                SET context_variables = jsonb_set(
+                                    COALESCE(context_variables, '{}'::jsonb),
+                                    ARRAY[$1]::text[],
+                                    $2::text::jsonb,
+                                    true
+                                ),
+                                updated_at = NOW()
+                                WHERE run_id = $3 AND tenant_id = $4
+                                """;
+                String jsonValue = objectMapper.valueToTree(value).toString();
+                return pgPool.preparedQuery(sql)
+                                .execute(Tuple.of(key, jsonValue, runId.value(), tenantId.value()))
+                                .replaceWithVoid()
+                                .onFailure()
+                                .invoke(throwable -> LOG.error("Failed tenant-bound context update: {}", key, throwable));
+        }
+
+        @Override
+        public Uni<Void> updateNodeExecution(
+                        WorkflowRunId runId, TenantId tenantId,
+                        tech.kayys.gamelan.engine.node.NodeId nodeId, NodeExecutionSnapshot snapshot) {
+                if (runId == null || tenantId == null || nodeId == null || snapshot == null) {
+                        return Uni.createFrom().failure(
+                                        new IllegalArgumentException("Run, tenant, node, and snapshot are required"));
+                }
+                String sql = """
+                                UPDATE workflow_runs
+                                SET node_executions = jsonb_set(
+                                    COALESCE(node_executions, '{}'::jsonb),
+                                    ARRAY[$1]::text[],
+                                    $2::text::jsonb,
+                                    true
+                                ),
+                                updated_at = NOW()
+                                WHERE run_id = $3 AND tenant_id = $4
+                                """;
+                String snapshotJson = objectMapper.valueToTree(snapshot).toString();
+                return pgPool.preparedQuery(sql)
+                                .execute(Tuple.of(nodeId.value(), snapshotJson, runId.value(), tenantId.value()))
+                                .replaceWithVoid()
+                                .onFailure()
+                                .invoke(throwable -> LOG.error("Failed tenant-bound node update: {}", nodeId.value(), throwable));
+        }
+
+        @Override
         public Uni<Void> updateContextVariable(WorkflowRunId runId, String key, Object value) {
                 String sql = """
                                 UPDATE workflow_runs 
