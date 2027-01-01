@@ -47,7 +47,6 @@ class FileWorkflowRecoveryLeaseRepositoryTest {
         assertEquals(1L, ownerA.fencingToken());
         assertEquals(NOW.plus(TTL), ownerA.expiresAt());
         assertTrue(Files.isRegularFile(leasePath(LEASE_NAME)));
-        assertFalse(staleRenewal.acquired());
         assertFalse(blockedOwnerB.acquired());
         assertTrue(expiredOwnerB.acquired());
         assertEquals("owner-b", expiredOwnerB.ownerId());
@@ -84,6 +83,7 @@ class FileWorkflowRecoveryLeaseRepositoryTest {
         assertEquals(2L, renewed.fencingToken());
         assertEquals(NOW.plusSeconds(30), renewed.acquiredAt());
         assertEquals(NOW.plusSeconds(90), renewed.expiresAt());
+        assertFalse(staleRenewal.acquired());
         assertFalse(blockedOwnerB.acquired());
         assertTrue(expiredOwnerB.acquired());
     }
