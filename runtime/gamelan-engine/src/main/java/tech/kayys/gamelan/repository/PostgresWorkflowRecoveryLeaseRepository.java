@@ -50,7 +50,6 @@ public class PostgresWorkflowRecoveryLeaseRepository implements WorkflowRecovery
                     updated_at = EXCLUDED.updated_at,
                     fencing_token = workflow_recovery_leases.fencing_token + 1
                 WHERE workflow_recovery_leases.expires_at <= EXCLUDED.acquired_at
-                   OR workflow_recovery_leases.owner_id = $2
                 RETURNING lease_name, owner_id, acquired_at, expires_at, fencing_token
                 """;
 
