@@ -1292,7 +1292,8 @@ class WorkflowRecoveryServiceTest {
                     leaseName,
                     ownerId,
                     acquiredAt,
-                    acquiredAt.plus(safeTtl)));
+                    acquiredAt.plus(safeTtl),
+                    1L));
         }
 
         @Override
