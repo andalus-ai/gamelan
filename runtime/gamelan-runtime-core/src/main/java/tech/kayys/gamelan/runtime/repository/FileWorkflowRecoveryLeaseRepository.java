@@ -64,7 +64,7 @@ public class FileWorkflowRecoveryLeaseRepository implements WorkflowRecoveryLeas
 
             return FilePersistenceSupport.withFileLock(rootDirectory, path, () -> {
                 StoredRecoveryLease current = readLease(path);
-                if (current != null && !current.expiredAt(acquiredAt) && !safeOwnerId.equals(current.ownerId())) {
+                if (current != null && !current.expiredAt(acquiredAt)) {
                     return WorkflowRecoveryLease.notAcquired(safeLeaseName, safeOwnerId);
                 }
 
