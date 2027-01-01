@@ -1301,7 +1301,7 @@ class WorkflowRecoveryServiceTest {
                 WorkflowRecoveryLease lease,
                 Duration ttl,
                 Instant now) {
-            int attempt = acquireCount.incrementAndGet();
+            acquireCount.incrementAndGet();
             acquireInstants.add(now);
             acquireOwnerIds.add(lease.ownerId());
             if (rejectRenewals || !acquire) {
