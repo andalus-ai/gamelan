@@ -1296,6 +1296,27 @@ class WorkflowRecoveryServiceTest {
         }
 
         @Override
+        public Uni<WorkflowRecoveryLease> renewRecoveryLease(
+                WorkflowRecoveryLease lease,
+                Duration ttl,
+                Instant now) {
+            int attempt = acquireCount.incrementAndGet();
+            acquireInstants.add(now);
+            acquireOwnerIds.add(lease.ownerId());
+            if (rejectRenewals || !acquire) {
+                return Uni.createFrom().item(WorkflowRecoveryLease.notAcquired(lease.leaseName(), lease.ownerId()));
+            }
+            Instant renewedAt = now != null ? now : Instant.now();
+            Duration safeTtl = ttl != null && !ttl.isNegative() && !ttl.isZero() ? ttl : Duration.ofMinutes(2);
+            return Uni.createFrom().item(WorkflowRecoveryLease.acquired(
+                    lease.leaseName(),
+                    lease.ownerId(),
+                    renewedAt,
+                    renewedAt.plus(safeTtl),
+                    lease.fencingToken() + 1));
+        }
+
+        @Override
         public Uni<Void> releaseRecoveryLease(WorkflowRecoveryLease lease) {
             releaseCount.incrementAndGet();
             return Uni.createFrom().voidItem();
