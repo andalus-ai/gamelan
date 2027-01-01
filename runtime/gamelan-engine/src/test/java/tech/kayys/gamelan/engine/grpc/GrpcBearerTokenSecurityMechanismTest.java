@@ -27,6 +27,22 @@ class GrpcBearerTokenSecurityMechanismTest {
     }
 
     @Test
+    void authenticationRequestSupportsQuarkusAttributesWithoutExposingMutableState() {
+        GrpcBearerTokenAuthenticationRequest request =
+                new GrpcBearerTokenAuthenticationRequest(new io.quarkus.security.credential.TokenCredential("token", "Bearer"));
+
+        request.setAttribute("trace-id", "trace-123");
+
+        assertEquals("trace-123", request.<String>getAttribute("trace-id"));
+        assertEquals("trace-123", request.getAttributes().get("trace-id"));
+        assertThrows(UnsupportedOperationException.class,
+                () -> request.getAttributes().put("other", "value"));
+
+        request.setAttribute("trace-id", null);
+        assertFalse(request.getAttributes().containsKey("trace-id"));
+    }
+
+    @Test
     void doesNotClaimCallsWithoutAuthorizationMetadata() {
         assertFalse(mechanism.handles(new Metadata()));
     }
