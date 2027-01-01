@@ -58,6 +58,8 @@ class FileWorkflowRecoveryLeaseRepositoryTest {
 
         WorkflowRecoveryLease first = repository.tryAcquireRecoveryLease(LEASE_NAME, "owner-a", TTL, NOW)
                 .await().indefinitely();
+        WorkflowRecoveryLease duplicateAcquire = repository.tryAcquireRecoveryLease(
+                LEASE_NAME, "owner-a", TTL, NOW.plusSeconds(10)).await().indefinitely();
         WorkflowRecoveryLease renewed = repository.renewRecoveryLease(
                 first, TTL, NOW.plusSeconds(30)).await().indefinitely();
         WorkflowRecoveryLease staleRenewal = repository.renewRecoveryLease(
@@ -75,6 +77,7 @@ class FileWorkflowRecoveryLeaseRepositoryTest {
                 NOW.plusSeconds(91)).await().indefinitely();
 
         assertTrue(first.acquired());
+        assertFalse(duplicateAcquire.acquired());
         assertTrue(renewed.acquired());
         assertEquals(1L, first.fencingToken());
         assertEquals(2L, renewed.fencingToken());
