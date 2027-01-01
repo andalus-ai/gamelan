@@ -361,10 +361,11 @@ public class WorkflowRecoveryService {
         Uni<List<RecoveryRunResult>> recovered = Uni.createFrom().item(new ArrayList<>(runs.size()));
         for (WorkflowRun run : runs) {
             recovered = recovered.chain(results -> renewRecoveryLeaseIfDue(leaseContext, metrics)
-                    .flatMap(ignored -> recoverRunSafely(run)).map(result -> {
-                results.add(result);
-                return results;
-            }));
+                    .flatMap(ignored -> recoverRunSafely(run))
+                    .map(result -> {
+                        results.add(result);
+                        return results;
+                    }));
         }
         return recovered.map(RecoverySweepResult::fromRunResults);
     }
