@@ -58,11 +58,8 @@ class FileWorkflowRecoveryLeaseRepositoryTest {
 
         WorkflowRecoveryLease first = repository.tryAcquireRecoveryLease(LEASE_NAME, "owner-a", TTL, NOW)
                 .await().indefinitely();
-        WorkflowRecoveryLease renewed = repository.tryAcquireRecoveryLease(
-                LEASE_NAME,
-                "owner-a",
-                TTL,
-                NOW.plusSeconds(30)).await().indefinitely();
+        WorkflowRecoveryLease renewed = repository.renewRecoveryLease(
+                first, TTL, NOW.plusSeconds(30)).await().indefinitely();
         WorkflowRecoveryLease staleRenewal = repository.renewRecoveryLease(
                 first, TTL, NOW.plusSeconds(31)).await().indefinitely();
         repository.releaseRecoveryLease(first).await().indefinitely();
