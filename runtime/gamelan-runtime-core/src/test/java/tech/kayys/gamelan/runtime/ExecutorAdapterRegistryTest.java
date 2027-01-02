@@ -10,6 +10,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.stream.Stream;
 
+import jakarta.enterprise.context.ApplicationScoped;
+import tech.kayys.gamelan.runtime.adapter.GrpcExecutorAdapter;
+import tech.kayys.gamelan.runtime.adapter.HttpExecutorAdapter;
+
 import tech.kayys.gamelan.engine.executor.ExecutorClient;
 import tech.kayys.gamelan.engine.node.NodeContext;
 import tech.kayys.gamelan.engine.node.NodeResult;
@@ -23,6 +27,12 @@ class ExecutorAdapterRegistryTest {
     void setUp() {
         adapter = new TestExecutorAdapter("test");
         registry = new ExecutorAdapterRegistry(Stream.of(adapter));
+    }
+
+    @Test
+    void incompleteRemoteAdapterPlaceholdersAreNotCdiDiscovered() {
+        assertFalse(GrpcExecutorAdapter.class.isAnnotationPresent(ApplicationScoped.class));
+        assertFalse(HttpExecutorAdapter.class.isAnnotationPresent(ApplicationScoped.class));
     }
 
     @Test
