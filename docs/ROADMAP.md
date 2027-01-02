@@ -28,6 +28,19 @@ This snapshot reconciles the older phase notes with the implementation visible o
 - **Recent RPC correctness:** task-result reporting retains task ownership after failed result reports; cursor page-size validation has been added across SDK/transports. The open PR #380 adds cursor-query repository conformance tests; it is not merged and must not be described as part of `main`.
 - **Standalone/distributed:** both runtime modules and optional protocol/infrastructure integrations exist. Their compile status does not prove operational readiness, crash consistency or production qualification.
 
+## Executor adapter correctness — targeted cleanup
+
+- The legacy `GrpcExecutorAdapter` and `HttpExecutorAdapter` classes in
+  `gamelan-runtime-core` are placeholders whose execution methods throw
+  `UnsupportedOperationException`. They remain in source for compatibility but are
+  deprecated and excluded from CDI discovery, so the runtime registry cannot advertise
+  them as usable transports.
+- This does not qualify or replace the actual gRPC/HTTP transport paths. Those require
+  their own integration and end-to-end evidence.
+- The older `TaskExecutionCoordinator` / `ExecutorAdapterRegistry` path remains under
+  abstraction/call-site audit. Do not remove it until production consumers, extension
+  contracts and compatibility impact have been verified.
+
 ## Recovery lease generation safety — implementation staged
 
 - The recovery lease SPI now carries a monotonically increasing generation token while retaining the original five-argument constructor and factory for source compatibility.
