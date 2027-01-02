@@ -60,6 +60,27 @@ public interface WorkflowRunRepository {
         });
     }
 
+    /**
+     * Executes a recovery mutation while atomically holding the exact, unexpired
+     * recovery-lease generation. Implementations must fail closed when they cannot
+     * enforce the lease at the same authoritative mutation boundary.
+     */
+    default <T> Uni<T> withRecoveryLeaseLock(
+            WorkflowRunId runId,
+            TenantId tenantId,
+            WorkflowRecoveryLease lease,
+            Function<WorkflowRun, Uni<T>> action) {
+        Objects.requireNonNull(runId, "WorkflowRunId cannot be null");
+        Objects.requireNonNull(tenantId, "TenantId cannot be null");
+        Objects.requireNonNull(action, "Lock action cannot be null");
+        if (lease == null || !lease.acquired() || lease.fencingToken() <= 0) {
+            return Uni.createFrom().failure(new IllegalArgumentException(
+                    "A valid acquired recovery lease generation is required"));
+        }
+        return Uni.createFrom().failure(new UnsupportedOperationException(
+                "This repository does not support atomic recovery-lease fencing"));
+    }
+
     Uni<WorkflowRunSnapshot> snapshot(WorkflowRunId runId, TenantId tenantId);
 
     Uni<List<WorkflowRun>> query(

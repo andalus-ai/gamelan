@@ -8,6 +8,7 @@ import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 
@@ -140,6 +141,31 @@ public class FileWorkflowRecoveryLeaseRepository implements WorkflowRecoveryLeas
                 return WorkflowRecoveryLease.acquired(
                         lease.leaseName(), lease.ownerId(), renewedAt, expiresAt, nextToken);
             });
+        });
+    }
+
+    /**
+     * Runs the guarded operation while holding the same OS file lock used by
+     * acquisition, renewal, and release. The caller must keep the operation
+     * synchronous (the file run repository awaits its Mutiny action on a worker
+     * thread) so a competing generation cannot be acquired mid-mutation.
+     */
+    <T> T withValidLease(WorkflowRecoveryLease lease, Supplier<T> operation) {
+        Objects.requireNonNull(operation, "operation");
+        if (lease == null || !lease.acquired() || lease.fencingToken() <= 0) {
+            throw new IllegalArgumentException("A valid acquired recovery lease generation is required");
+        }
+        Path path = leasePath(lease.leaseName());
+        return FilePersistenceSupport.withFileLock(rootDirectory, path, () -> {
+            StoredRecoveryLease current = readLease(path);
+            Instant now = Instant.now();
+            if (current == null
+                    || !lease.ownerId().equals(current.ownerId())
+                    || lease.fencingToken() != current.fencingToken()
+                    || current.expiredAt(now)) {
+                throw new IllegalStateException("Recovery lease generation is no longer current");
+            }
+            return operation.get();
         });
     }
 

@@ -2,6 +2,8 @@ package tech.kayys.gamelan.runtime.repository;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -10,6 +12,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -20,6 +23,7 @@ import tech.kayys.gamelan.engine.node.NodeExecutionStatus;
 import tech.kayys.gamelan.engine.node.NodeId;
 import tech.kayys.gamelan.engine.node.NodeType;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRepository;
+import tech.kayys.gamelan.engine.repository.WorkflowRecoveryLease;
 import tech.kayys.gamelan.engine.repository.contract.WorkflowRunCursorQueryContract;
 import tech.kayys.gamelan.engine.repository.contract.WorkflowRunRepositoryContract;
 import tech.kayys.gamelan.engine.run.RetryPolicy;
@@ -69,6 +73,50 @@ class FileWorkflowRunRepositoryContractTest implements WorkflowRunRepositoryCont
         WorkflowRun updated = repository.findById(run.getId(), tenantA).await().indefinitely();
         assertEquals("owner-write", updated.getContext().getVariable("seed"));
         assertEquals(NodeExecutionStatus.COMPLETED, updated.getNodeExecution(nodeId).getStatus());
+    }
+
+    @Test
+    void recoveryMutationRejectsStaleLeaseGeneration() throws IOException {
+        TenantId tenantId = TenantId.of("tenant-recovery-fence");
+        WorkflowDefinition definition = definition(tenantId);
+        InMemoryWorkflowDefinitionRepository definitions = new InMemoryWorkflowDefinitionRepository();
+        definitions.save(definition, tenantId).await().indefinitely();
+        Path root = Files.createTempDirectory(temporaryDirectory, "recovery-fence-");
+        FileWorkflowRunRepository repository = new FileWorkflowRunRepository(root, definitions);
+        FileWorkflowRecoveryLeaseRepository leases = new FileWorkflowRecoveryLeaseRepository(root);
+
+        WorkflowRun run = WorkflowRun.create(tenantId, definition, Map.of());
+        run.start();
+        repository.persist(run).await().indefinitely();
+
+        Instant now = Instant.now();
+        WorkflowRecoveryLease first = leases.tryAcquireRecoveryLease(
+                "workflow-recovery", "engine-a", Duration.ofMinutes(1), now).await().indefinitely();
+        assertTrue(first.acquired());
+
+        AtomicBoolean staleActionInvoked = new AtomicBoolean();
+        repository.withRecoveryLeaseLock(run.getId(), tenantId, first, locked -> {
+            assertEquals(run.getId(), locked.getId());
+            return io.smallrye.mutiny.Uni.createFrom().item("guarded");
+        }).await().indefinitely();
+
+        leases.releaseRecoveryLease(first).await().indefinitely();
+        WorkflowRecoveryLease second = leases.tryAcquireRecoveryLease(
+                "workflow-recovery", "engine-b", Duration.ofMinutes(1), Instant.now())
+                .await().indefinitely();
+        assertTrue(second.acquired());
+        assertTrue(second.fencingToken() > first.fencingToken());
+
+        assertThrows(IllegalStateException.class, () -> repository.withRecoveryLeaseLock(
+                run.getId(), tenantId, first, locked -> {
+                    staleActionInvoked.set(true);
+                    return io.smallrye.mutiny.Uni.createFrom().item("stale");
+                }).await().indefinitely());
+        assertFalse(staleActionInvoked.get(), "stale recovery generations must not enter the run mutation");
+
+        assertEquals("current", repository.withRecoveryLeaseLock(
+                run.getId(), tenantId, second, locked -> io.smallrye.mutiny.Uni.createFrom().item("current"))
+                .await().indefinitely());
     }
 
     private static WorkflowDefinition definition(TenantId tenantId) {

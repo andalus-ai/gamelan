@@ -117,6 +117,16 @@ public class PostgresWorkflowRunRepositoryTestResource implements QuarkusTestRes
                     ON execution_tokens (run_id, tenant_id)
                     """);
             statement.execute("""
+                    CREATE TABLE workflow_recovery_leases (
+                        lease_name VARCHAR(128) PRIMARY KEY,
+                        owner_id VARCHAR(128) NOT NULL,
+                        acquired_at TIMESTAMPTZ NOT NULL,
+                        expires_at TIMESTAMPTZ NOT NULL,
+                        updated_at TIMESTAMPTZ NOT NULL,
+                        fencing_token BIGINT NOT NULL DEFAULT 0 CHECK (fencing_token >= 0)
+                    )
+                    """);
+            statement.execute("""
                     CREATE TABLE workflow_callbacks (
                         callback_token_hash VARCHAR(64) PRIMARY KEY,
                         run_id VARCHAR(64) NOT NULL,

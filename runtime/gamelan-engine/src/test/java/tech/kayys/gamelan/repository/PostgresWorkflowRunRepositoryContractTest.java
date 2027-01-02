@@ -24,6 +24,8 @@ import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.vertx.VertxContextSupport;
 import io.smallrye.mutiny.Uni;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRepository;
+import tech.kayys.gamelan.engine.repository.WorkflowRecoveryLease;
+import tech.kayys.gamelan.engine.repository.WorkflowRecoveryLeaseRepository;
 import tech.kayys.gamelan.engine.repository.contract.WorkflowRunRepositoryContract;
 import tech.kayys.gamelan.engine.workflow.WorkflowDefinition;
 import tech.kayys.gamelan.engine.workflow.WorkflowRun;
@@ -52,14 +54,53 @@ class PostgresWorkflowRunRepositoryContractTest implements WorkflowRunRepository
     @Inject
     io.vertx.mutiny.sqlclient.Pool pgPool;
 
+    @Inject
+    WorkflowRecoveryLeaseRepository recoveryLeaseRepository;
+
     @BeforeEach
     void clearRepositoryTables() {
         await(() -> pgPool.query("""
                 TRUNCATE TABLE workflow_callbacks,
                                execution_tokens,
+                               workflow_recovery_leases,
                                workflow_runs,
                                workflow_definitions
                 """).execute());
+    }
+
+    @Test
+    void recoveryMutationRejectsStaleLeaseGeneration() {
+        WorkflowDefinition definition = tenantDefinition(TenantId.of("tenant-recovery-fence"),
+                "recovery-fence-definition");
+        prepareWorkflowDefinition(definition);
+        WorkflowRun run = WorkflowRun.create(definition.tenantId(), definition, Map.of());
+        run.start();
+        PostgresReactiveTestSupport.awaitInContext(() -> workflowRunRepository.persist(run));
+
+        WorkflowRecoveryLease first = PostgresReactiveTestSupport.awaitInContext(() ->
+                recoveryLeaseRepository.tryAcquireRecoveryLease(
+                        "workflow-recovery", "engine-a", Duration.ofMinutes(1), java.time.Instant.now()));
+        org.junit.jupiter.api.Assertions.assertTrue(first.acquired());
+
+        WorkflowRecoveryLease second;
+        PostgresReactiveTestSupport.awaitInContext(() -> recoveryLeaseRepository.releaseRecoveryLease(first));
+        second = PostgresReactiveTestSupport.awaitInContext(() ->
+                recoveryLeaseRepository.tryAcquireRecoveryLease(
+                        "workflow-recovery", "engine-b", Duration.ofMinutes(1), java.time.Instant.now()));
+        org.junit.jupiter.api.Assertions.assertTrue(second.acquired());
+        org.junit.jupiter.api.Assertions.assertTrue(second.fencingToken() > first.fencingToken());
+
+        AtomicBoolean staleActionInvoked = new AtomicBoolean();
+        assertThrows(IllegalStateException.class, () -> PostgresReactiveTestSupport.awaitInContext(() ->
+                workflowRunRepository.withRecoveryLeaseLock(run.getId(), definition.tenantId(), first, locked -> {
+                    staleActionInvoked.set(true);
+                    return Uni.createFrom().item("stale");
+                })));
+        assertFalse(staleActionInvoked.get(), "stale recovery generations must not enter the run mutation");
+
+        assertEquals("current", PostgresReactiveTestSupport.awaitInContext(() ->
+                workflowRunRepository.withRecoveryLeaseLock(run.getId(), definition.tenantId(), second,
+                        locked -> Uni.createFrom().item("current"))));
     }
 
     @Test

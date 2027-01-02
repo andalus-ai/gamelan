@@ -44,6 +44,7 @@ import tech.kayys.gamelan.engine.node.NodeExecutionStatus;
 import tech.kayys.gamelan.engine.node.NodeId;
 import tech.kayys.gamelan.engine.repository.WorkflowDefinitionRepository;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRepository;
+import tech.kayys.gamelan.engine.repository.WorkflowRecoveryLease;
 import tech.kayys.gamelan.engine.repository.WorkflowRunQueryCursor;
 import tech.kayys.gamelan.engine.repository.WorkflowRunQueryPage;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRecoveryCursor;
@@ -70,6 +71,9 @@ public class FileWorkflowRunRepository implements WorkflowRunRepository {
     ObjectMapper objectMapper;
 
     @Inject
+    FileWorkflowRecoveryLeaseRepository recoveryLeaseRepository;
+
+    @Inject
     WorkflowDefinitionRepository definitionRepository;
 
     @Inject
@@ -90,6 +94,7 @@ public class FileWorkflowRunRepository implements WorkflowRunRepository {
         this.rootDirectory = Objects.requireNonNull(rootDirectory, "rootDirectory").toAbsolutePath().normalize();
         this.fallbackObjectMapper = Objects.requireNonNull(objectMapper, "objectMapper");
         this.definitionRepository = definitionRepository;
+        this.recoveryLeaseRepository = new FileWorkflowRecoveryLeaseRepository(this.rootDirectory);
     }
 
     @Override
@@ -143,6 +148,17 @@ public class FileWorkflowRunRepository implements WorkflowRunRepository {
     @Override
     public <T> Uni<T> withLock(WorkflowRunId runId, TenantId tenantId, Function<WorkflowRun, Uni<T>> action) {
         return FilePersistenceSupport.offEventLoop(Uni.createFrom().deferred(() -> withTenantLock(runId, tenantId, action, false)));
+    }
+
+    @Override
+    public <T> Uni<T> withRecoveryLeaseLock(
+            WorkflowRunId runId,
+            TenantId tenantId,
+            WorkflowRecoveryLease lease,
+            Function<WorkflowRun, Uni<T>> action) {
+        return FilePersistenceSupport.offEventLoop(Uni.createFrom().item(() ->
+                recoveryLeaseRepository.withValidLease(lease,
+                        () -> withTenantLock(runId, tenantId, action, false).await().indefinitely())));
     }
 
     @Override

@@ -17,9 +17,13 @@ Apply V16 and deploy the generation-aware application as a coordinated upgrade. 
 
 Configure a distinct, stable `gamelan.recovery.distributed-lease.owner-id` per engine instance, or allow the instance-specific fallback. Do not configure the same owner ID for multiple concurrently running engines.
 
-## Remaining fencing boundary
+## Authoritative run-mutation fencing
 
-This change prevents stale handles from renewing or releasing a newer lease generation. The recovery service also checks/renews the lease between runs. It does **not yet propagate the fencing token into every workflow-run mutation transaction**. A recovery operation already in flight when its lease expires can still reach a per-run repository lock; the run repository's own locking and transition checks remain the immediate protection. End-to-end stale-worker fencing requires a follow-up that validates the lease generation at the authoritative run-mutation boundary. Do not describe this change alone as complete distributed recovery fencing.
+Recovery now passes the current lease handle into the workflow-run repository for every per-run mutation. The PostgreSQL adapters validate and lock the exact, unexpired lease row with `SELECT ... FOR UPDATE` in the same Hibernate Reactive transaction that locks and mutates the workflow run. Acquisition, renewal, and release therefore cannot install a newer generation while an already-authorized mutation transaction is in progress.
+
+The file adapter holds the same OS file lock used by lease acquisition, renewal, and release for the full duration of the locked run action. This serializes a guarded mutation against generation replacement when the file store is shared on a filesystem that honors OS file locks.
+
+Repositories that cannot provide this atomic guard fail closed through the SPI default rather than silently executing an un-fenced recovery mutation. Direct/manual calls to `recoverRun(run)` without a distributed lease retain their existing behavior; scheduled distributed recovery uses the guarded path.
 
 ## Verification
 
