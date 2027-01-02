@@ -18,6 +18,7 @@ import java.util.Collections;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.function.Function;
+import tech.kayys.gamelan.engine.repository.WorkflowRecoveryLease;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
@@ -68,6 +69,9 @@ public class FileWorkflowRunRepository implements WorkflowRunRepository {
 
     @Inject
     ObjectMapper objectMapper;
+
+    @Inject
+    FileWorkflowRecoveryLeaseRepository recoveryLeaseRepository;
 
     @Inject
     WorkflowDefinitionRepository definitionRepository;
@@ -143,6 +147,17 @@ public class FileWorkflowRunRepository implements WorkflowRunRepository {
     @Override
     public <T> Uni<T> withLock(WorkflowRunId runId, TenantId tenantId, Function<WorkflowRun, Uni<T>> action) {
         return FilePersistenceSupport.offEventLoop(Uni.createFrom().deferred(() -> withTenantLock(runId, tenantId, action, false)));
+    }
+
+    @Override
+    public <T> Uni<T> withRecoveryLeaseLock(
+            WorkflowRunId runId,
+            TenantId tenantId,
+            WorkflowRecoveryLease lease,
+            Function<WorkflowRun, Uni<T>> action) {
+        return FilePersistenceSupport.offEventLoop(Uni.createFrom().item(() ->
+                recoveryLeaseRepository.withValidLease(lease,
+                        () -> withTenantLock(runId, tenantId, action, false).await().indefinitely())));
     }
 
     @Override
