@@ -1,7 +1,6 @@
 package tech.kayys.gamelan.runtime.adapter;
 
 import io.smallrye.mutiny.Uni;
-import jakarta.enterprise.context.ApplicationScoped;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tech.kayys.gamelan.engine.executor.ExecutorClient;
@@ -13,10 +12,16 @@ import java.util.Map;
 import java.util.concurrent.CompletionStage;
 
 /**
- * Adapter for gRPC-based remote executors.
- * Provides high-performance RPC for distributed execution.
+ * Incomplete legacy adapter placeholder for gRPC-based executors.
+ *
+ * <p>This class is retained for source compatibility, but it is deliberately
+ * not a CDI bean: registering it would advertise an executor that always fails
+ * with {@link UnsupportedOperationException}. Use the configured gRPC transport
+ * implementation for remote execution.</p>
+ *
+ * @deprecated This placeholder does not implement gRPC execution.
  */
-@ApplicationScoped
+@Deprecated(forRemoval = false)
 public class GrpcExecutorAdapter implements ExecutorAdapter {
 
     private static final Logger LOG = LoggerFactory.getLogger(GrpcExecutorAdapter.class);

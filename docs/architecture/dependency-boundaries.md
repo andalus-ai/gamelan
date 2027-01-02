@@ -52,6 +52,16 @@ The local SDK boundary needs equivalent checks, with transport-specific remote S
 
 These are incremental implementation facts recorded in the current roadmap/audit. Verify the referenced code and tests before expanding the claims.
 
+## Incomplete executor adapter placeholders
+
+The `GrpcExecutorAdapter` and `HttpExecutorAdapter` classes under
+`gamelan-runtime-core` are retained as deprecated source-compatibility placeholders,
+not production transports. Their `execute` methods deliberately fail with
+`UnsupportedOperationException`. They are not CDI beans and must not be auto-registered
+by `ExecutorAdapterRegistry`, because doing so would report a transport as available
+when it cannot execute work. Their presence is not evidence of HTTP or gRPC transport
+support; qualify the actual transport modules independently.
+
 ## Required verification before declaring the boundary complete
 
 1. Compare Maven and Gradle dependency declarations for every framework and local SDK module.
