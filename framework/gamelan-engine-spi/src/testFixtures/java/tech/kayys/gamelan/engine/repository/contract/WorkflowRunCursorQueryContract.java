@@ -110,6 +110,61 @@ public interface WorkflowRunCursorQueryContract {
         assertTrue(otherTenantPage.runs().isEmpty(), "a different tenant must not see this tenant's runs");
     }
 
+    @Test
+    default void workflowRunCursorQueryContract_observesConcurrentInsertsByFullOrderingTuple() {
+        WorkflowDefinition definition = cursorQueryDefinition();
+        WorkflowRunRepository repository = newWorkflowRunRepository(definition);
+
+        Instant sharedCreatedAt = Instant.parse("2026-01-02T03:04:05.123456Z");
+        repository.persist(runningRun(definition, CURSOR_QUERY_TENANT, "cursor-run-a", sharedCreatedAt))
+                .await().indefinitely();
+        repository.persist(runningRun(definition, CURSOR_QUERY_TENANT, "cursor-run-b", sharedCreatedAt))
+                .await().indefinitely();
+        repository.persist(runningRun(definition, CURSOR_QUERY_TENANT, "cursor-run-c", sharedCreatedAt))
+                .await().indefinitely();
+
+        WorkflowRunQueryPage firstPage = repository.query(
+                CURSOR_QUERY_TENANT, definition.id(), RunStatus.RUNNING, null, 1)
+                .await().indefinitely();
+        assertEquals(List.of("cursor-run-c"),
+                firstPage.runs().stream().map(run -> run.getId().value()).toList());
+        assertTrue(firstPage.hasMore(), "the initial result set must have another page");
+        assertNotNull(firstPage.nextCursor(), "the first page must provide a continuation cursor");
+
+        // Same timestamp + a greater run ID sorts before the cursor and must not
+        // appear in the remaining traversal.
+        repository.persist(runningRun(definition, CURSOR_QUERY_TENANT, "cursor-run-z", sharedCreatedAt))
+                .await().indefinitely();
+        // An older timestamp sorts after the cursor and is visible to a later page.
+        repository.persist(runningRun(definition, CURSOR_QUERY_TENANT, "cursor-run-0",
+                sharedCreatedAt.minusSeconds(1)))
+                .await().indefinitely();
+
+        List<WorkflowRun> actual = new ArrayList<>();
+        WorkflowRunQueryCursor cursor = firstPage.nextCursor();
+        boolean hasMore;
+        do {
+            WorkflowRunQueryPage page = repository.query(
+                    CURSOR_QUERY_TENANT, definition.id(), RunStatus.RUNNING, cursor, 1)
+                    .await().indefinitely();
+            assertEquals(1, page.runs().size(), "each continuation page must respect the requested size");
+            actual.addAll(page.runs());
+            hasMore = page.hasMore();
+            if (hasMore) {
+                assertNotNull(page.nextCursor(), "a non-terminal page must provide a continuation cursor");
+                cursor = page.nextCursor();
+            } else {
+                assertNull(page.nextCursor(), "a terminal page must not provide a continuation cursor");
+            }
+        } while (hasMore);
+
+        assertEquals(List.of("cursor-run-b", "cursor-run-a", "cursor-run-0"),
+                actual.stream().map(run -> run.getId().value()).toList(),
+                "continuation must follow the complete (createdAt, runId) ordering tuple");
+        assertFalse(actual.stream().anyMatch(run -> "cursor-run-z".equals(run.getId().value())),
+                "an insert before the cursor must not be pulled into the remaining traversal");
+    }
+
     private static WorkflowRun runningRun(
             WorkflowDefinition definition,
             TenantId tenantId,
