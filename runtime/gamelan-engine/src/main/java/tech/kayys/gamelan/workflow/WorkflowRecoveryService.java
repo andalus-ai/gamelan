@@ -361,7 +361,7 @@ public class WorkflowRecoveryService {
         Uni<List<RecoveryRunResult>> recovered = Uni.createFrom().item(new ArrayList<>(runs.size()));
         for (WorkflowRun run : runs) {
             recovered = recovered.chain(results -> renewRecoveryLeaseIfDue(leaseContext, metrics)
-                    .flatMap(ignored -> recoverRunSafely(run))
+                    .flatMap(ignored -> recoverRunSafely(run, leaseContext))
                     .map(result -> {
                         results.add(result);
                         return results;
@@ -370,8 +370,11 @@ public class WorkflowRecoveryService {
         return recovered.map(RecoverySweepResult::fromRunResults);
     }
 
-    private Uni<RecoveryRunResult> recoverRunSafely(WorkflowRun run) {
-        return recoverRun(run)
+    private Uni<RecoveryRunResult> recoverRunSafely(
+            WorkflowRun run,
+            RecoveryLeaseContext leaseContext) {
+        WorkflowRecoveryLease lease = leaseContext != null ? leaseContext.lease() : null;
+        return recoverRun(run, lease)
                 .onFailure().recoverWithItem(error -> {
                     LOG.warn("Workflow recovery skipped run={} after failure: {}",
                             safeRunId(run),
@@ -382,13 +385,20 @@ public class WorkflowRecoveryService {
     }
 
     public Uni<RecoveryRunResult> recoverRun(WorkflowRun run) {
+        return recoverRun(run, null);
+    }
+
+    private Uni<RecoveryRunResult> recoverRun(WorkflowRun run, WorkflowRecoveryLease lease) {
         if (run == null || run.getStatus().isTerminal()) {
             return Uni.createFrom().item(RecoveryRunResult.empty());
         }
         WorkflowRunId runId = run.getId();
         TenantId tenantId = run.getTenantId();
-        return runRepository.withLock(runId, tenantId, lockedRun -> recoverLockedRun(lockedRun))
-                .call(this::publishWakeup);
+        Uni<RecoveryRunResult> recovery = lease != null
+                ? runRepository.withRecoveryLeaseLock(
+                        runId, tenantId, lease, lockedRun -> recoverLockedRun(lockedRun))
+                : runRepository.withLock(runId, tenantId, lockedRun -> recoverLockedRun(lockedRun));
+        return recovery.call(this::publishWakeup);
     }
 
     private Uni<RecoveryRunResult> recoverLockedRun(WorkflowRun run) {
