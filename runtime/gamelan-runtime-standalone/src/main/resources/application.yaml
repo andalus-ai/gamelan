@@ -78,7 +78,7 @@ quarkus:
     username: sa
     password: ""
     jdbc:
-      url: jdbc:h2:mem:gamelan;DB_CLOSE_DELAY=-1
+      url: "jdbc:h2:mem:gamelan;DB_CLOSE_DELAY=-1;INIT=CREATE DOMAIN IF NOT EXISTS JSONB AS JSON"
       enabled: true
       max-size: 8
       min-size: 1
