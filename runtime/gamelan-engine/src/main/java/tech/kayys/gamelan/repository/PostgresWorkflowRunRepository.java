@@ -223,9 +223,9 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
                                         .setParameter(1, lease.leaseName())
                                         .setParameter(2, lease.ownerId())
                                         .setParameter(3, lease.fencingToken())
-                                        .getSingleResultOrNull()
-                                        .flatMap(validLease -> {
-                                                if (validLease == null) {
+                                        .getResultList()
+                                        .flatMap(leaseRows -> {
+                                                if (leaseRows == null || leaseRows.isEmpty()) {
                                                         return Uni.createFrom().failure(new IllegalStateException(
                                                                         "Recovery lease generation is no longer current"));
                                                 }
