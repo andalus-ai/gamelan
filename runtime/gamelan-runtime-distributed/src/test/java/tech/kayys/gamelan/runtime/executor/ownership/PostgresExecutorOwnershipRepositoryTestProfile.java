@@ -19,6 +19,11 @@ public class PostgresExecutorOwnershipRepositoryTestProfile implements QuarkusTe
                 "quarkus.datasource.db-kind", "postgresql",
                 "quarkus.flyway.enabled", "false",
                 "quarkus.datasource.devservices.enabled", "false",
+                // This test exercises only the PostgreSQL ownership repository. Keep
+                // unrelated workflow persistence, recovery, and outbox workers local.
+                "gamelan.workflow.persistence.store", "file",
+                "gamelan.recovery.enabled", "false",
+                "gamelan.event.publisher.family", "local",
                 "gamelan.executor-ownership.store", "postgres",
                 "gamelan.engine.id", "gamelan-ownership-test-engine",
                 "gamelan.recovery.distributed-lease.owner-id", "gamelan-ownership-test-recovery",
