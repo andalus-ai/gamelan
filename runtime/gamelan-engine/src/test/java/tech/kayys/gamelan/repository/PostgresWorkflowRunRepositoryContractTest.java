@@ -97,6 +97,8 @@ class PostgresWorkflowRunRepositoryContractTest implements WorkflowRunRepository
         prepareWorkflowDefinition(definitionA);
         prepareWorkflowDefinition(definitionB);
         WorkflowRun runA = WorkflowRun.create(tenantA, definitionA, Map.of("seed", "original"));
+        // Start the run so its start node has a persisted PENDING execution to protect.
+        runA.start();
         WorkflowRun runB = WorkflowRun.create(tenantB, definitionB, Map.of());
 
         await(() -> workflowRunRepository.persist(runA));
