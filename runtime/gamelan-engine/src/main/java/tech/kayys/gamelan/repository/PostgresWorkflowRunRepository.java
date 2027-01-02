@@ -239,7 +239,7 @@ public class PostgresWorkflowRunRepository implements WorkflowRunRepository,
                                                                                                 new NoSuchElementException(
                                                                                                                 "WorkflowRun not found: " + runId.value()));
                                                                         }
-                                                                        return toDomain(entity).flatMap(action);
+                                                                        return toDomain(entity).flatMap(run -> action.apply(run));
                                                                 });
                                         })));
         }
