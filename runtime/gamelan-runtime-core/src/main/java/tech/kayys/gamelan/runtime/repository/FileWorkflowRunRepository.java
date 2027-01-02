@@ -18,7 +18,6 @@ import java.util.Collections;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.function.Function;
-import tech.kayys.gamelan.engine.repository.WorkflowRecoveryLease;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
@@ -45,6 +44,7 @@ import tech.kayys.gamelan.engine.node.NodeExecutionStatus;
 import tech.kayys.gamelan.engine.node.NodeId;
 import tech.kayys.gamelan.engine.repository.WorkflowDefinitionRepository;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRepository;
+import tech.kayys.gamelan.engine.repository.WorkflowRecoveryLease;
 import tech.kayys.gamelan.engine.repository.WorkflowRunQueryCursor;
 import tech.kayys.gamelan.engine.repository.WorkflowRunQueryPage;
 import tech.kayys.gamelan.engine.repository.WorkflowRunRecoveryCursor;
@@ -94,6 +94,7 @@ public class FileWorkflowRunRepository implements WorkflowRunRepository {
         this.rootDirectory = Objects.requireNonNull(rootDirectory, "rootDirectory").toAbsolutePath().normalize();
         this.fallbackObjectMapper = Objects.requireNonNull(objectMapper, "objectMapper");
         this.definitionRepository = definitionRepository;
+        this.recoveryLeaseRepository = new FileWorkflowRecoveryLeaseRepository(this.rootDirectory);
     }
 
     @Override
