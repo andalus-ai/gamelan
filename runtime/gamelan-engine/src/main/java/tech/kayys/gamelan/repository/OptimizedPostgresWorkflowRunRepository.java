@@ -350,6 +350,50 @@ public class OptimizedPostgresWorkflowRunRepository implements WorkflowRunReposi
         }
 
         @Override
+        public <T> Uni<T> withRecoveryLeaseLock(
+                        WorkflowRunId runId,
+                        TenantId tenantId,
+                        tech.kayys.gamelan.engine.repository.WorkflowRecoveryLease lease,
+                        Function<WorkflowRun, Uni<T>> action) {
+                if (lease == null || !lease.acquired() || lease.fencingToken() <= 0) {
+                        return Uni.createFrom().failure(new IllegalArgumentException(
+                                        "A valid acquired recovery lease generation is required"));
+                }
+                return Panache.withTransaction(() -> getSession().flatMap(session ->
+                                session.createNativeQuery("""
+                                        SELECT 1
+                                        FROM workflow_recovery_leases
+                                        WHERE lease_name = ?1
+                                          AND owner_id = ?2
+                                          AND fencing_token = ?3
+                                          AND expires_at > clock_timestamp()
+                                        FOR UPDATE
+                                        """)
+                                        .setParameter(1, lease.leaseName())
+                                        .setParameter(2, lease.ownerId())
+                                        .setParameter(3, lease.fencingToken())
+                                        .getSingleResultOrNull()
+                                        .flatMap(validLease -> {
+                                                if (validLease == null) {
+                                                        return Uni.createFrom().failure(new IllegalStateException(
+                                                                        "Recovery lease generation is no longer current"));
+                                                }
+                                                return find("runId = ?1 and tenantId = ?2",
+                                                                runId.value(), tenantId.value())
+                                                                .withLock(LockModeType.PESSIMISTIC_WRITE)
+                                                                .firstResult()
+                                                                .flatMap(entity -> {
+                                                                        if (entity == null) {
+                                                                                return Uni.createFrom().failure(
+                                                                                                new NoSuchElementException(
+                                                                                                                "WorkflowRun not found: " + runId.value()));
+                                                                        }
+                                                                        return toDomain(entity).flatMap(action);
+                                                                });
+                                        })));
+        }
+
+        @Override
         public Uni<WorkflowRun> findById(WorkflowRunId id) {
                 return find("runId", id.value()).firstResult()
                                 .flatMap(this::toDomain);
